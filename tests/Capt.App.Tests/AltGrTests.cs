@@ -17,13 +17,14 @@ public class AltGrTests
         if (Installed(Russian) is not { } layout) return; // Layout not installed here.
         Assert.True(Win32Hotkeys.TypesCharacter('8', layout));
         Assert.False(Win32Hotkeys.TypesCharacter('R', layout));
+        Assert.False(Win32Hotkeys.TypesCharacter('B', layout));
     }
 
     [Fact]
     public void EnglishUsHasNoAltGrCharacters()
     {
         if (Installed(EnglishUs) is not { } layout) return;
-        foreach (var vk in "ORSKTUEDAZXHJLPM90") Assert.False(Win32Hotkeys.TypesCharacter(vk, layout), $"Ctrl+Alt+{vk}");
+        foreach (var vk in "ORSKTUEDBGAZXHJLPM90") Assert.False(Win32Hotkeys.TypesCharacter(vk, layout), $"Ctrl+Alt+{vk}");
         Assert.False(Win32Hotkeys.TypesCharacter(0xBC, layout)); // Comma.
         Assert.False(Win32Hotkeys.TypesCharacter(0x0D, layout)); // Enter.
     }

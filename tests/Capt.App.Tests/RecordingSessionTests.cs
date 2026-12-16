@@ -18,10 +18,12 @@ internal sealed class FakeRecording : ISpeechRecording
     public bool WaitForSkip { get; init; }
     public bool Skipped { get; private set; }
     public Action<TranscriptLine>? Publish { get; private set; }
+    public List<AudioSource> Started { get; } = [];
 
     public Task<ISpeechRecording> Start(AudioSource source, string language, string file,
         Action<TranscriptLine> line, Action<Exception> error)
     {
+        Started.Add(source);
         Publish = line;
         return Task.FromResult<ISpeechRecording>(this);
     }
@@ -43,6 +45,130 @@ internal sealed class FakeRecording : ISpeechRecording
 
 public class RecordingSessionTests
 {
+    [Fact]
+    public void VerifyTargetRequiresSamePidNameAndStartTime()
+    {
+        using var owner = System.Diagnostics.Process.GetCurrentProcess();
+        var source = new AudioSource(owner.Id, owner.StartTime, owner.ProcessName);
+        using var target = source.OpenTarget();
+        Assert.Equal(owner.Id, target.Id);
+        Assert.Throws<SourceUnavailableException>(() => (source with { ProcessStart = DateTime.UnixEpoch }).OpenTarget());
+        Assert.Throws<SourceUnavailableException>(() => (source with { ProcessName = "Other" }).OpenTarget());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ToggleResolvesRestartBeforeEachStartAndNeverOnStop(bool stealth) => UiThread.Run(async () =>
+    {
+        var (capture, settings, _) = WindowRenderTests.CreateSession(stealth);
+        var fake = new FakeRecording();
+        var old = FakeRecording.Source;
+        var restarted = new AudioSource(old.Pid + 1, DateTime.Today, "player");
+        var available = new[] { old with { ProcessName = "Other" }, restarted };
+        var scans = 0;
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => { scans++; return available; });
+        recording.Configure(old, "en");
+        Assert.True(CaptAction.ToggleRecording.IsEnabled(capture));
+        await recording.ToggleAsync();
+        Assert.Same(restarted, Assert.Single(fake.Started));
+        Assert.Equal("Rec", recording.StatusCode);
+        Assert.Equal("en", recording.Language);
+        available = [];
+        capture.ToggleStealth();
+        await recording.ToggleAsync();
+        Assert.Equal(1, fake.Stops);
+        Assert.Equal(1, scans);
+        Assert.Null(recording.StatusCode);
+        var previous = recording.CurrentRecording;
+        var prompts = 0;
+        recording.SourceRequired += () => prompts++;
+        await recording.ToggleAsync();
+        Assert.Equal(1, prompts);
+        Assert.Null(recording.Source);
+        Assert.Same(previous, recording.CurrentRecording);
+        Assert.Equal(FakeRecording.Phrase.ToString(), recording.CurrentTranscript);
+        Assert.Equal(old.ProcessName, recording.PreferredProcessName);
+        Assert.Single(fake.Started);
+        Assert.Null(capture.Answer);
+        await recording.FinishAsync();
+    });
+
+    [Fact]
+    public Task AutoMatchDoesNotChooseAmongDuplicatesAndConfirmationChecksExactProcess() => UiThread.Run(async () =>
+    {
+        var settings = new MemorySettingsStore();
+        var one = FakeRecording.Source;
+        var two = one with { Pid = 5678 };
+        var available = new[] { one };
+        settings.Current.ActiveProfile.ProcessName = one.ProcessName;
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => available);
+        Assert.Same(one, recording.Source);
+        var prompts = 0;
+        recording.SourceRequired += () => prompts++;
+        available = [one, two];
+        await recording.ToggleAsync();
+        Assert.Equal(1, prompts);
+        Assert.Null(recording.Source);
+        var reused = two with { ProcessStart = DateTime.Today };
+        available = [one, reused];
+        await recording.StartFromProfileAsync(two);
+        Assert.Equal(2, prompts);
+        Assert.Empty(fake.Started);
+        await recording.StartFromProfileAsync(reused);
+        Assert.Same(reused, Assert.Single(fake.Started));
+        await recording.ToggleAsync();
+        await recording.ToggleAsync();
+        Assert.Equal([reused, reused], fake.Started);
+        Assert.Equal(2, prompts);
+        await recording.FinishAsync();
+    });
+
+    [Fact]
+    public Task DisappearingSourceDuringStartupRequiresANewDecision() => UiThread.Run(async () =>
+    {
+        var available = new[] { FakeRecording.Source };
+        var ready = new TaskCompletionSource<ISpeechRecording>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recording = new RecordingSession((_, _, _, _, _) => ready.Task, listSources: () => available);
+        var prompts = 0;
+        recording.SourceRequired += () => prompts++;
+        recording.Configure(FakeRecording.Source, "auto");
+        var start = recording.ToggleAsync();
+        Assert.Equal(RecordingPhase.Starting, recording.Phase);
+        await recording.ToggleAsync();
+        available = [FakeRecording.Source with { Pid = 4567 }];
+        ready.SetException(new SourceUnavailableException("Player"));
+        await start;
+        Assert.Equal(1, prompts);
+        Assert.Equal(RecordingPhase.Idle, recording.Phase);
+        Assert.Null(recording.ActiveWav);
+        Assert.Null(recording.CurrentRecording);
+        Assert.Contains("заново", recording.Status);
+        await recording.FinishAsync();
+    });
+
+    [Fact]
+    public Task RepeatedShortcutCannotSkipFinalPass() => UiThread.Run(async () =>
+    {
+        var fake = new FakeRecording { WaitForSkip = true };
+        var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source]);
+        recording.Configure(FakeRecording.Source, "ru");
+        await recording.ToggleAsync();
+        var stop = recording.ToggleAsync();
+        await recording.ToggleAsync();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        await recording.ToggleAsync();
+        Assert.Equal(RecordingPhase.Refining, recording.Phase);
+        Assert.Equal("Fin", recording.StatusCode);
+        Assert.Equal(1, fake.Stops);
+        Assert.False(stop.IsCompleted);
+        await recording.ExecuteAsync();
+        await stop;
+        Assert.True(fake.Skipped);
+        await recording.FinishAsync();
+    });
+
     [Fact]
     public Task RestoresByNameWithoutStartingOrFallingBackToAnotherSource() => UiThread.Run(async () =>
     {
@@ -90,7 +216,7 @@ public class RecordingSessionTests
     {
         var (capture, _, _) = WindowRenderTests.CreateSession();
         var fake = new FakeRecording();
-        var recording = new RecordingSession(fake.Start);
+        var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source]);
         Assert.False(recording.CanExecute);
         recording.Configure(FakeRecording.Source, "ru");
         await recording.ExecuteAsync();
@@ -125,7 +251,8 @@ public class RecordingSessionTests
         var fake = new FakeRecording();
         var ready = new TaskCompletionSource<ISpeechRecording>(TaskCreationOptions.RunContinuationsAsynchronously);
         var starts = 0;
-        var recording = new RecordingSession((_, _, _, _, _) => { starts++; return ready.Task; });
+        var recording = new RecordingSession((_, _, _, _, _) => { starts++; return ready.Task; },
+            listSources: () => [FakeRecording.Source]);
         recording.Configure(FakeRecording.Source, "ru");
         var start = recording.ExecuteAsync();
         Assert.Same(start, recording.ExecuteAsync());
@@ -146,7 +273,7 @@ public class RecordingSessionTests
         var fake = new FakeRecording();
         var recording = new RecordingSession((source, language, file, line, error) =>
             fake.Stops == 0 ? fake.Start(source, language, file, line, error)
-                            : throw new InvalidOperationException("Источник закрыт"));
+                            : throw new InvalidOperationException("Источник закрыт"), listSources: () => [FakeRecording.Source]);
         recording.Configure(FakeRecording.Source, "ru");
         await recording.ExecuteAsync();
         await recording.ExecuteAsync();
@@ -163,7 +290,7 @@ public class RecordingSessionTests
     public Task RecorderErrorStopsAndSkipKeepsOriginalWithoutWindow() => UiThread.Run(async () =>
     {
         var fake = new FakeRecording { WaitForSkip = true };
-        var recording = new RecordingSession(fake.Start);
+        var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source]);
         recording.Configure(FakeRecording.Source, "ru");
         await recording.ExecuteAsync();
         fake.Error = new InvalidOperationException();

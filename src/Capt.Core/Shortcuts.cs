@@ -3,7 +3,7 @@ namespace Capt.Core;
 /// <summary>Keys Capt binds after the Ctrl+Alt prefix.</summary>
 public enum ShortcutKey
 {
-    O, R, S, Enter, Comma, K, T, U, E, D, G,
+    O, R, S, Enter, Comma, K, T, U, E, D, G, B,
     A, Z, X, Left, Down, Up, Right, H, J, L, P,
     LeftBracket, RightBracket, M, Period, Semicolon, Minus, Equal, Digit9, Digit0
 }
@@ -447,6 +447,7 @@ public sealed class GlobalShortcuts
         CaptAction.CaptureRegion => ShortcutKey.R,
         CaptAction.CaptureScreen => ShortcutKey.S,
         CaptAction.Send => ShortcutKey.Enter,
+        CaptAction.ToggleRecording => ShortcutKey.B,
         CaptAction.SendTranscript => ShortcutKey.G,
         CaptAction.Settings => ShortcutKey.Comma,
         CaptAction.SaveKey => ShortcutKey.K,

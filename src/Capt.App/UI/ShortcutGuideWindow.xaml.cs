@@ -32,6 +32,10 @@ internal partial class ShortcutGuideWindow : CaptWindow
         Note($"Если R или S заняты, Capt пробует {P}E или {P}D соответственно. " +
              "Действующие сочетания указаны в меню значка Capt в трее.");
 
+        Section("Запись звука", "",
+                (CaptAction.ToggleRecording.Shortcut(), "Начать или остановить запись приложения из профиля. " +
+                 "Если источник не найден или совпадений несколько, выберите процесс. Уточнение текста не прерывается."));
+
         if (stealth)
         {
             Note("После съёмки Capt сразу отправляет снимок выбранному провайдеру. Статус виден в значке Capt в трее. " +
@@ -61,7 +65,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     (CaptAction.SendTranscript.Shortcut(), "Отправить текст из вкладки «Расшифровка». Для старой записи используйте кнопку «Отправить в ИИ» в истории."),
                     (CaptAction.Settings.Shortcut(), "Открыть настройки."),
                     (CaptAction.SaveKey.Shortcut(), "Сохранить ключ выбранного провайдера."),
-                    (CaptAction.ToggleStealth.Shortcut(), "Включить Stealth Mode и закрыть окна Capt."),
+                    (CaptAction.ToggleStealth.Shortcut(), "Включить Stealth Mode или проверить профиль перед входом."),
                     (CaptAction.Quit.Shortcut(), "Завершить Capt."));
         }
     }

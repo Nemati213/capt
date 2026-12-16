@@ -5,10 +5,33 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace Capt.App.Audio;
 
+internal sealed class SourceUnavailableException(string name)
+    : InvalidOperationException($"Процесс {name} больше недоступен.");
+
 internal sealed record AudioSource(int Pid, DateTime ProcessStart, string ProcessName)
 {
     public string Title => $"{ProcessName} · PID {Pid}";
     internal List<AudioSessionControl> Sessions { get; } = [];
+
+    public bool Matches(string? name) => string.Equals(ProcessName, name, StringComparison.OrdinalIgnoreCase);
+
+    public bool SameProcess(AudioSource other) =>
+        Pid == other.Pid && ProcessStart == other.ProcessStart && Matches(other.ProcessName);
+
+    // The target may have exited or its PID may have been reused while Whisper was loading.
+    public Process OpenTarget()
+    {
+        Process? target = null;
+        try
+        {
+            target = Process.GetProcessById(Pid);
+            if (!target.HasExited && target.StartTime == ProcessStart && Matches(target.ProcessName)) return target;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+                                       System.ComponentModel.Win32Exception) { }
+        target?.Dispose();
+        throw new SourceUnavailableException(ProcessName);
+    }
 
     public float? ReadVolume()
     {

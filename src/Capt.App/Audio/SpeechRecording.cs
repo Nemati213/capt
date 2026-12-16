@@ -1,5 +1,4 @@
 using System.IO;
-using System.Diagnostics;
 using Capt.Audio;
 using Capt.Audio.Transcription;
 
@@ -41,15 +40,14 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
         try
         {
             await recognizer.StartAsync().ConfigureAwait(false);
-            using var target = Process.GetProcessById(source.Pid);
-            if (target.StartTime != source.ProcessStart || target.HasExited)
-                throw new InvalidOperationException("Выбранное приложение уже закрылось.");
+            using var target = source.OpenTarget();
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var format = ProcessAudioRecorder.Format;
             live = new LiveTranscriber(queue, new SileroVad(models.VadPath),
                 format.SampleRate, format.Channels, language, Path.ChangeExtension(file, ".txt"));
             live.LineRecognized += onLine;
             live.Failed += onError;
+            if (target.HasExited) throw new SourceUnavailableException(source.ProcessName);
             var recorder = await ProcessAudioRecorder.StartAsync(source.Pid, false, file, live.OnSamples).ConfigureAwait(false);
             return new SpeechRecording(recorder, live, queue);
         }

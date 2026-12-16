@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Capt.App.Audio;
+using Capt.Core;
 
 namespace Capt.App.UI;
 
@@ -25,6 +26,7 @@ internal partial class TranscriptionPanel : UserControl
         Status.Text = _session.Status;
         RecordButton.IsEnabled = _session.CanExecute;
         RecordButton.Content = _session.CommandTitle;
+        RecordButton.ToolTip = _session.CanToggle ? CaptAction.ToggleRecording.Shortcut() : null;
     }
 
     private void UpdateText(string? addition)

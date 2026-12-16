@@ -10,23 +10,28 @@ namespace Capt.App.Tests;
 /// </summary>
 public class HotkeyTests
 {
-    [Fact]
-    public async Task PressAndReleaseAreReported()
+    [Theory]
+    [InlineData(ShortcutKey.Digit9, '9')]
+    [InlineData(ShortcutKey.B, 'B')]
+    public async Task PressAndReleaseAreReported(ShortcutKey key, char vk)
     {
         var events = await UiThread.Run(async () =>
         {
             using var hotkeys = new Win32Hotkeys();
             var received = new List<(int Id, bool Pressed)>();
             hotkeys.SetHandler((id, pressed) => received.Add((id, pressed)));
-            Assert.True(hotkeys.Register(77, ShortcutKey.Digit9), "Ctrl+Alt+9 is taken by another app.");
+            Assert.True(hotkeys.Register(77, key), $"Ctrl+Alt+{vk} is taken by another app or reserved for AltGr.");
 
-            SendChord(0x39, holdMilliseconds: 0);
-            await Task.Delay(100);
-            Assert.Equal([(77, true)], received); // Still held.
-            ReleaseChord(0x39);
+            try
+            {
+                SendChord(vk, holdMilliseconds: 0);
+                await Task.Delay(100);
+                Assert.Equal([(77, true)], received); // Still held.
+            }
+            finally { ReleaseChord(vk); }
             for (var attempt = 0; attempt < 20 && received.Count < 2; attempt++) await Task.Delay(50);
             Assert.True(received.Count == 2,
-                        $"async=0x{GetAsyncKeyState(0x39):X} ctrl=0x{GetAsyncKeyState(0x11):X} alt=0x{GetAsyncKeyState(0x12):X}");
+                        $"async=0x{GetAsyncKeyState(vk):X} ctrl=0x{GetAsyncKeyState(0x11):X} alt=0x{GetAsyncKeyState(0x12):X}");
             return received;
         });
 

@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Capt.App.Audio;
 using Capt.App.Platform;
 using Capt.Core;
 
@@ -34,6 +35,7 @@ internal sealed class StatusButtonWindow : Window
 
     private readonly StatusButton _button;
     private readonly CaptureSession _session;
+    private readonly RecordingSession? _recording;
     private readonly DispatcherTimer _frames = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     // Keeps the button above the taskbar, which comes to the front when clicked, and follows its changes.
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -45,10 +47,11 @@ internal sealed class StatusButtonWindow : Window
     private TimeSpan _lastFrame;
     private PixelRect _frame;
 
-    public StatusButtonWindow(StatusButton button, CaptureSession session, Action showMenu)
+    public StatusButtonWindow(StatusButton button, CaptureSession session, Action showMenu, RecordingSession? recording = null)
     {
         _button = button;
         _session = session;
+        _recording = recording;
         Title = "Capt";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -80,6 +83,7 @@ internal sealed class StatusButtonWindow : Window
         _frames.Tick += (_, _) => Advance();
         _watch.Tick += (_, _) => Refresh();
         _button.Changed += Refresh;
+        if (_recording is not null) _recording.Changed += InvalidateVisual;
         _session.PropertyChanged += OnSessionChanged;
         SystemParameters.StaticPropertyChanged += OnDesktopChanged;
         Refresh();
@@ -133,8 +137,9 @@ internal sealed class StatusButtonWindow : Window
             _lastFrame = StatusButton.StartPause;
             _frames.IsEnabled = _scrolling is not null;
         }
-        AutomationProperties.SetName(this, _scrolling is not null ? "Capt — бегущая строка"
-                                         : _button.Status is { } status ? $"Capt — {status.Code()}" : "Capt");
+        var label = _scrolling is not null ? "Capt — бегущая строка"
+            : _button.Status is { } status ? $"Capt — {status.Code()}" : "Capt";
+        AutomationProperties.SetName(this, _recording?.StatusCode is { } code ? $"{label} · {code}" : label);
         InvalidateVisual();
     }
 
@@ -178,9 +183,9 @@ internal sealed class StatusButtonWindow : Window
             var text = Format(line, ScrollingTextSize);
             context.DrawText(text, new Point(viewport.X - _offset, viewport.Y + (viewport.Height - text.Height) / 2));
         }
-        else if (_button.Status is { } status)
+        else if ((_button.Status?.Code() ?? _recording?.StatusCode) is { } code)
         {
-            var text = Format(status.Code(), StatusTextSize);
+            var text = Format(code, StatusTextSize);
             context.DrawText(text, new Point(viewport.X + (viewport.Width - text.Width) / 2,
                                              viewport.Y + (viewport.Height - text.Height) / 2));
         }
@@ -191,6 +196,13 @@ internal sealed class StatusButtonWindow : Window
         }
         context.Pop();
         context.Pop();
+        if (_recording?.StatusCode is not null)
+        {
+            context.PushOpacity(opacity);
+            var color = _recording.Phase == RecordingPhase.Recording ? Brushes.Crimson : Brushes.DarkOrange;
+            context.DrawEllipse(color, null, new Point(bounds.Width - 4, bounds.Height / 2), 3, 3);
+            context.Pop();
+        }
     }
 
     private FormattedText Format(string text, double size) =>
@@ -203,6 +215,7 @@ internal sealed class StatusButtonWindow : Window
         _frames.Stop();
         _watch.Stop();
         _button.Changed -= Refresh;
+        if (_recording is not null) _recording.Changed -= InvalidateVisual;
         _session.PropertyChanged -= OnSessionChanged;
         SystemParameters.StaticPropertyChanged -= OnDesktopChanged;
         base.OnClosed(e);

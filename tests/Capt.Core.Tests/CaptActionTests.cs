@@ -10,6 +10,7 @@ public class CaptActionTests
         Assert.Equal("Ctrl+Alt+R", CaptAction.CaptureRegion.Shortcut());
         Assert.Equal("Ctrl+Alt+Enter", CaptAction.Send.Shortcut());
         Assert.Equal("Ctrl+Alt+G", CaptAction.SendTranscript.Shortcut());
+        Assert.Equal("Ctrl+Alt+B", CaptAction.ToggleRecording.Shortcut());
         Assert.Equal("E", CaptAction.CaptureRegion.AlternateKeyLabel());
         Assert.Equal("D", CaptAction.CaptureScreen.AlternateKeyLabel());
         Assert.Null(CaptAction.Send.AlternateKeyLabel());
@@ -45,7 +46,7 @@ public class CaptActionTests
 
         foreach (var action in new[] { CaptAction.ToggleWindow, CaptAction.Settings, CaptAction.SaveKey, CaptAction.Send, CaptAction.SendTranscript })
             Assert.False(action.IsEnabled(session), action.ToString());
-        foreach (var action in new[] { CaptAction.CaptureRegion, CaptAction.CaptureScreen, CaptAction.ToggleStealth, CaptAction.Quit })
+        foreach (var action in new[] { CaptAction.CaptureRegion, CaptAction.CaptureScreen, CaptAction.ToggleRecording, CaptAction.ToggleStealth, CaptAction.Quit })
             Assert.True(action.IsEnabled(session), action.ToString());
         Assert.True(CaptAction.Quit.IsMenuOnlyInStealth());
         Assert.False(CaptAction.CaptureRegion.IsMenuOnlyInStealth());

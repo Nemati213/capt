@@ -25,6 +25,7 @@ internal sealed class RecordingSession
     private Task _transition = Task.CompletedTask;
     private CancellationTokenSource? _skipFinal;
     private bool _closing;
+    private bool _explicitSource;
     private string? _recognitionError;
     private int _generation;
     private StringBuilder _text = new();
@@ -42,11 +43,20 @@ internal sealed class RecordingSession
 
     public event Action? Changed;
     public event Action? RecordingFinished;
+    public event Action? SourceRequired;
     // Null replaces the whole text. Ordinary live updates only append the new phrase.
     public event Action<string?>? TranscriptChanged;
     public RecordingPhase Phase { get; private set; }
+    public string? StatusCode => Phase switch
+    {
+        RecordingPhase.Idle => null,
+        RecordingPhase.Starting => "…",
+        RecordingPhase.Recording => "Rec",
+        _ => "Fin"
+    };
     public string Status { get; private set; } = "Выберите приложение для записи.";
     public AudioSource? Source { get; private set; }
+    public string? PreferredProcessName => _settings.Current.ActiveProfile.ProcessName;
     public IReadOnlyList<AudioSource> AvailableSources { get; private set; } = [];
     public string Language { get; private set; } = "ru";
     public RecordingEntry? CurrentRecording { get; private set; }
@@ -55,6 +65,7 @@ internal sealed class RecordingSession
     public bool HasTranscript => !_closing && Phase != RecordingPhase.Starting && _text.Length > 0;
     public bool CanSend(CaptureSession session) => HasTranscript && CaptAction.SendTranscript.IsEnabled(session);
     public bool CanConfigure => !_closing && Phase == RecordingPhase.Idle;
+    public bool CanToggle => !_closing && Phase is RecordingPhase.Idle or RecordingPhase.Recording;
     public bool CanExecute => !_closing && Phase switch
     {
         RecordingPhase.Idle => Source is not null,
@@ -77,6 +88,7 @@ internal sealed class RecordingSession
         var profile = _settings.Current.ActiveProfile;
         Language = profile.Language;
         Source = null;
+        _explicitSource = false;
         if (profile.ProcessName is not null) RefreshSources();
         else ShowSelection();
     }
@@ -84,19 +96,27 @@ internal sealed class RecordingSession
     public void RefreshSources()
     {
         if (!CanConfigure) return;
-        var previous = Source;
-        AvailableSources = _listSources();
-        var name = _settings.Current.ActiveProfile.ProcessName;
-        var matches = AvailableSources.Where(s => string.Equals(s.ProcessName, name, StringComparison.OrdinalIgnoreCase)).ToList();
-        Source = matches.FirstOrDefault(s => s.Pid == previous?.Pid && s.ProcessStart == previous.ProcessStart)
-                 ?? (matches.Count == 1 ? matches[0] : null);
+        ResolveSource();
         ShowSelection();
+    }
+
+    private void ResolveSource()
+    {
+        // A unique match restored from settings is not a manual choice between several processes.
+        var previous = _explicitSource ? Source : null;
+        AvailableSources = _listSources();
+        var name = PreferredProcessName;
+        var matches = AvailableSources.Where(s => s.Matches(name)).ToList();
+        Source = previous is null ? null : matches.FirstOrDefault(previous.SameProcess);
+        _explicitSource = Source is not null;
+        if (Source is null && matches.Count == 1) Source = matches[0];
     }
 
     public void Configure(AudioSource? source, string language)
     {
         if (!CanConfigure) return;
         Source = source;
+        _explicitSource = source is not null;
         Language = language;
         _settings.Update(settings =>
         {
@@ -116,10 +136,10 @@ internal sealed class RecordingSession
 
     private void ShowSelection()
     {
-        var name = _settings.Current.ActiveProfile.ProcessName;
+        var name = PreferredProcessName;
         var status = Source is not null ? "Готово к записи · " + Source.Title
             : name is null ? "Выберите приложение для записи."
-            : AvailableSources.Any(s => string.Equals(s.ProcessName, name, StringComparison.OrdinalIgnoreCase))
+            : AvailableSources.Any(s => s.Matches(name))
                 ? $"Открыто несколько процессов {name}. Выберите нужный источник."
                 : $"Источник {name} недоступен. Обновите список или выберите другое приложение.";
         SetState(RecordingPhase.Idle, status);
@@ -141,15 +161,44 @@ internal sealed class RecordingSession
         Changed?.Invoke();
     }
 
+    // The keyboard command never cancels a final pass. Skipping remains an explicit panel or tray action.
+    public Task ToggleAsync() => CanToggle ? ExecuteAsync() : Task.CompletedTask;
+
     public Task ExecuteAsync()
     {
+        if (CanConfigure) return StartFromProfileAsync();
         if (!CanExecute) return _transition;
         if (Phase == RecordingPhase.Refining)
         {
             SetState(RecordingPhase.Skipping, "Оставляю исходную расшифровку…");
             return _skipFinal!.CancelAsync();
         }
-        return _transition = Phase == RecordingPhase.Idle ? StartAsync(Source!) : StopAsync();
+        return _transition = StopAsync();
+    }
+
+    public Task StartFromProfileAsync(AudioSource? choice = null)
+    {
+        if (!CanConfigure) return Task.CompletedTask;
+        ResolveSource();
+        if (choice is not null)
+        {
+            // Confirm the exact process shown to the user, even if a replacement has the same name.
+            var selected = AvailableSources.FirstOrDefault(choice.SameProcess);
+            if (selected is null)
+            {
+                SetState(RecordingPhase.Idle, $"Процесс {choice.Title} закрылся. Выберите источник заново.");
+                SourceRequired?.Invoke();
+                return Task.CompletedTask;
+            }
+            Configure(selected, Language);
+        }
+        if (Source is null)
+        {
+            ShowSelection();
+            SourceRequired?.Invoke();
+            return Task.CompletedTask;
+        }
+        return _transition = StartAsync(Source);
     }
 
     private async Task StartAsync(AudioSource source)
@@ -185,7 +234,13 @@ internal sealed class RecordingSession
             ++_generation;
             _text = previous;
             TranscriptChanged?.Invoke(null);
-            SetState(RecordingPhase.Idle, "Не удалось начать запись. " + error.GetBaseException().Message);
+            if (error is SourceUnavailableException && !_closing)
+            {
+                ResolveSource();
+                SetState(RecordingPhase.Idle, error.Message + " Выберите источник заново.");
+                SourceRequired?.Invoke();
+            }
+            else SetState(RecordingPhase.Idle, "Не удалось начать запись. " + error.GetBaseException().Message);
             return;
         }
         _meter.Start();

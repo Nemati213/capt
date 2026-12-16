@@ -71,6 +71,44 @@ public class GlobalShortcutsTests
         Assert.False(rig.Platform.Has(ShortcutKey.A)); // Stealth keys stay free in normal mode.
     }
 
+    [Fact]
+    public void RecordingRunsOnceOnReleaseAcrossModes()
+    {
+        var rig = new Rig();
+        rig.Start(stealth: false);
+        var id = rig.Platform.IdOf(ShortcutKey.B);
+        rig.Press(ShortcutKey.B);
+        Assert.Empty(rig.Actions);
+        rig.Release(ShortcutKey.B);
+        rig.Shortcuts.SetStealthEnabled(true);
+        Assert.Equal(id, rig.Platform.IdOf(ShortcutKey.B));
+        Assert.Equal("Ctrl+Alt+B", rig.Shortcuts.ShortcutFor(CaptAction.ToggleRecording));
+        rig.Tap(ShortcutKey.B);
+        rig.Shortcuts.SetStealthEnabled(false);
+        rig.Tap(ShortcutKey.B);
+        rig.Shortcuts.Stop();
+        Assert.False(rig.Platform.Has(ShortcutKey.B));
+        rig.Shortcuts.Handle(id, false);
+        Assert.Equal(Enumerable.Repeat(CaptAction.ToggleRecording, 3), rig.Actions);
+        Assert.Empty(rig.Events);
+    }
+
+    [Fact]
+    public void UnavailableRecordingShortcutIsReportedAndRetriedInStealth()
+    {
+        var rig = new Rig();
+        rig.Platform.Taken.Add(ShortcutKey.B);
+        rig.Start(stealth: true);
+        Assert.Equal(["Ctrl+Alt+B"], rig.Shortcuts.Unavailable);
+        Assert.Null(rig.Shortcuts.ShortcutFor(CaptAction.ToggleRecording));
+        rig.Platform.Taken.Clear();
+        rig.Shortcuts.SetStealthEnabled(true);
+        rig.Tap(ShortcutKey.B);
+        Assert.Equal([CaptAction.ToggleRecording], rig.Actions);
+        Assert.Empty(rig.Shortcuts.Unavailable);
+        rig.Shortcuts.Stop();
+    }
+
     private static readonly ShortcutKey[] AnswerLineKeys =
     [
         ShortcutKey.A, ShortcutKey.Z, ShortcutKey.X, ShortcutKey.J, ShortcutKey.L, ShortcutKey.P,

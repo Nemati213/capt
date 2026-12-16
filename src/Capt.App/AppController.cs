@@ -9,7 +9,7 @@ using Capt.Core;
 namespace Capt.App;
 
 /// <summary>
-/// Routes commands from the tray, windows and (later) global shortcuts, and owns Capt's windows.
+/// Routes commands from the tray, windows and global shortcuts, and owns Capt's windows.
 /// Counterpart of CaptApp.swift.
 /// </summary>
 internal sealed class AppController : ICaptCommands, IDisposable
@@ -32,6 +32,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private WorkspaceWindow? _workspace;
     private AnswerWindow? _answerWindow;
     private SettingsWindow? _settingsWindow;
+    private RecordingSourceWindow? _sourceWindow;
     private ShortcutGuideWindow? _guide;
     private long _workspaceDeactivatedAt = long.MinValue;
 
@@ -39,6 +40,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         _settings = new JsonSettingsStore();
         _recording = new RecordingSession(settings: _settings);
+        _recording.SourceRequired += ShowRecordingSources;
         var openRouter = new ProviderConnection(new CredentialKeyStore(), new ChatCompletionClient(ApiProvider.OpenRouter));
         var gemini = new ProviderConnection(new CredentialKeyStore(CredentialKeyStore.GeminiTarget),
                                             new ChatCompletionClient(ApiProvider.Gemini));
@@ -61,7 +63,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen, _statusButton.Toggle, _recording);
         // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
         // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
-        _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu());
+        _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu(), _recording);
         _statusButton.Changed += () => _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
         // Like macOS: switching apps, displays or the session closes the answer line and ends a pin.
         _foreground = new ForegroundWatcher(CancelStealthChord);
@@ -82,8 +84,20 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine.Dismiss();
     }
 
-    private bool CanPerform(CaptAction action) => !_quitting && (action == CaptAction.SendTranscript
-        ? _recording.CanSend(_session) : action.IsEnabled(_session));
+    private bool CanPerform(CaptAction action) => !_quitting && action.IsEnabled(_session) && action switch
+    {
+        CaptAction.SendTranscript => _recording.HasTranscript,
+        CaptAction.ToggleRecording => _recording.CanToggle,
+        _ => true
+    };
+
+    private void ShowRecordingSources()
+    {
+        if (_quitting) return;
+        _sourceWindow ??= new RecordingSourceWindow(_recording);
+        _sourceWindow.Topmost = _session.IsStealthEnabled;
+        _sourceWindow.Present();
+    }
 
     public async void Perform(CaptAction action)
     {
@@ -102,6 +116,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
             case CaptAction.Send:
                 ShowWorkspace();
                 await _session.SendAsync();
+                break;
+            case CaptAction.ToggleRecording:
+                if (_sourceWindow is { IsVisible: true }) _sourceWindow.Present();
+                else await _recording.ToggleAsync();
                 break;
             case CaptAction.SendTranscript:
                 var transcript = _recording.CurrentTranscript;
@@ -233,6 +251,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         if (!CanPerform(CaptAction.ToggleStealth)) return;
         _session.ToggleStealth();
+        _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
+        _sourceWindow?.Hide();
         _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
         if (_session.IsStealthEnabled)
         {
@@ -284,6 +304,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         if (_quitting) return;
         _quitting = true;
+        _sourceWindow?.Hide();
         _session.CancelTranscript();
         await _recording.FinishAsync();
         CaptWindow.IsQuitting = true;
@@ -299,6 +320,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _foreground = null;
         _answerLine.Dismiss();
         _answerLineView.Dispose();
+        _recording.SourceRequired -= ShowRecordingSources;
         _statusWindow?.Close();
         _statusWindow = null;
         _statusButton.Dispose();
@@ -307,6 +329,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _hotkeys.Dispose();
         _tray?.Dispose();
         _tray = null;
-        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow }) window?.Close();
+        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow }) window?.Close();
     }
 }

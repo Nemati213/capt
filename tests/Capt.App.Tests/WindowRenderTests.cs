@@ -15,12 +15,59 @@ namespace Capt.App.Tests;
 public class WindowRenderTests
 {
     [Fact]
+    public Task RecordingChooserRequiresConfirmationAndCanBeCancelledInStealth() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession(stealth: true);
+        var fake = new FakeRecording();
+        var first = FakeRecording.Source;
+        var second = first with { Pid = 4321 };
+        var other = first with { ProcessName = "Music", Pid = 123 };
+        var available = new[] { other, first, second };
+        settings.Current.ActiveProfile.ProcessName = first.ProcessName;
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => available);
+        var chooser = new RecordingSourceWindow(recording);
+        recording.SourceRequired += () => Render(chooser, "recording-source.png");
+        try
+        {
+            await recording.ToggleAsync();
+            Assert.True(chooser.IsVisible);
+            Assert.Contains("несколько", chooser.Hint.Text);
+            Assert.False(chooser.StartButton.IsEnabled);
+            Assert.Equal([first, second, other], chooser.Sources.Items.Cast<AudioSource>());
+            chooser.Sources.SelectedItem = second;
+            chooser.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.False(chooser.IsVisible);
+            Assert.Empty(fake.Started);
+            Assert.Null(recording.Source);
+            available = [other];
+            await recording.ToggleAsync();
+            Assert.Contains("недоступен", chooser.Hint.Text);
+            Assert.False(chooser.StartButton.IsEnabled);
+            chooser.Sources.SelectedItem = other;
+            Assert.True(chooser.StartButton.IsEnabled);
+            chooser.StartButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.False(chooser.IsVisible);
+            Assert.Same(other, Assert.Single(fake.Started));
+            Assert.Equal("Music", recording.PreferredProcessName);
+            Assert.True(session.IsStealthEnabled);
+            await recording.ToggleAsync();
+            Assert.Equal(1, fake.Stops);
+        }
+        finally
+        {
+            chooser.Close();
+            await recording.FinishAsync();
+        }
+    });
+
+    [Fact]
     public Task OpenHistoryShowsRecordingOnlyAfterStop() => UiThread.Run(async () =>
     {
         EnsureAppResources();
         var (session, _, _) = CreateSession();
         var folder = Directory.CreateTempSubdirectory("capt-live-history-");
-        var recording = new RecordingSession(new FakeRecording().Start, folder.FullName);
+        var recording = new RecordingSession(new FakeRecording().Start, folder.FullName, listSources: () => [FakeRecording.Source]);
         var panel = new HistoryPanel { Live = recording, MusicFolder = folder.FullName, DataContext = session };
         try
         {
@@ -52,7 +99,7 @@ public class WindowRenderTests
             var (session, settings, client) = CreateSession();
             using var ticker = new TickerPresenter(session);
             var fake = new FakeRecording();
-            var recording = new RecordingSession(fake.Start);
+            var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source]);
             var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording) { Width = 820, Height = 560 };
             var folder = Directory.CreateTempSubdirectory("capt-history-render-");
             try

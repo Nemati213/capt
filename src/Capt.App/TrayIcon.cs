@@ -23,18 +23,24 @@ internal sealed class TrayIcon : IDisposable
     private readonly System.Drawing.Icon _appIcon;
     private System.Drawing.Icon? _statusIcon;
     private StealthStatus? _status;
+    private bool _stealth;
     private double _opacity = 1;
     private readonly Forms.ToolStripMenuItem _menuAnswerItem;
-    private readonly Forms.ToolStripMenuItem _recordItem = new();
+    private readonly Forms.ToolStripMenuItem _skipItem = new("Оставить исходную") { Visible = false };
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
     private readonly RecordingSession _recording;
+    private RecordingPhase _phase;
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
                     Action toggleMenuAnswer, RecordingSession recording)
     {
         _state = state;
+        _stealth = state().IsStealthEnabled;
         _recording = recording;
-        _recordItem.Click += async (_, _) => await recording.ExecuteAsync();
+        _skipItem.Click += async (_, _) =>
+        {
+            if (recording.Phase == RecordingPhase.Refining) await recording.ExecuteAsync();
+        };
         recording.Changed += RefreshRecording;
         _menuAnswerItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleMenuAnswer());
         _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
@@ -42,10 +48,10 @@ internal sealed class TrayIcon : IDisposable
 
         foreach (var action in CaptActions.All)
         {
-            if (action == CaptAction.SendTranscript)
+            if (action == CaptAction.ToggleRecording)
             {
                 _menu.Items.Add(_recordStatus);
-                _menu.Items.Add(_recordItem);
+                _menu.Items.Add(_skipItem);
             }
             // Like the macOS menu, the scrolling answer sits right before Stealth Mode.
             if (action == CaptAction.ToggleStealth) _menu.Items.Add(_menuAnswerItem);
@@ -79,6 +85,7 @@ internal sealed class TrayIcon : IDisposable
         // The text colour follows the taskbar theme.
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         DisplayAffinity.ProtectionChanged += Redraw;
+        RefreshRecording();
     }
 
     /// <summary>
@@ -87,7 +94,9 @@ internal sealed class TrayIcon : IDisposable
     /// </summary>
     public void SetStatus(StealthStatus? status, double opacity = 1)
     {
-        if (status == _status && opacity == _opacity) return;
+        var stealth = _state().IsStealthEnabled;
+        if (status == _status && opacity == _opacity && _stealth == stealth) return;
+        _stealth = stealth;
         _status = status;
         _opacity = opacity;
         Redraw();
@@ -97,18 +106,18 @@ internal sealed class TrayIcon : IDisposable
     {
         // Explorer draws the notification icon outside Capt's protected windows.
         var status = DisplayAffinity.IsGlobalProtectionEnabled ? null : _status;
+        var code = _stealth ? status?.Code() : _recording.StatusCode;
         var previous = _statusIcon;
-        _statusIcon = status is { } shown ? StatusIconRenderer.Render(shown.Code(), Forms.SystemInformation.SmallIconSize,
-                                                                         StatusIconRenderer.IsTaskbarLight(), _opacity)
-                                          : null;
+        _statusIcon = code is null ? null : StatusIconRenderer.Render(code, Forms.SystemInformation.SmallIconSize,
+            StatusIconRenderer.IsTaskbarLight(), _stealth ? _opacity : 1);
         _icon.Icon = _statusIcon ?? _appIcon;
-        _icon.Text = status is { } current ? $"Capt — {current.Code()}" : "Capt";
+        _icon.Text = code is null ? "Capt" : $"Capt — {code}";
         previous?.DestroyHandle();
     }
 
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        if (_status is not null && e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color)
+        if (_statusIcon is not null && e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color)
             Application.Current?.Dispatcher.BeginInvoke(Redraw);
     }
 
@@ -122,11 +131,17 @@ internal sealed class TrayIcon : IDisposable
 
     private void RefreshRecording()
     {
-        _recordStatus.Text = _recording.Status;
-        _recordItem.Enabled = _recording.CanExecute;
-        _recordItem.Text = _recording.Source is { } source
+        _recordStatus.Text = _recording.Status.Replace("&", "&&");
+        var item = _actionItems[CaptAction.ToggleRecording];
+        _skipItem.Visible = _recording.Phase == RecordingPhase.Refining;
+        item.Visible = _recording.Phase != RecordingPhase.Refining;
+        item.Enabled = _recording.CanToggle;
+        item.Text = _recording.Source is { } source
             ? $"{_recording.CommandTitle} · {source.Title.Replace("&", "&&")}"
-            : "Выберите источник во вкладке «Расшифровка»";
+            : "Выбрать источник для записи…";
+        if (_phase == _recording.Phase) return;
+        _phase = _recording.Phase;
+        Redraw();
     }
 
     private void Refresh()

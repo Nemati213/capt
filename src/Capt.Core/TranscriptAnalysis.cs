@@ -1,20 +1,43 @@
 namespace Capt.Core;
 
+/// <summary>Frozen before a recording starts. Credentials are only read when a request actually runs.</summary>
+public sealed record TranscriptTarget(ApiProvider Provider, string Model, string Instruction)
+{
+    public static TranscriptTarget? FromProfile(AppSettings settings)
+    {
+        var profile = settings.ActiveProfile;
+        if (profile.TranscriptProvider is not { } provider || !Enum.IsDefined(provider) ||
+            TranscriptTemplate.All.FirstOrDefault(t => t.Id == profile.TemplateId) is not { } template) return null;
+        return Create(settings, provider, template);
+    }
+
+    internal static TranscriptTarget Create(AppSettings settings, ApiProvider provider, TranscriptTemplate template)
+    {
+        var prompts = settings.SystemPrompts;
+        var instruction = template.Instruction ?? prompts.Prompts.FirstOrDefault(p => p.Id == prompts.ActiveId)?.Text
+            ?? "Кратко изложи основные мысли этой расшифровки.";
+        var model = provider == ApiProvider.Gemini ? settings.GeminiModel : settings.OpenRouterModel;
+        if (string.IsNullOrWhiteSpace(model))
+            model = provider == ApiProvider.Gemini ? ChatCompletionClient.GeminiDefaultModel : ChatCompletionClient.DefaultModel;
+        return new(provider, model.Trim(), instruction);
+    }
+}
+
 /// <summary>One snapshot. Only completed requests are retained across an explicit retry.</summary>
-internal sealed class TranscriptAnalysis(string transcript, string instruction, string model, RecordingEntry? recording)
+internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget target, RecordingEntry? recording, bool fromProfile)
 {
     public RecordingEntry? Recording { get; } = recording;
+    public TranscriptTarget Target { get; } = target;
+    public bool FromProfile { get; } = fromProfile;
     internal const int PartSize = 12_000;
     private List<string> _parts = Split(transcript);
     private readonly List<string> _summaries = [];
     private int _round;
 
-    public string Model => model;
-    public string Instruction => instruction;
-
     public async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
                                        CancellationToken cancellation)
     {
+        var (_, model, instruction) = Target;
         while (_parts.Count > 1)
         {
             var source = _round == 0 ? "расшифровки" : "промежуточных заметок";

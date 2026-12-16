@@ -38,6 +38,9 @@ internal partial class ShortcutGuideWindow : CaptWindow
 
         if (stealth)
         {
+            Section("Расшифровка", "",
+                    (CaptAction.SendTranscript.Shortcut(), "Отправить готовые фразы текущей записи по настройкам профиля. " +
+                     "Запись продолжится. Окно расшифровки доступно из трея."));
             Note("После съёмки Capt сразу отправляет снимок выбранному провайдеру. Статус виден в значке Capt в трее. " +
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "",

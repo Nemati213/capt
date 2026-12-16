@@ -20,6 +20,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private readonly ISettingsStore _settings;
     private readonly CaptureSession _session;
     private readonly RecordingSession _recording;
+    private readonly RecordingAnalysis _analysis;
     private readonly Win32Hotkeys _hotkeys = new();
     private readonly GlobalShortcuts _shortcuts;
     private readonly TickerPresenter _ticker;
@@ -33,6 +34,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private AnswerWindow? _answerWindow;
     private SettingsWindow? _settingsWindow;
     private RecordingSourceWindow? _sourceWindow;
+    private LiveTranscriptWindow? _liveWindow;
+    private RecordingEntry? _liveShownFor;
     private ShortcutGuideWindow? _guide;
     private long _workspaceDeactivatedAt = long.MinValue;
 
@@ -45,8 +48,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
         var gemini = new ProviderConnection(new CredentialKeyStore(CredentialKeyStore.GeminiTarget),
                                             new ChatCompletionClient(ApiProvider.Gemini));
         _session = new CaptureSession(_settings, openRouter, gemini, new GdiScreenCapture(), new RegionPicker());
+        _analysis = new RecordingAnalysis(_session, _recording, PrepareTranscriptAnswer);
         _ticker = new TickerPresenter(_session);
         _shortcuts = new GlobalShortcuts(_hotkeys);
+        _recording.Changed += OnRecordingChanged;
         _hotkeys.SetHandler(_shortcuts.Handle);
         _answerLineView = new AnswerLineView(_settings);
         _answerLine = new StealthAnswerLine(_answerLineView, _settings);
@@ -60,7 +65,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         DisplayAffinity.SetGlobalProtection(_settings.Current.EnableCaptureProtection);
         _shortcuts.Start(_session.IsStealthEnabled, OnShortcut, PerformStealthEvent);
-        _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen, _statusButton.Toggle, _recording);
+        _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen,
+            _statusButton.Toggle, _recording, ToggleLiveTranscript, _analysis);
         // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
         // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
         _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu(), _recording);
@@ -84,11 +90,45 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine.Dismiss();
     }
 
-    private bool CanPerform(CaptAction action) => !_quitting && action.IsEnabled(_session) && action switch
+    private void PrepareTranscriptAnswer()
     {
-        CaptAction.SendTranscript => _recording.HasTranscript,
-        CaptAction.ToggleRecording => _recording.CanToggle,
-        _ => true
+        if (_session.IsStealthEnabled) CancelStealthChord();
+        else ShowAnswerWindow();
+    }
+
+    private void OnRecordingChanged()
+    {
+        _shortcuts.SetRecording(_recording.Phase == RecordingPhase.Recording);
+        if (_quitting || !_session.IsStealthEnabled || _recording.Phase == RecordingPhase.Starting)
+        {
+            _liveWindow?.Hide();
+            _liveShownFor = null;
+            return;
+        }
+        if (_recording.Phase != RecordingPhase.Recording || _liveShownFor == _recording.CurrentRecording) return;
+        _liveShownFor = _recording.CurrentRecording;
+        if (_settings.Current.ActiveProfile.TranscriptOutput.Destination == TextDestination.Window)
+            ShowLiveTranscript();
+    }
+
+    private void ShowLiveTranscript()
+    {
+        _liveWindow ??= new LiveTranscriptWindow(_recording, _settings);
+        _liveWindow.Show();
+        WindowPlacement.FitToWorkArea(_liveWindow);
+    }
+
+    private void ToggleLiveTranscript()
+    {
+        if (_liveWindow is { IsVisible: true }) _liveWindow.Hide();
+        else if (_session.IsStealthEnabled && _recording.CurrentRecording is not null) ShowLiveTranscript();
+    }
+
+    private bool CanPerform(CaptAction action) => !_quitting && action switch
+    {
+        CaptAction.SendTranscript => _recording.CanSend(_session),
+        CaptAction.ToggleRecording => _recording.CanToggle && action.IsEnabled(_session),
+        _ => action.IsEnabled(_session)
     };
 
     private void ShowRecordingSources()
@@ -122,10 +162,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 else await _recording.ToggleAsync();
                 break;
             case CaptAction.SendTranscript:
-                var transcript = _recording.CurrentTranscript;
-                var entry = _recording.CurrentRecording;
-                ShowAnswerWindow();
-                await _session.SendTranscriptAsync(transcript, entry);
+                await _analysis.SendCurrentAsync();
                 break;
             case CaptAction.Settings:
                 ShowSettings();
@@ -254,6 +291,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
         _sourceWindow?.Hide();
         _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
+        OnRecordingChanged();
         if (_session.IsStealthEnabled)
         {
             _workspace?.Hide();
@@ -294,6 +332,11 @@ internal sealed class AppController : ICaptCommands, IDisposable
         IsStealthEnabled: _session.IsStealthEnabled,
         CanShowGuide: CanShowShortcutGuide,
         CanShowAnswer: CanShowAnswerWindow,
+        CanShowLive: _session.IsStealthEnabled && _recording.CurrentRecording is not null &&
+                     _recording.Phase != RecordingPhase.Starting,
+        IsLiveVisible: _liveWindow is { IsVisible: true },
+        CanCancelTranscript: _session.CanCancelTranscript,
+        TranscriptProgress: _session.TranscriptProgress,
         CanScrollAnswer: _statusButton.AvailableAnswer is not null,
         IsAnswerScrolling: _statusButton.ScrollingText is not null,
         MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut);
@@ -305,6 +348,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_quitting) return;
         _quitting = true;
         _sourceWindow?.Hide();
+        _analysis.Dispose();
         _session.CancelTranscript();
         await _recording.FinishAsync();
         CaptWindow.IsQuitting = true;
@@ -314,6 +358,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     public void Dispose()
     {
+        _analysis.Dispose();
+        _recording.Changed -= OnRecordingChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _foreground?.Dispose();
@@ -329,6 +375,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _hotkeys.Dispose();
         _tray?.Dispose();
         _tray = null;
-        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow }) window?.Close();
+        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow, _liveWindow }) window?.Close();
     }
 }

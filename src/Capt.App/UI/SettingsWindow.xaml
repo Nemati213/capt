@@ -193,7 +193,7 @@
                                       AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
                         </UniformGrid>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="Пока Capt сохраняет выбор и оставляет WAV и TXT на компьютере. Автоотправка появится позже." />
+                                   Text="В обоих режимах автоанализ отправляет весь текст. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует этот же провайдер и инструкцию." />
                     </StackPanel>
                 </Border>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
@@ -210,7 +210,7 @@
                                       AutomationProperties.Name="Вывод ответа" SelectionChanged="OnProfileChanged" />
                         </UniformGrid>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="Выбранные места вывода заработают в будущей версии." />
+                                   Text="Для расшифровки в Stealth Mode доступны окно и скрытый режим. Остальные места вывода и настройка показа ответа появятся позже." />
                         <CheckBox x:Name="HideFullScreenBox" Content="В полноэкранном режиме оставлять только Rdy"
                                   Click="OnProfileChanged" Margin="0,10,0,0" />
                     </StackPanel>

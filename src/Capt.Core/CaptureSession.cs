@@ -43,7 +43,8 @@ public sealed class CaptureSession : ObservableObject
     private readonly ISettingsStore _settings;
     private readonly ProviderConnection _openRouter;
     private readonly ProviderConnection _gemini;
-    private ProviderConnection Connection => Provider == ApiProvider.Gemini ? _gemini : _openRouter;
+    private ProviderConnection ConnectionFor(ApiProvider provider) => provider == ApiProvider.Gemini ? _gemini : _openRouter;
+    private ProviderConnection Connection => ConnectionFor(Provider);
     private readonly IScreenCapture _screenCapture;
     private readonly IRegionPicker _regionPicker;
     private readonly TimeSpan _failedStatusDuration;
@@ -417,19 +418,19 @@ public sealed class CaptureSession : ObservableObject
             Activity = null;
         }
 
-        if (stealth)
-        {
-            if (ErrorMessage is null)
-            {
-                StealthStatus = Core.StealthStatus.Ready;
-            }
-            else
-            {
-                StealthStatus = Core.StealthStatus.Failed;
-                ScheduleErrorReset();
-            }
-        }
+        if (stealth) FinishStealthRequest();
         return !stealth;
+    }
+
+    private void FinishStealthRequest()
+    {
+        if (ErrorMessage is null)
+            StealthStatus = Answer is null ? null : Core.StealthStatus.Ready;
+        else
+        {
+            StealthStatus = Core.StealthStatus.Failed;
+            ScheduleErrorReset();
+        }
     }
 
     public async Task SendAsync()
@@ -462,8 +463,7 @@ public sealed class CaptureSession : ObservableObject
         }
     }
 
-    private string TranscriptInstruction => SelectedTemplate.Instruction ?? ActiveSystemPrompt?.Text
-        ?? "Кратко изложи основные мысли этой расшифровки.";
+    public TranscriptTarget ManualTarget => TranscriptTarget.Create(_settings.Current, Provider, SelectedTemplate);
     private string ModelId => string.IsNullOrWhiteSpace(Model) ? DefaultModel : Model.Trim();
 
     public Task SendTranscriptAsync(string transcript, RecordingEntry? recording = null)
@@ -476,7 +476,15 @@ public sealed class CaptureSession : ObservableObject
             ErrorMessage = "Пока нет распознанных фраз.";
             return Task.CompletedTask;
         }
-        return RunTranscriptAsync(new TranscriptAnalysis(transcript, TranscriptInstruction, ModelId, recording));
+        return RunTranscriptAsync(new TranscriptAnalysis(transcript, ManualTarget, recording, fromProfile: false));
+    }
+
+    public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target)
+    {
+        if (!IsIdle || IsUpdatingKey || string.IsNullOrWhiteSpace(transcript) || !Enum.IsDefined(target.Provider))
+            return Task.CompletedTask;
+        ForgetTranscript();
+        return RunTranscriptAsync(new TranscriptAnalysis(transcript, target, recording, fromProfile: true));
     }
 
     public void RecordingRemoved(RecordingEntry recording)
@@ -521,17 +529,35 @@ public sealed class CaptureSession : ObservableObject
         _transcriptCancellation = cancellation;
         _retryTranscript = null;
         _transcriptCancelled = false;
-        _transcriptProgress = $"Ожидаем ответ {Provider}…";
+        var provider = job.Target.Provider;
+        var connection = ConnectionFor(provider);
+        _transcriptProgress = $"Ожидаем ответ {provider}…";
+        if (IsStealthEnabled)
+        {
+            CancelErrorReset();
+            StealthStatus = Core.StealthStatus.Sending;
+        }
         Activity = CaptureActivity.Sending;
         Answer = null;
         ErrorMessage = null;
         try
         {
-            await LoadApiKeyIfNeededAsync();
+            string key;
+            if (provider == Provider)
+            {
+                await LoadApiKeyIfNeededAsync();
+                key = ApiKey;
+            }
+            else
+            {
+                // Using a different profile must not replace the screenshot key or the edit box in Settings.
+                key = await Task.Run(connection.Keys.Load, cancellation.Token);
+            }
             cancellation.Token.ThrowIfCancellationRequested();
-            if (!HasKey)
-                throw new ProviderException(KeyStoreError ?? $"Сохраните ключ {Provider} в настройках Capt.");
-            var answer = await job.RunAsync(Connection.Client, ApiKey, ReportTranscript, cancellation.Token);
+            if (string.IsNullOrWhiteSpace(key))
+                throw new ProviderException((provider == Provider ? KeyStoreError : null) ??
+                    $"Сохраните ключ {provider} в настройках Capt.");
+            var answer = await job.RunAsync(connection.Client, key, ReportTranscript, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             Answer = answer;
             if (job.Recording is { } recording)
@@ -556,11 +582,12 @@ public sealed class CaptureSession : ObservableObject
         }
         finally
         {
-            if (Answer is null && job.Model == ModelId && job.Instruction == TranscriptInstruction)
+            if (Answer is null && (job.FromProfile || job.Target == ManualTarget))
                 _retryTranscript = job;
             _transcriptProgress = null;
             _transcriptCancellation = null;
             Activity = null;
+            if (IsStealthEnabled) FinishStealthRequest();
         }
     }
 

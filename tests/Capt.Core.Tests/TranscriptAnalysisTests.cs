@@ -9,6 +9,51 @@ public class TranscriptAnalysisTests
     private static readonly string First = "[00:01] " + new string('я', 9000) + "\r\n";
     private static readonly string Second = "[00:22] " + new string('b', 8000);
 
+    private static RecordingEntry TestRecording() => RecordingEntry.FromCapt(Path.Combine(Path.GetTempPath(),
+        Guid.NewGuid().ToString(), "2026-12-16_12-00-00_001_123.wav"));
+
+    [Fact]
+    public async Task MissingProfileKeyNeverUsesTheScreenshotProviderOrChangesItsDraft()
+    {
+        var rig = new Harness();
+        rig.Settings.Current.StealthMode = true;
+        var session = rig.Create();
+        await session.LoadApiKeyIfNeededAsync();
+        session.DraftApiKey = "unsaved";
+        var target = new TranscriptTarget(ApiProvider.Gemini, "text-only", "Задача");
+        await session.SendProfileTranscriptAsync("   ", TestRecording(), target);
+        Assert.Equal(0, rig.GeminiKeys.Loads);
+        await session.SendProfileTranscriptAsync("Фраза", TestRecording(), target);
+        Assert.Equal(StealthStatus.Failed, session.StealthStatus);
+        Assert.Contains("Gemini", session.ErrorMessage);
+        Assert.Equal("unsaved", session.DraftApiKey);
+        Assert.Equal("sk-test", session.ApiKey);
+        Assert.Equal(ApiProvider.OpenRouter, session.Provider);
+        Assert.Empty(rig.Client.TranscriptCalls);
+        Assert.Empty(rig.GeminiClient.TranscriptCalls);
+    }
+
+    [Fact]
+    public async Task ProfileRetryKeepsOriginalProviderAndSnapshotEvenWhenManualSettingsDiffer()
+    {
+        var rig = new Harness();
+        var session = rig.Create();
+        rig.GeminiKeys.Save("gemini-key");
+        var target = new TranscriptTarget(ApiProvider.Gemini, "lecture-model", "Моя инструкция");
+        rig.GeminiClient.Respond = () => throw new ProviderException("ошибка");
+        await session.SendProfileTranscriptAsync("Фраза", TestRecording(), target);
+        Assert.True(session.CanRetryTranscript);
+        rig.GeminiClient.Respond = () => "готово";
+        await session.RetryTranscriptAsync();
+        Assert.Equal(2, rig.GeminiClient.TranscriptCalls.Count);
+        Assert.All(rig.GeminiClient.TranscriptCalls, c =>
+            Assert.Equal(("Фраза", "Моя инструкция", "lecture-model", "gemini-key"), c));
+        Assert.Empty(rig.Client.TranscriptCalls);
+        Assert.Equal("готово", session.Answer);
+        Assert.NotNull(session.SummaryError);
+        Assert.False(session.CanRetryTranscript);
+    }
+
     [Theory]
     [InlineData(ApiProvider.Gemini, "generativelanguage.googleapis.com")]
     [InlineData(ApiProvider.OpenRouter, "openrouter.ai")]

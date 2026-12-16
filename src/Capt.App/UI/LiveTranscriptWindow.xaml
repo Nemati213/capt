@@ -1,0 +1,17 @@
+<ui:CaptWindow x:Class="Capt.App.UI.LiveTranscriptWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:ui="clr-namespace:Capt.App.UI"
+               x:ClassModifier="internal" Title="Capt · Расшифровка"
+               Width="510" Height="290" MinWidth="320" MinHeight="180"
+               WindowStartupLocation="CenterScreen" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
+               Background="{StaticResource PanelBrush}">
+    <DockPanel Margin="14">
+        <TextBlock DockPanel.Dock="Top" x:Name="Status" Style="{StaticResource Header}" TextWrapping="Wrap" Margin="0,0,0,10" />
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Caption}"
+                   Text="Закрытие окна не останавливает запись. Снова открыть его можно из трея." />
+        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Padding="10"
+                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                 AutomationProperties.Name="Готовые фразы" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+</ui:CaptWindow>

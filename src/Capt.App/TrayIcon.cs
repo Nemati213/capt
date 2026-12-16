@@ -28,15 +28,28 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _menuAnswerItem;
     private readonly Forms.ToolStripMenuItem _skipItem = new("Оставить исходную") { Visible = false };
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
+    private readonly Forms.ToolStripMenuItem _liveItem;
+    private readonly Forms.ToolStripMenuItem _cancelItem;
+    private readonly Forms.ToolStripMenuItem _keepLocal;
+    private readonly Forms.ToolStripMenuItem _cancelWaiting;
+    private readonly RecordingAnalysis _analysis;
+    private readonly Forms.ToolStripMenuItem _analysisStatus = new() { Enabled = false };
     private readonly RecordingSession _recording;
     private RecordingPhase _phase;
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
-                    Action toggleMenuAnswer, RecordingSession recording)
+                    Action toggleMenuAnswer, RecordingSession recording, Action toggleLive, RecordingAnalysis analysis)
     {
         _state = state;
         _stealth = state().IsStealthEnabled;
         _recording = recording;
+        _analysis = analysis;
+        _liveItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleLive());
+        _cancelItem = new Forms.ToolStripMenuItem("Отменить анализ текста", null, (_, _) => analysis.CancelCurrent());
+        _keepLocal = new Forms.ToolStripMenuItem("Отключить автоотправку для этой записи", null,
+            (_, _) => recording.KeepThisRecordingLocal());
+        _cancelWaiting = new Forms.ToolStripMenuItem("Отменить все ожидающие отправки", null,
+            (_, _) => analysis.CancelWaiting());
         _skipItem.Click += async (_, _) =>
         {
             if (recording.Phase == RecordingPhase.Refining) await recording.ExecuteAsync();
@@ -60,6 +73,17 @@ internal sealed class TrayIcon : IDisposable
             var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
             _actionItems[action] = item;
             _menu.Items.Add(item);
+            if (action == CaptAction.ToggleRecording)
+            {
+                _menu.Items.Add(_keepLocal);
+                _menu.Items.Add(_liveItem);
+            }
+            if (action == CaptAction.SendTranscript)
+            {
+                _menu.Items.Add(_analysisStatus);
+                _menu.Items.Add(_cancelItem);
+                _menu.Items.Add(_cancelWaiting);
+            }
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
         }
         _menu.Items.Add(_unavailableItem);
@@ -132,6 +156,7 @@ internal sealed class TrayIcon : IDisposable
     private void RefreshRecording()
     {
         _recordStatus.Text = _recording.Status.Replace("&", "&&");
+        _keepLocal.Visible = _recording.AnalyzeAfterStop;
         var item = _actionItems[CaptAction.ToggleRecording];
         _skipItem.Visible = _recording.Phase == RecordingPhase.Refining;
         item.Visible = _recording.Phase != RecordingPhase.Refining;
@@ -150,6 +175,13 @@ internal sealed class TrayIcon : IDisposable
         var state = _state();
         _guideItem.Enabled = state.CanShowGuide;
         _answerItem.Enabled = state.CanShowAnswer;
+        _liveItem.Visible = state.CanShowLive;
+        _liveItem.Text = state.IsLiveVisible ? "Скрыть расшифровку" : "Показать расшифровку";
+        _cancelItem.Visible = state.CanCancelTranscript;
+        _cancelWaiting.Visible = _analysis.WaitingCount > 0;
+        _analysisStatus.Visible = state.TranscriptProgress is not null || _analysis.WaitingCount > 0;
+        _analysisStatus.Text = _analysis.WaitingCount == 0 ? state.TranscriptProgress ?? ""
+            : $"В очереди на анализ записей: {_analysis.WaitingCount}";
         foreach (var (action, item) in _actionItems)
         {
             item.Enabled = state.IsEnabled(action);
@@ -285,6 +317,10 @@ internal sealed record MenuState(
     bool IsStealthEnabled,
     bool CanShowGuide,
     bool CanShowAnswer,
+    bool CanShowLive,
+    bool IsLiveVisible,
+    bool CanCancelTranscript,
+    string? TranscriptProgress,
     bool CanScrollAnswer = false,
     bool IsAnswerScrolling = false,
     string? MenuAnswerShortcut = null);

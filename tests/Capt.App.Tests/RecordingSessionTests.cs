@@ -16,6 +16,7 @@ internal sealed class FakeRecording : ISpeechRecording
     public IReadOnlyList<TranscriptLine> Lines { get; set; } = [Phrase];
     public int Stops { get; private set; }
     public bool WaitForSkip { get; init; }
+    public TaskCompletionSource<bool>? FinalResult { get; init; }
     public bool Skipped { get; private set; }
     public Action<TranscriptLine>? Publish { get; private set; }
     public List<AudioSource> Started { get; } = [];
@@ -37,6 +38,7 @@ internal sealed class FakeRecording : ISpeechRecording
         {
             if (WaitForSkip) await Task.Delay(Timeout.Infinite, skipFinal);
             skipFinal.ThrowIfCancellationRequested();
+            if (FinalResult is not null) return await FinalResult.Task.WaitAsync(skipFinal);
             return true;
         }
         finally { Skipped = skipFinal.IsCancellationRequested; }
@@ -226,7 +228,7 @@ public class RecordingSessionTests
         fake.Publish!(FakeRecording.Phrase);
         await Dispatcher.Yield(DispatcherPriority.Background);
         Assert.True(recording.HasTranscript);
-        Assert.False(recording.CanSend(capture));
+        Assert.True(recording.CanSend(capture));
         Assert.Equal(RecordingPhase.Recording, recording.Phase);
         Assert.Equal(0, fake.Stops);
         capture.ToggleStealth();

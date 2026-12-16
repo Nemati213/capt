@@ -100,6 +100,7 @@ public sealed class GlobalShortcuts
     private StealthKey? _chord;
     private bool _didUseLForPaging;
     private bool _isStealthEnabled;
+    private bool _isRecording;
     private bool _isAnswerPinned;
     private bool _started;
     private CancellationTokenSource? _retry;
@@ -137,7 +138,18 @@ public sealed class GlobalShortcuts
     private bool NeedsScrollKey => _answerKeysEnabled && _isStealthEnabled && (_isAnswerPinned || _chord == StealthKey.Answer);
 
     private IEnumerable<CaptAction> EnabledActions =>
-        CaptActions.All.Where(action => !_isStealthEnabled || (!action.IsMenuOnlyInStealth() && action != CaptAction.SendTranscript));
+        CaptActions.All.Where(action => !_isStealthEnabled ||
+            (!action.IsMenuOnlyInStealth() && (action != CaptAction.SendTranscript || _isRecording)));
+
+    public void SetRecording(bool recording)
+    {
+        if (_isRecording == recording) return;
+        _isRecording = recording;
+        if (!_started || !_isStealthEnabled) return;
+        if (recording) RegisterPending();
+        else UnregisterAction(CaptAction.SendTranscript);
+        ScheduleRetry();
+    }
 
     /// <summary>Shortcuts Capt wants but cannot own right now. Intentionally released ones are not listed.</summary>
     public IReadOnlyList<string> Unavailable

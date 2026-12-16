@@ -9,6 +9,8 @@ namespace Capt.App.Audio;
 
 internal enum RecordingPhase { Idle, Starting, Recording, Draining, Refining, Skipping }
 
+internal sealed record RecordingTranscript(RecordingEntry Entry, string Text, TranscriptTarget Target);
+
 internal delegate Task<ISpeechRecording> StartRecording(AudioSource source, string language, string file,
     Action<TranscriptLine> onLine, Action<Exception> onError);
 
@@ -43,6 +45,8 @@ internal sealed class RecordingSession
 
     public event Action? Changed;
     public event Action? RecordingFinished;
+    public event Action<RecordingEntry>? RecordingRemoved;
+    public event Action<RecordingTranscript>? AnalysisRequested;
     public event Action? SourceRequired;
     // Null replaces the whole text. Ordinary live updates only append the new phrase.
     public event Action<string?>? TranscriptChanged;
@@ -62,8 +66,19 @@ internal sealed class RecordingSession
     public RecordingEntry? CurrentRecording { get; private set; }
     public string? ActiveWav { get; private set; }
     public string CurrentTranscript => _text.ToString();
+    public TranscriptTarget? RecordingTarget { get; private set; }
+    public bool AnalyzeAfterStop { get; private set; }
+    public void KeepThisRecordingLocal()
+    {
+        if (!AnalyzeAfterStop) return;
+        AnalyzeAfterStop = false;
+        if (Phase == RecordingPhase.Recording) UpdateStatus();
+        else Changed?.Invoke();
+    }
+
     public bool HasTranscript => !_closing && Phase != RecordingPhase.Starting && _text.Length > 0;
-    public bool CanSend(CaptureSession session) => HasTranscript && CaptAction.SendTranscript.IsEnabled(session);
+    public bool CanSend(CaptureSession session) => HasTranscript &&
+        CaptAction.SendTranscript.IsEnabled(session, liveRecording: Phase == RecordingPhase.Recording);
     public bool CanConfigure => !_closing && Phase == RecordingPhase.Idle;
     public bool CanToggle => !_closing && Phase is RecordingPhase.Idle or RecordingPhase.Recording;
     public bool CanExecute => !_closing && Phase switch
@@ -147,6 +162,7 @@ internal sealed class RecordingSession
 
     public void ForgetRecording(RecordingEntry entry)
     {
+        RecordingRemoved?.Invoke(entry);
         if (CurrentRecording?.Stem != entry.Stem || !CanConfigure) return;
         CurrentRecording = null;
         _text.Clear();
@@ -173,7 +189,7 @@ internal sealed class RecordingSession
             SetState(RecordingPhase.Skipping, "Оставляю исходную расшифровку…");
             return _skipFinal!.CancelAsync();
         }
-        return _transition = StopAsync();
+        return _transition = StopAsync(userRequested: true);
     }
 
     public Task StartFromProfileAsync(AudioSource? choice = null)
@@ -203,6 +219,9 @@ internal sealed class RecordingSession
 
     private async Task StartAsync(AudioSource source)
     {
+        var target = TranscriptTarget.FromProfile(_settings.Current);
+        AnalyzeAfterStop = target is not null && _settings.Current.ActiveProfile.AfterStop == AfterStopAction.SaveAndAnalyze;
+        RecordingTarget = target;
         var previous = _text;
         _text = new();
         var generation = ++_generation;
@@ -217,7 +236,7 @@ internal sealed class RecordingSession
             _recording = await _start(source, Language, ActiveWav,
                 line => _meter.Dispatcher.BeginInvoke(() =>
                 {
-                    if (generation != _generation) return;
+                    if (generation != _generation || string.IsNullOrWhiteSpace(line.Text)) return;
                     var addition = line + Environment.NewLine;
                     _text.Append(addition);
                     TranscriptChanged?.Invoke(addition);
@@ -231,6 +250,8 @@ internal sealed class RecordingSession
         catch (Exception error)
         {
             ActiveWav = null;
+            RecordingTarget = null;
+            AnalyzeAfterStop = false;
             ++_generation;
             _text = previous;
             TranscriptChanged?.Invoke(null);
@@ -259,11 +280,12 @@ internal sealed class RecordingSession
         var volume = Source!.ReadVolume();
         _recording!.Gain = volume is >= 1f / ProcessAudioRecorder.MaxGain ? 1f / volume.Value : 1f;
         SetState(RecordingPhase.Recording, $"Идёт запись · {_recording.Recorded:hh\\:mm\\:ss}" +
+            (AnalyzeAfterStop ? $" · после остановки текст получит {RecordingTarget!.Provider}" : "") +
             (volume == 0 ? " · звук приложения выключен" : "") +
             (_recognitionError is null ? "" : " · " + _recognitionError));
     }
 
-    private async Task StopAsync()
+    private async Task StopAsync(bool userRequested = false)
     {
         var recording = _recording!;
         _meter.Stop();
@@ -277,9 +299,11 @@ internal sealed class RecordingSession
                 SetState(RecordingPhase.Refining, message);
         });
         string status;
+        var completed = false;
         try
         {
             var updated = await recording.StopAsync(progress, skip.Token);
+            completed = recording.LiveCompleted && recording.Error is null && !skip.IsCancellationRequested;
             status = updated
                 ? "Чистовая расшифровка готова. Файлы сохранены в " + CurrentRecording!.Folder
                 : recording.Lines.Count == 0 ? "Запись сохранена. Речь не распознана."
@@ -297,12 +321,25 @@ internal sealed class RecordingSession
         }
         _skipFinal = null;
         ++_generation;
-        _text = new StringBuilder(string.Join(Environment.NewLine, recording.Lines));
+        // The last UI callbacks can still be queued. Lines is authoritative after the writer and final pass finish.
+        var lines = recording.Lines.Where(line => !string.IsNullOrWhiteSpace(line.Text));
+        _text = new StringBuilder(string.Join(Environment.NewLine, lines));
+        var target = AnalyzeAfterStop && userRequested ? RecordingTarget : null;
+        RecordingTranscript? request = null;
+        if (target is not null && !_closing)
+        {
+            if (!completed) status += " Автоотправка пропущена.";
+            else if (_text.Length == 0) status = "Речь не распознана. Текст не отправлен.";
+            else request = new(CurrentRecording!, CurrentTranscript, target);
+        }
+        RecordingTarget = null;
+        AnalyzeAfterStop = false;
         _recording = null;
         ActiveWav = null;
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);
         if (!_closing) RecordingFinished?.Invoke();
+        if (!_closing && request is not null) AnalysisRequested?.Invoke(request);
     }
 
     public async Task FinishAsync()

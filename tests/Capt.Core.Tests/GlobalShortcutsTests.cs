@@ -72,6 +72,26 @@ public class GlobalShortcutsTests
     }
 
     [Fact]
+    public void StealthRegistersTranscriptOnlyWhileRecording()
+    {
+        var rig = new Rig();
+        rig.Start(stealth: true);
+        Assert.False(rig.Platform.Has(ShortcutKey.G));
+        rig.Shortcuts.SetRecording(true);
+        var id = rig.Platform.IdOf(ShortcutKey.G);
+        rig.Tap(ShortcutKey.G);
+        rig.Shortcuts.SetRecording(false);
+        Assert.False(rig.Platform.Has(ShortcutKey.G));
+        rig.Shortcuts.Handle(id, false);
+        Assert.Equal([CaptAction.SendTranscript], rig.Actions);
+        rig.Shortcuts.SetRecording(true);
+        rig.Shortcuts.SetStealthEnabled(false);
+        rig.Shortcuts.SetRecording(false);
+        Assert.True(rig.Platform.Has(ShortcutKey.G));
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
     public void RecordingRunsOnceOnReleaseAcrossModes()
     {
         var rig = new Rig();

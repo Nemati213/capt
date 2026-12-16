@@ -15,6 +15,40 @@ namespace Capt.App.Tests;
 public class WindowRenderTests
 {
     [Fact]
+    public Task LiveTranscriptReopensWithMissedPhrasesAndUsesTheFinalVersion() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source]);
+        var window = new LiveTranscriptWindow(recording, new MemorySettingsStore());
+        try
+        {
+            recording.Configure(FakeRecording.Source, "ru");
+            await recording.ToggleAsync();
+            Render(window, "live-waiting.png");
+            fake.Publish!(FakeRecording.Phrase);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Contains(FakeRecording.Phrase.Text, window.Transcript.Text);
+            window.Hide();
+            fake.Publish(FakeRecording.Phrase with { Start = 2, End = 4, Text = "Следующая фраза" });
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Empty(window.Transcript.Text);
+            Render(window, "live-transcript.png");
+            Assert.Equal(recording.CurrentTranscript, window.Transcript.Text);
+            Assert.Contains("Следующая фраза", window.Transcript.Text);
+            Assert.Equal(0, fake.Stops);
+            fake.Lines = [FakeRecording.Phrase with { Text = "После уточнения" }];
+            await recording.ToggleAsync();
+            Assert.Equal(fake.Lines[0].ToString(), window.Transcript.Text);
+        }
+        finally
+        {
+            await recording.FinishAsync();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task RecordingChooserRequiresConfirmationAndCanBeCancelledInStealth() => UiThread.Run(async () =>
     {
         EnsureAppResources();

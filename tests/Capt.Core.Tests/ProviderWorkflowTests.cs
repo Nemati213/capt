@@ -1,0 +1,140 @@
+using System.Net;
+using Capt.Core;
+
+namespace Capt.Core.Tests;
+
+public class ProviderWorkflowTests
+{
+    [Theory]
+    [InlineData("brief", "тезисов")]
+    [InlineData("lecture", "формулы")]
+    [InlineData("meeting", "Ответственный")]
+    public async Task TemplateIsRememberedAndIndependentOfScreenshotPrompt(string id, string expected)
+    {
+        var rig = new Harness();
+        rig.Settings.Current.TranscriptTemplateId = "unknown";
+        var session = rig.Create();
+        Assert.Equal("default", session.SelectedTemplate.Id);
+        session.SaveSystemPrompt(new SystemPrompt { Name = "Снимок", Text = "Подпиши картинку" });
+        session.SelectedTemplate = session.TranscriptTemplates.Single(t => t.Id == id);
+        var reopened = rig.Create();
+        Assert.Equal(id, reopened.SelectedTemplate.Id);
+        Assert.Equal("Подпиши картинку", reopened.ActiveSystemPrompt?.Text);
+        await reopened.SendTranscriptAsync("Текст лекции");
+        var call = Assert.Single(rig.Client.TranscriptCalls);
+        Assert.Contains(expected, call.System);
+        Assert.DoesNotContain("Подпиши картинку", call.System);
+    }
+
+    [Theory]
+    [InlineData(ApiProvider.Gemini)]
+    [InlineData(ApiProvider.OpenRouter)]
+    public async Task SendsTranscriptToSelectedProvider(ApiProvider provider)
+    {
+        var rig = new Harness();
+        rig.Settings.Current.Provider = provider;
+        rig.GeminiKeys.Save("gemini-test");
+        var client = provider == ApiProvider.Gemini ? rig.GeminiClient : rig.Client;
+        var session = rig.Create();
+        session.SaveSystemPrompt(new SystemPrompt { Name = "Лекция", Text = "Выдели тезисы" });
+        session.Model = "chosen-model";
+        await session.SendTranscriptAsync(" ");
+        Assert.Empty(client.TranscriptCalls);
+        Assert.Contains("нет распознанных фраз", session.ResultText);
+        const string transcript = "[00:01] Первая фраза.\n[00:07] Вторая фраза.";
+        await session.SendTranscriptAsync(transcript);
+        var call = Assert.Single(client.TranscriptCalls);
+        Assert.Equal(transcript, call.Text);
+        Assert.Equal("Выдели тезисы", call.System);
+        Assert.Equal("chosen-model", call.Model);
+        Assert.Equal(provider == ApiProvider.Gemini ? rig.GeminiKeys.Key : rig.Keys.Key, call.Key);
+        Assert.Empty(rig.Capture.Regions);
+        Assert.Equal("ответ", session.ResultText);
+        Assert.Null(session.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(ApiProvider.Gemini, 429, "квот")]
+    [InlineData(ApiProvider.OpenRouter, 402, "баланс")]
+    public async Task CancelFailureAndRetry(ApiProvider provider, int quotaStatus, string quotaMessage)
+    {
+        var transport = new TestTransport();
+        var openRouter = new ProviderConnection(new FakeKeyStore("router-test"), new ChatCompletionClient(transport, ApiProvider.OpenRouter));
+        var gemini = new ProviderConnection(new FakeKeyStore("gemini-test"), new ChatCompletionClient(transport, ApiProvider.Gemini));
+        var capture = new FakeCapture();
+        var picker = new FakePicker();
+        var settings = new MemorySettingsStore(new AppSettings { Provider = provider });
+        var session = new CaptureSession(settings, openRouter, gemini, capture, picker);
+        await session.LoadApiKeyIfNeededAsync();
+        Assert.True(await session.CaptureAsync(true));
+        await session.SendAsync();
+        Assert.Equal("Готово", session.ResultText);
+        Assert.Equal(provider == ApiProvider.Gemini ? "gemini-test" : "router-test", transport.Token);
+        Assert.Equal(provider == ApiProvider.Gemini ? "generativelanguage.googleapis.com" : "openrouter.ai", transport.Host);
+        var screenshot = session.Screenshot;
+
+        picker.Result = null;
+        Assert.False(await session.CaptureAsync(true));
+        Assert.Same(screenshot, session.Screenshot);
+        Assert.Equal("Готово", session.ResultText);
+        Assert.Equal(1, transport.Requests);
+
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.Reply = () => pending.Task;
+        var sending = session.SendAsync();
+        Assert.Empty(session.ResultText);
+        Assert.False(session.CanSend);
+        await session.SendAsync();
+        Assert.Equal(2, transport.Requests);
+        pending.SetException(new HttpRequestException("Соединение прервано"));
+        await sending;
+        Assert.Contains(provider.ToString(), session.ResultText);
+        Assert.Contains("Соединение прервано", session.ResultText);
+        Assert.True(session.CanSend);
+
+        transport.Reply = () => Task.FromResult(new HttpResponseMessage((HttpStatusCode)quotaStatus));
+        await session.SendAsync();
+        Assert.Equal("Ошибка", session.ResultStatus);
+        Assert.Contains(quotaMessage, session.ResultText);
+        Assert.Same(screenshot, session.Screenshot);
+
+        transport.Reply = TestTransport.Success;
+        await session.SendAsync();
+        Assert.Equal("Готово", session.ResultText);
+        Assert.Null(session.ErrorMessage);
+        Assert.Equal(4, transport.Requests);
+
+        capture.Error = CaptureException.DisplayUnavailable();
+        await session.CaptureAsync(false);
+        Assert.Null(session.Screenshot);
+        Assert.Null(session.Answer);
+        Assert.False(session.CanSend);
+        await session.SendAsync();
+        Assert.Equal(4, transport.Requests);
+        capture.Error = null;
+        await session.CaptureAsync(false);
+        await session.SendAsync();
+        Assert.Equal("Готово", session.ResultText);
+    }
+
+    private sealed class TestTransport : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+        public string? Token { get; private set; }
+        public string? Host { get; private set; }
+        public Func<Task<HttpResponseMessage>> Reply { get; set; } = Success;
+
+        public static Task<HttpResponseMessage> Success() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"choices":[{"message":{"content":"Готово"}}]}""")
+        });
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Requests++;
+            Host = request.RequestUri?.Host;
+            Token = request.Headers.Authorization?.Parameter;
+            return Reply();
+        }
+    }
+}

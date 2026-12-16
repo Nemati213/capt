@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?ifndef CaptModels ?>
+    <?define CaptModels="$(sys.SOURCEFILEDIR)..\publish\models" ?>
+  <?endif ?>
+  <Product Id="*" Name="Capt" Manufacturer="Capt" Language="1049" Codepage="1251" Version="$(var.CaptVersion)"
+           UpgradeCode="{B09AC84E-F078-45AC-B192-76DB1E7639A0}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия Capt." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="CaptIcon" SourceFile="$(var.CaptIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="CaptIcon" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="InstallFolder" Name="Capt">
+            <Directory Id="ModelsFolder" Name="models">
+              <Directory Id="VadFolder" Name="vad">
+                <Component Id="SileroModel" Guid="{2BFEB68C-630A-43EC-982C-83E543B44D8B}">
+                  <File Id="SileroVad" Source="$(var.CaptModels)\vad\silero_vad.onnx" />
+                  <RegistryValue Root="HKCU" Key="Software\Capt\Installer" Name="Silero"
+                                 Type="integer" Value="1" KeyPath="yes" />
+                  <RemoveFolder Id="RemoveVadFolder" On="uninstall" />
+                  <RemoveFolder Id="RemoveModelsFolder" Directory="ModelsFolder" On="uninstall" />
+                </Component>
+              </Directory>
+              <Directory Id="WhisperFolder" Name="whisper">
+                <Component Id="WhisperModels" Guid="{7A914A11-DCCA-4C36-BE79-705FA461E252}">
+                  <File Id="WhisperSmall" Source="$(var.CaptModels)\whisper\ggml-small.bin" />
+                  <File Id="WhisperTurbo" Source="$(var.CaptModels)\whisper\ggml-large-v3-turbo-q5_0.bin" />
+                  <RegistryValue Root="HKCU" Key="Software\Capt\Installer" Name="Whisper"
+                                 Type="integer" Value="1" KeyPath="yes" />
+                  <RemoveFolder Id="RemoveWhisperFolder" On="uninstall" />
+                </Component>
+              </Directory>
+            </Directory>
+            <Component Id="CaptApplication" Guid="{66BA467A-399B-4710-A38D-46475929FF17}">
+              <File Id="CaptExe" Source="$(var.CaptExe)" Name="Capt.exe" />
+              <Shortcut Id="CaptShortcut" Directory="ProgramMenuFolder" Name="Capt" Target="[#CaptExe]"
+                        WorkingDirectory="InstallFolder" Icon="CaptIcon" />
+              <RegistryValue Root="HKCU" Key="Software\Capt\Installer" Name="Application"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+              <RemoveFolder Id="RemoveEmptyUserPrograms" Directory="UserPrograms" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Capt" Title="Capt" Level="1">
+      <ComponentRef Id="CaptApplication" />
+      <ComponentRef Id="SileroModel" />
+      <ComponentRef Id="WhisperModels" />
+    </Feature>
+  </Product>
+</Wix>

@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon and its menu. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Capt</AssemblyName>
+    <RootNamespace>Capt.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Capt.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF types win; Windows Forms types are referenced explicitly. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Capt.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Capt.Core\Capt.Core.csproj" />
+    <ProjectReference Include="..\Capt.Audio\Capt.Audio.csproj" />
+    <InternalsVisibleTo Include="Capt.App.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\models\vad\silero_vad.onnx" Link="models\vad\%(Filename)%(Extension)" />
+    <Content Include="..\..\models\whisper\ggml-small.bin;..\..\models\whisper\ggml-large-v3-turbo-q5_0.bin"
+             Link="models\whisper\%(Filename)%(Extension)" />
+    <Content Update="..\..\models\**\*" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>

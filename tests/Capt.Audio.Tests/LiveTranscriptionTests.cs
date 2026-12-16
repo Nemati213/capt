@@ -1,0 +1,397 @@
+using Capt.Audio.Transcription;
+
+namespace Capt.Audio.Tests;
+
+public class TranscriptFilterTests
+{
+    [Theory]
+    [InlineData("ПЕСНЯ")]
+    [InlineData("МУЗЫКА.")]
+    [InlineData(" MUSIC ")]
+    [InlineData("АПЛОДИСМЕНТЫ")]
+    [InlineData("Продолжение следует...")]
+    [InlineData("Субтитры сделал DimaTorzok")]
+    [InlineData(" Thanks for watching! ")]
+    [InlineData("[Music]")]
+    [InlineData("(смех) ♪♪")]
+    [InlineData("...")]
+    public void HallucinationsAndAnnotationsBecomeEmpty(string text) => Assert.Equal("", TranscriptFilter.Clean(text));
+
+    [Fact]
+    public void RealSentenceMentioningTheWordsIsKept()
+    {
+        const string text = "Продолжение следует обсуждать на следующей неделе, когда вернётся директор.";
+        Assert.Equal(text, TranscriptFilter.Clean(text));
+    }
+
+    [Fact]
+    public void LowercaseWordThatLooksLikeAnAnnotationIsSpeech()
+    {
+        Assert.Equal("Песня.", TranscriptFilter.Clean("Песня."));
+        Assert.Equal("Это песня про лето", TranscriptFilter.Clean("Это песня про лето"));
+    }
+
+    [Fact]
+    public void FinalPassThatLostMostWordsKeepsTheLiveText()
+    {
+        TranscriptLine L(string text) => new(0, 1, text, "ru", TimeSpan.Zero);
+        var live = new[] { L("раз два три четыре"), L("пять шесть семь восемь") };
+
+        var (kept, usedFinal) = FinalPass.Choose(live, [L("три")]);
+        Assert.False(usedFinal);
+        Assert.Same(live, kept);
+
+        Assert.True(FinalPass.Choose(live, [L("раз два три четыре пять шесть")]).UsedFinal);
+        Assert.False(FinalPass.Choose([L("да")], []).UsedFinal);
+    }
+
+    [Fact]
+    public void AnnotationsAreRemovedFromInsideText()
+    {
+        Assert.Equal("So he said hello.", TranscriptFilter.Clean("So he said (Laughter) hello. [Applause]"));
+    }
+
+    [Fact]
+    public void LoopsAreCollapsed()
+    {
+        var looping = "And the third boy said, Frank sent this. " +
+                      string.Concat(Enumerable.Repeat("And the second boy said, I'll show you. ", 5));
+        Assert.Equal("And the third boy said, Frank sent this. And the second boy said, I'll show you.",
+                     TranscriptFilter.Clean(looping));
+        Assert.Equal("да", TranscriptFilter.Clean("да да да да да да"));
+    }
+
+    [Fact]
+    public void SegmentsAreJoinedIntoWholeSentences()
+    {
+        var merged = TimedText.MergeSentences(
+        [
+            new(0.0, 5.1, "is that connection is why we're here. It's what gives purpose and meaning to our"),
+            new(5.1, 9.1, "lives. This is what it's all about."),
+            new(9.2, 12.5, "Вы знаете,"),
+            new(12.5, 14.0, "что?"),
+            new(20.0, 22.0, "after a long pause"),
+            new(22.1, 23.0, "it goes on"),
+        ]);
+        Assert.Equal(
+        [
+            "is that connection is why we're here. It's what gives purpose and meaning to our lives. This is what it's all about.",
+            "Вы знаете, что?",
+            "after a long pause it goes on",
+        ], merged.Select(m => m.Text));
+        Assert.Equal((0.0, 9.1), (merged[0].Start, merged[0].End));
+        Assert.Equal((9.2, 14.0), (merged[1].Start, merged[1].End));
+    }
+
+    [Fact]
+    public void LongRunWithoutPunctuationStillBreaks()
+    {
+        var segments = Enumerable.Range(0, 20).Select(i => new TimedText(i * 4, i * 4 + 4, "words without end")).ToList();
+        var merged = TimedText.MergeSentences(segments);
+        Assert.All(merged, m => Assert.True(m.End - m.Start <= 32));
+        Assert.True(merged.Count >= 3);
+    }
+
+    [Fact]
+    public void TwoRepeatsAreNormalSpeechAndKept()
+    {
+        Assert.Equal("нет, нет, я не про это", TranscriptFilter.Clean("нет, нет, я не про это"));
+    }
+
+    [Fact]
+    public void TextLongerThanSpeakableIsCut()
+    {
+        var words = string.Join(' ', Enumerable.Range(0, 100).Select(i => "w" + i));
+        // 2 s of audio: at most 2 * 6 + 3 = 15 words.
+        Assert.Equal(15, TranscriptFilter.Clean(words, seconds: 2).Split(' ').Length);
+        Assert.Equal(100, TranscriptFilter.Clean(words).Split(' ').Length);
+    }
+}
+
+public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    [Fact]
+    public async Task LongRecordingUsesBoundedBlocksAndGlobalTimestamps()
+    {
+        const int rate = 16000, seconds = 90 * 60;
+        var path = Path.Combine(Path.GetTempPath(), $"capt-lecture-{Guid.NewGuid():N}.wav");
+        try
+        {
+            // Opt in to the recorder's 2 GB WAV when checking the release.
+            var native = Environment.GetEnvironmentVariable("CAPT_TEST_NATIVE_WAV") == "1";
+            var format = native ? ProcessAudioRecorder.Format : NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(rate, 1);
+            using (var wav = new NAudio.Wave.WaveFileWriter(path, format))
+            {
+                var second = new byte[format.AverageBytesPerSecond];
+                for (int i = 0; i < seconds; i++)
+                {
+                    System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(second).Fill(i / 8192f);
+                    wav.Write(second, 0, second.Length);
+                }
+            }
+            output.WriteLine($"WAV {format}, {new FileInfo(path).Length} bytes");
+            var sizes = new List<int>();
+            var fake = new FakeRecognizer
+            {
+                Final = (samples, language, ct) =>
+                {
+                    Assert.Equal(sizes.Sum() / rate / 8192f, samples[rate / 2], 5);
+                    sizes.Add(samples.Length);
+                    double end = samples.Length / (double)rate;
+                    return Task.FromResult<IReadOnlyList<TimedText>>([new(0, 1, "начало"), new(end - 1, end, "конец")]);
+                }
+            };
+            await using var queue = new TranscriptionQueue(fake);
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var before = process.WorkingSet64;
+            var lines = await FinalPass.TranscribeBlocksAsync(path, [(0, 290), (290, 310), (310, seconds)],
+                "ru", queue, CancellationToken.None);
+            process.Refresh();
+            output.WriteLine($"Blocks {sizes.Count}, max {sizes.Max() * sizeof(float)} bytes, working set before {before}, peak process {process.PeakWorkingSet64} bytes");
+            Assert.Equal(290 * rate, sizes[0]);
+            Assert.InRange(sizes.Sum(), seconds * rate - (native ? 10 : 0), seconds * rate);
+            Assert.All(sizes, size => Assert.InRange(size, 1, 300 * rate));
+            Assert.Equal(2 * sizes.Count, lines.Count);
+            Assert.Equal(290, lines[2].Start);
+            Assert.Equal(seconds, lines[^1].End, 2);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task SilentBlocksAreSkippedAndSpeechIsFilteredInLocalTime()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"capt-gap-{Guid.NewGuid():N}.wav");
+        try
+        {
+            using (var wav = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(8000, 16, 1)))
+            {
+                var second = new byte[16000];
+                for (int i = 0; i < 630; i++) wav.Write(second, 0, second.Length);
+            }
+            int calls = 0;
+            var fake = new FakeRecognizer
+            {
+                Final = (samples, language, ct) =>
+                {
+                    calls++;
+                    return Task.FromResult<IReadOnlyList<TimedText>>([new(1, 2, "а"), new(5, 6, "б")]);
+                }
+            };
+            await using var queue = new TranscriptionQueue(fake);
+            var lines = await FinalPass.TranscribeBlocksAsync(path, [(1, 2), (605, 606)], "ru", queue, CancellationToken.None);
+            Assert.Equal(2, calls);
+            Assert.Equal([1d, 605d], lines.Select(l => l.Start));
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>Recognizer that answers with the phrase's start time and records what it was asked.</summary>
+    private sealed class FakeRecognizer : IPhraseRecognizer
+    {
+        public Func<float[], string, CancellationToken, Task<IReadOnlyList<TimedText>>>? Final { get; init; }
+        public List<(int Samples, string Language, string? Prompt)> Calls { get; } = [];
+        public Func<int, string>? Answer { get; init; }
+        public string Backend => "fake";
+
+        public async Task<RecognizedText> RecognizeAsync(float[] samples, string language, string? prompt, CancellationToken cancellation)
+        {
+            await Task.Delay(5, cancellation);
+            lock (Calls) Calls.Add((samples.Length, language, prompt));
+            var n = Calls.Count;
+            if (Answer?.Invoke(n) is { } fixedAnswer) return fixedAnswer == "throw" ? throw new InvalidOperationException("boom") : new(fixedAnswer, language);
+            return new RecognizedText($"phrase {n}", language);
+        }
+
+        public Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples, string language, CancellationToken cancellation) =>
+            Final?.Invoke(samples, language, cancellation) ?? Task.FromResult<IReadOnlyList<TimedText>>(
+            [
+                new(0.5, 3.0, "real speech"),
+                new(10.0, 14.0, "Продолжение в тишине"), // nothing was heard there
+                new(19.0, 21.0, "edge of a phrase"),
+            ]);
+
+        public void Dispose() { }
+    }
+
+    /// <summary>VAD that says "speech" wherever the frame's samples are non-zero.</summary>
+    private sealed class LoudnessVad : IVoiceDetector
+    {
+        public float Probability(float[] frame) => frame.Any(s => Math.Abs(s) > 0.01f) ? 0.95f : 0.02f;
+        public void Reset() { }
+        public void Dispose() { }
+    }
+
+    /// <summary>16 kHz mono script: (seconds, loud?) parts, pushed in 10 ms blocks like the recorder.</summary>
+    private static void Feed(LiveTranscriber live, params (double Seconds, bool Loud)[] parts)
+    {
+        foreach (var (seconds, loud) in parts)
+            for (var b = 0; b < (int)Math.Round(seconds * 100); b++)
+                live.OnSamples(Enumerable.Repeat(loud ? 0.3f : 0f, 160).ToArray());
+    }
+
+    [Fact]
+    public async Task PhrasesAreRecognizedInOrderWithTimestampsAndWrittenToFile()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var recognizer = new FakeRecognizer();
+            await using (var queue = new TranscriptionQueue(recognizer))
+            {
+                var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru", path);
+                Feed(live, (1, false), (3, true), (1.5, false), (3, true), (1.5, false), (2.5, true));
+                await live.CompleteAsync();
+                await live.DisposeAsync();
+
+                Assert.Equal(["phrase 1", "phrase 2", "phrase 3"], live.Lines.Select(l => l.Text));
+                Assert.Equal(1 - 0.3, live.Lines[0].Start, 1);
+                Assert.True(live.Lines[1].Start > live.Lines[0].End);
+                Assert.All(recognizer.Calls, c => Assert.Equal("ru", c.Language));
+                Assert.All(recognizer.Calls, c => Assert.Null(c.Prompt)); // context prompt is off by default
+            }
+            var file = await File.ReadAllLinesAsync(path);
+            Assert.Equal(3, file.Length);
+            Assert.StartsWith("[00:00:00.7 – 00:00:04.", file[0]);
+            Assert.EndsWith("] phrase 1", file[0]);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task PromptCarriesThePreviousTextOfTheSameStreamOnly()
+    {
+        var recognizer = new FakeRecognizer();
+        await using var queue = new TranscriptionQueue(recognizer) { PromptChars = 200 };
+        var a = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        var b = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "en");
+        Feed(a, (3, true), (1.5, false), (3, true), (1.5, false));
+        await a.CompleteAsync();
+        Feed(b, (3, true), (1.5, false));
+        await b.CompleteAsync();
+
+        Assert.Null(recognizer.Calls[0].Prompt);
+        Assert.Equal("phrase 1", recognizer.Calls[1].Prompt);
+        Assert.Null(recognizer.Calls[2].Prompt);          // stream b has no history of its own
+        Assert.Equal("en", recognizer.Calls[2].Language);
+        await a.DisposeAsync();
+        await b.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task EmptyResultsAreSkippedAndErrorsDoNotStopTheStream()
+    {
+        var recognizer = new FakeRecognizer { Answer = n => n switch { 1 => "", 2 => "throw", _ => "after the error" } };
+        await using var queue = new TranscriptionQueue(recognizer);
+        var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        var errors = new List<Exception>();
+        live.Failed += errors.Add;
+        Feed(live, (3, true), (1.5, false), (3, true), (1.5, false), (3, true), (1.5, false));
+        await live.CompleteAsync();
+
+        Assert.Equal(["after the error"], live.Lines.Select(l => l.Text));
+        Assert.IsType<InvalidOperationException>(Assert.Single(errors));
+        await live.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task FinalPassKeepsOnlySegmentsWhereSpeechWasHeard()
+    {
+        await using var queue = new TranscriptionQueue(new FakeRecognizer());
+        var speech = new List<(double, double)> { (0.4, 3.2), (20.5, 25.0) };
+        var kept = await queue.TranscribeFileAsync(new float[16000], "ru", speech);
+        Assert.Equal(["real speech", "edge of a phrase"], kept.Select(s => s.Text));
+
+        var all = await queue.TranscribeFileAsync(new float[16000], "ru");
+        Assert.Equal(3, all.Count); // no VAD info: nothing is dropped
+    }
+
+    [Fact]
+    public async Task CompleteReturnsAtOnceForASilentStream()
+    {
+        await using var queue = new TranscriptionQueue(new FakeRecognizer());
+        var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "auto");
+        Feed(live, (5, false));
+        var complete = live.CompleteAsync();
+        Assert.Same(complete, await Task.WhenAny(complete, Task.Delay(5000)));
+        Assert.Empty(live.Lines);
+        await live.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("empty")]
+    [InlineData("cancel")]
+    [InlineData("failed")]
+    [InlineData("locked")]
+    public async Task FinalPassCommitsOnlyACompleteResult(string scenario)
+    {
+        var dir = Directory.CreateTempSubdirectory("capt-final-");
+        try
+        {
+            var wav = Path.Combine(dir.FullName, "sample.wav");
+            var txt = Path.ChangeExtension(wav, ".txt");
+            var backup = Path.ChangeExtension(wav, ".live.txt");
+            var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+            using (var writer = new NAudio.Wave.WaveFileWriter(wav, format))
+            {
+                var samples = Enumerable.Repeat(0.1f, 48000 * 2 * 3).ToArray();
+                writer.WriteSamples(samples, 0, samples.Length);
+            }
+
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fake = new FakeRecognizer
+            {
+                Final = async (samples, language, ct) =>
+                {
+                    Assert.InRange(samples.Length, 47990, 48000);
+                    Assert.Equal("ru", language);
+                    started.TrySetResult();
+                    if (scenario == "cancel") await Task.Delay(Timeout.Infinite, ct);
+                    if (scenario == "failed") throw new WorkerCrashedException("test");
+                    if (scenario == "empty") return [];
+                    return [new(0.2, 1, "новый"), new(1, 2, "текст."), new(9, 10, "тишина")];
+                }
+            };
+            await using var queue = new TranscriptionQueue(fake);
+            var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru", txt);
+            await using (live)
+            {
+                Feed(live, (3, true));
+                await live.CompleteAsync();
+            }
+            var original = File.ReadAllText(txt);
+            Assert.Contains("phrase 1", original);
+            using var skip = new CancellationTokenSource();
+            using var locked = scenario == "locked" ? File.Open(txt, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+            var run = FinalPass.RunAsync(wav, live, queue, skip.Token);
+            if (scenario == "cancel")
+            {
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await skip.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            }
+            else if (scenario == "failed") await Assert.ThrowsAsync<WorkerCrashedException>(() => run);
+            else if (scenario == "locked") await Assert.ThrowsAnyAsync<IOException>(() => run);
+            else if (scenario == "empty") Assert.Null(await run);
+            else
+            {
+                var result = Assert.Single((await run)!);
+                Assert.Equal("новый текст.", result.Text);
+                Assert.Equal(result.ToString(), File.ReadAllText(txt).TrimEnd());
+                Assert.Equal(original, File.ReadAllText(backup));
+            }
+            if (scenario != "success")
+            {
+                Assert.Equal(original, File.ReadAllText(txt));
+                Assert.False(File.Exists(backup));
+            }
+            Assert.Empty(dir.GetFiles("*.tmp"));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+}

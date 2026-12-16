@@ -1,0 +1,29 @@
+<ui:CaptWindow x:Class="Capt.App.UI.ShortcutGuideWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:ui="clr-namespace:Capt.App.UI"
+               x:ClassModifier="internal"
+               Title="Памятка по сочетаниям" Width="660" Height="580" MinWidth="540" MinHeight="350"
+               WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="20" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <Border HorizontalAlignment="Left" Background="#E6E6E6" CornerRadius="6" Padding="2">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="NormalTab" Content="Обычный режим" IsChecked="True" Checked="OnModeChanged"
+                                     Style="{StaticResource {x:Type ToggleButton}}" Padding="14,4"
+                                     GroupName="Mode" BorderThickness="0" />
+                        <RadioButton x:Name="StealthTab" Content="Stealth Mode" Checked="OnModeChanged"
+                                     Style="{StaticResource {x:Type ToggleButton}}" Padding="14,4"
+                                     GroupName="Mode" BorderThickness="0" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,12,0,0"
+                           Text="Все сочетания Capt начинаются с Ctrl+Alt и работают в любом приложении, пока Capt запущен." />
+            </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Sections" Margin="20" />
+        </ScrollViewer>
+    </DockPanel>
+</ui:CaptWindow>

@@ -1,0 +1,471 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Capt.App.UI;
+using Capt.Core;
+
+namespace Capt.App.Tests;
+
+/// <summary>
+/// Builds the real windows with an in-memory session and renders them to PNG files for review.
+/// Nothing is shown on screen and nothing is sent anywhere.
+/// </summary>
+public class WindowRenderTests
+{
+    [Fact]
+    public async Task HistoryDisplaysOriginalAndSavesAnalysisBesideSelectedRecording()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            using var ticker = new TickerPresenter(session);
+            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker) { Width = 820, Height = 560 };
+            var folder = Directory.CreateTempSubdirectory("capt-history-render-");
+            try
+            {
+                var panel = window.History;
+                panel.MusicFolder = folder.FullName;
+                window.TranscriptionTab.IsSelected = true;
+                Assert.False(window.SendTranscriptButton.IsEnabled);
+                window.Transcription.Transcript.Text = "[00:01] Введение в теорию графов";
+                Render(window, "transcript-narrow.png");
+                Assert.True(window.SendTranscriptButton.IsEnabled);
+                Assert.Equal(4, window.TemplatePicker.Items.Count);
+                window.TemplatePicker.SelectedIndex = 2;
+                Assert.Equal("lecture", session.SelectedTemplate.Id);
+                window.HistoryTab.IsSelected = true;
+                Render(window, "history-empty.png");
+                Assert.Empty(panel.Entries.Items);
+                var capt = folder.CreateSubdirectory("Capt");
+                var stem = Path.Combine(capt.FullName, "2026-12-16_12-20-10_123_5555");
+                File.WriteAllText(stem + ".txt", "[00:01] Как найти кратчайший путь?\n[00:05] Начнём с поиска в ширину.");
+                File.WriteAllText(stem + ".live.txt", "[00:01] Исходный текст");
+                var old = folder.CreateSubdirectory("LoopbackLab/2026-11-28_16-30-10");
+                File.WriteAllText(Path.Combine(old.FullName, "Player_5.txt"), "Предыдущая лекция");
+                panel.Refresh();
+                await panel.Loading;
+                Render(window, "history-main.png");
+                Assert.Equal(2, panel.TemplatePicker.SelectedIndex);
+                panel.TemplatePicker.SelectedIndex = 3;
+                Assert.Equal("meeting", session.SelectedTemplate.Id);
+                Assert.Equal(2, panel.Entries.Items.Count);
+                Assert.Equal(2, panel.Versions.Items.Count);
+                Assert.Contains("кратчайший путь", panel.Preview.Text);
+                Assert.Null(session.Answer);
+                Assert.True(panel.Analyze.IsEnabled);
+                panel.Versions.SelectedIndex = 1;
+                await panel.Loading;
+                Assert.Contains("Исходный текст", panel.Preview.Text);
+                var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(session.IsIdle) && session.IsIdle) finished.TrySetResult();
+                };
+                client.Response = Task.FromResult("## Поиск в ширину\n\n- Кратчайший путь в невзвешенном графе.");
+                panel.Analyze.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await panel.Loading;
+                Render(window, "history-summary.png");
+                Assert.Equal(3, panel.Versions.Items.Count);
+                Assert.Contains("Поиск в ширину", panel.Preview.Text);
+                Assert.False(panel.Analyze.IsEnabled);
+                Assert.Equal(Visibility.Collapsed, panel.FormatRow.Visibility);
+                Assert.True(panel.Export.IsEnabled);
+                Assert.True(File.Exists(session.SavedSummary));
+                panel.Entries.SelectedIndex = 1;
+                await panel.Loading;
+                Assert.Equal("Предыдущая лекция", panel.Preview.Text);
+                Assert.True(panel.Analyze.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
+                folder.Delete(recursive: true);
+            }
+            return true;
+        });
+    }
+
+    private static readonly string OutputDirectory =
+        Path.Combine(Path.GetTempPath(), "capt-window-renders");
+
+    [Fact]
+    public async Task WorkspaceStates()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            using var ticker = new TickerPresenter(session);
+            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker);
+            Render(window, "workspace-empty.png");
+            Assert.Equal(Visibility.Visible, window.EmptyPanel.Visibility);
+            Assert.False(window.SendButton.IsEnabled);
+
+            await session.LoadApiKeyIfNeededAsync();
+            await session.CaptureAsync(false);
+            session.Prompt = "Что здесь происходит?";
+            session.SaveSystemPrompt(new SystemPrompt { Name = "Кратко", Text = "Отвечай кратко." });
+            await session.SendAsync();
+            Render(window, "workspace-answer.png");
+            Assert.Equal(Visibility.Visible, window.PreviewImage.Visibility);
+            Assert.Equal(session.Answer, window.Result.Body.Text);
+            Assert.Contains("«Кратко»", window.PromptHint.Text);
+
+            client.Fail = true;
+            await session.SendAsync();
+            Render(window, "workspace-error.png");
+            Assert.Equal("Ошибка", window.Result.Status.Text);
+            Assert.Equal(session.ErrorMessage, window.Result.Body.Text);
+            window.Close();
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task TranscriptProgressCancellationAndRetryInAnswerWindow()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            await session.LoadApiKeyIfNeededAsync();
+            using var ticker = new TickerPresenter(session);
+            var window = new AnswerWindow(session, settings, ticker) { Width = 280, Height = 160 };
+            var view = Assert.IsType<AnswerView>(window.Content);
+            try
+            {
+                client.Response = new TaskCompletionSource<string>().Task;
+                var running = session.SendTranscriptAsync(new string('а', 16000));
+                Render(window, "transcript-progress.png");
+                Assert.Equal("Часть 1 из 2…", view.Status.Text);
+                Assert.Equal(Visibility.Visible, view.CancelTranscriptButton.Visibility);
+                view.CancelTranscriptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await running.WaitAsync(TimeSpan.FromSeconds(5));
+                Render(window, "transcript-cancelled.png");
+                Assert.Equal("Запрос отменён", view.Status.Text);
+                Assert.Equal(Visibility.Visible, view.RetryTranscriptButton.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.CancelTranscriptButton.Visibility);
+                client.Response = Task.FromResult("Конспект");
+                view.RetryTranscriptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                window.UpdateLayout();
+                Assert.Equal("Конспект", view.Body.Text);
+                Assert.Equal(Visibility.Collapsed, view.RetryTranscriptButton.Visibility);
+            }
+            finally { window.Close(); }
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task CompactAnswerShowsProgressLongTextErrorAndRetry()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            using var ticker = new TickerPresenter(session);
+            var window = new AnswerWindow(session, settings, ticker);
+            var view = Assert.IsType<AnswerView>(window.Content);
+            Render(window, "answer-empty.png");
+            try
+            {
+                Assert.True(window.ShowInTaskbar);
+                Assert.Equal("Ожидание снимка", view.Status.Text);
+                await session.LoadApiKeyIfNeededAsync();
+                await session.CaptureAsync(false);
+                Assert.Equal("Снимок готов к отправке", view.Status.Text);
+
+                var pending = new TaskCompletionSource<string>();
+                client.Response = pending.Task;
+                var sending = session.SendAsync();
+                Assert.Equal("Ожидаем ответ OpenRouter…", view.Status.Text);
+                var answer = string.Join("\n", Enumerable.Range(1, 120).Select(i => $"Строка {i}"));
+                pending.SetResult(answer);
+                await sending;
+                window.UpdateLayout();
+                Assert.Equal("Ответ готов", view.Status.Text);
+                Assert.Equal(answer, view.Body.Text);
+                Assert.True(view.Body.ExtentHeight > view.Body.ViewportHeight);
+                view.Body.ScrollToEnd();
+                window.UpdateLayout();
+                Assert.True(view.Body.VerticalOffset > 0);
+
+                pending = new TaskCompletionSource<string>();
+                client.Response = pending.Task;
+                sending = session.SendAsync();
+                Assert.Empty(view.Body.Text);
+                pending.SetException(new ProviderException("Ключ отклонён"));
+                await sending;
+                Assert.Equal("Ошибка", view.Status.Text);
+                Assert.Equal("Ключ отклонён", view.Body.Text);
+
+                window.Hide();
+                client.Response = Task.FromResult("Второй ответ");
+                await session.SendAsync();
+                Render(window, "answer-retry.png");
+                Assert.Equal("Ответ готов", view.Status.Text);
+                Assert.Equal("Второй ответ", view.Body.Text);
+                Assert.Equal(0d, view.Body.VerticalOffset);
+            }
+            finally
+            {
+                window.Close();
+            }
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task CursorHintAndTickerReadCurrentAnswer()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            using var ticker = new TickerPresenter(session);
+            var window = new AnswerWindow(session, settings, ticker);
+            var view = Assert.IsType<AnswerView>(window.Content);
+            Render(window, "answer-readers.png");
+            static void Click(System.Windows.Controls.Button button) =>
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            try
+            {
+                await session.LoadApiKeyIfNeededAsync();
+                await session.CaptureAsync(false);
+                client.Response = Task.FromResult(string.Join("\n", Enumerable.Range(1, 90).Select(i => $"Строка {i}")));
+                await session.SendAsync();
+                window.UpdateLayout();
+                Click(view.HintButton);
+                var reader = Assert.IsType<LineReaderWindow>(view.Reader);
+                Assert.True(reader.IsVisible);
+                Assert.Equal("Строка 1", reader.HintText.Text);
+                Click(reader.NextLine);
+                Assert.Equal("Строка 2", reader.HintText.Text);
+                Click(reader.AutoPage);
+                for (int i = 0; i < 40 && reader.HintText.Text == "Строка 2"; i++) await Task.Delay(100);
+                Assert.Equal("Строка 3", reader.HintText.Text);
+                Click(reader.PrevLine);
+                Assert.Equal("Автолистание", reader.AutoPage.Content);
+                reader.Close();
+                Click(view.HintButton);
+                reader = Assert.IsType<LineReaderWindow>(view.Reader);
+                Assert.Equal("Строка 2", reader.HintText.Text);
+                Click(reader.PrevLine);
+                Assert.False(reader.PrevLine.IsEnabled);
+
+                Click(view.TickerButton);
+                var strip = Assert.IsType<TickerWindow>(ticker.Window);
+                Assert.True(strip.IsVisible && strip.ShowInTaskbar);
+                strip.UpdateLayout();
+                Assert.Equal(SystemParameters.WorkArea.Right - 8, strip.Left + strip.ActualWidth, 0);
+                Assert.Equal(SystemParameters.WorkArea.Bottom - 8, strip.Top + strip.ActualHeight, 0);
+                Assert.Contains("Строка 1 Строка 2", strip.TickerText.Text);
+                Click(view.TickerButton);
+                Assert.Same(strip, ticker.Window);
+                for (int i = 0; i < 60 && strip.Track.HorizontalOffset == 0; i++) await Task.Delay(50);
+                Assert.True(strip.Track.HorizontalOffset > 0);
+                Click(strip.PauseButton);
+                Assert.Equal("Продолжить", strip.PauseButton.Content);
+                var paused = strip.Track.HorizontalOffset;
+                await Task.Delay(120);
+                Assert.Equal(paused, strip.Track.HorizontalOffset);
+                Click(strip.PauseButton);
+                Assert.Equal("Пауза", strip.PauseButton.Content);
+                Click(strip.Faster);
+                Assert.Equal(48, settings.Current.StatusItemScrollSpeed);
+                Click(strip.Slower);
+                Assert.Equal(42, session.TickerSpeed);
+
+                client.Response = Task.FromResult("Новый ответ");
+                await session.SendAsync();
+                Assert.Null(view.Reader);
+                Assert.Null(ticker.Window);
+                Assert.False(strip.IsVisible);
+            }
+            finally { window.Close(); }
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task TickerWindowRunsOnceAndKeepsSpeed()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, client) = CreateSession();
+            using var ticker = new TickerPresenter(session);
+            var window = new AnswerWindow(session, settings, ticker);
+            var view = Assert.IsType<AnswerView>(window.Content);
+            Render(window, "answer-autoscroll.png");
+            try
+            {
+                Assert.Equal(42, session.TickerSpeed);
+                session.TickerSpeed = 120;
+                Assert.Equal(96, settings.Current.StatusItemScrollSpeed);
+                session.TickerSpeed = 0;
+                Assert.Equal(12, session.TickerSpeed);
+                session.TickerSpeed = 96;
+                client.Response = Task.FromResult("Одна строка");
+                await session.LoadApiKeyIfNeededAsync();
+                await session.CaptureAsync(false);
+                await session.SendAsync();
+                // Outside Stealth Mode the ticker window opens only on request; Stealth uses the Capt button.
+                await Task.Delay(300);
+                Assert.Null(ticker.Window);
+                ticker.Open();
+                Assert.True(ticker.Window?.IsVisible);
+                for (var n = 0; n < 40 && ticker.Window is not null; n++) await Task.Delay(100);
+                Assert.Null(ticker.Window);
+            }
+            finally { window.Close(); }
+            return true;
+        });
+    }
+
+    [Fact]
+    public async Task SettingsAndGuide()
+    {
+        await UiThread.Run(async () =>
+        {
+            EnsureAppResources();
+            var (session, settings, _) = CreateSession();
+            session.SaveSystemPrompt(new SystemPrompt { Name = "Код", Text = "Объясняй код." });
+            var window = new SettingsWindow(session, settings);
+            await session.LoadApiKeyIfNeededAsync();
+            Render(window, "settings.png");
+            Assert.Equal("Сохранить ключ", window.SaveKeyButton.Content);
+
+            window.KeyBox.Password = "";
+            Assert.Equal("Удалить ключ", window.SaveKeyButton.Content);
+            Assert.True(session.CanSaveKey);
+
+            window.ProviderPicker.SelectedItem = ApiProvider.Gemini;
+            Assert.Equal(ApiProvider.Gemini, session.Provider);
+            Assert.Equal(ChatCompletionClient.GeminiDefaultModel, window.ModelBox.Text);
+            await session.CaptureAsync(false);
+            for (var i = 0; i < 100 && session.IsUpdatingKey; i++) await Task.Delay(10);
+            Assert.True(session.CanSend);
+            await session.SendAsync();
+            Assert.False(string.IsNullOrWhiteSpace(session.Answer));
+
+            var guide = new ShortcutGuideWindow(settings);
+            Render(guide, "guide-normal.png");
+            guide.StealthTab.IsChecked = true;
+            Render(guide, "guide-stealth.png");
+            window.Close();
+            guide.Close();
+            return true;
+        });
+    }
+
+    internal static (CaptureSession, MemorySettingsStore, FakeClient) CreateSession(bool stealth = false)
+    {
+        var settings = new MemorySettingsStore();
+        settings.Current.StealthMode = stealth;
+        var client = new FakeClient();
+        var session = new CaptureSession(settings, new(new FakeKeys(), client), new(new FakeKeys(), new FakeClient()),
+                                         new FakeCapture(), new NoPicker());
+        return (session, settings, client);
+    }
+
+    private static void EnsureAppResources()
+    {
+        if (Application.Current.Resources.Contains("CaptWindow")) return;
+        Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/Capt;component/Themes/Styles.xaml")
+        });
+    }
+
+    private static void Render(Window window, string name)
+    {
+        CaptWindow.IsQuitting = true; // Lets the test close windows for real.
+        window.ShowActivated = false;
+        window.Left = -20000; // Keeps the window off the visible desktop.
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Show();
+        window.UpdateLayout();
+        // The template root sits at the client origin, so content margins are kept.
+        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * dpi.DpiScaleX),
+                                            (int)(content.ActualHeight * dpi.DpiScaleY),
+                                            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        var background = new DrawingVisual();
+        using (var context = background.RenderOpen())
+            context.DrawRectangle(window.Background ?? Brushes.White, null,
+                                  new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        bitmap.Render(background);
+        bitmap.Render(content);
+        Directory.CreateDirectory(OutputDirectory);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(OutputDirectory, name));
+        encoder.Save(file);
+    }
+
+    internal sealed class NoCommands : ICaptCommands
+    {
+        public void Perform(CaptAction action) { }
+        public void ShowShortcutGuide() { }
+        public void ShowAnswerWindow() { }
+    }
+
+    internal sealed class FakeKeys : IApiKeyStore
+    {
+        private string _key = "sk-test";
+        public string Load() => _key;
+        public void Save(string key) => _key = key;
+    }
+
+    internal sealed class FakeClient : IAnalysisClient
+    {
+        public bool Fail { get; set; }
+        public Task<string>? Response { get; set; }
+
+        public Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
+                                            CancellationToken cancellationToken = default) =>
+            Response?.WaitAsync(cancellationToken) ?? Task.FromResult("Ответ по расшифровке");
+
+        public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
+                                         CancellationToken cancellationToken = default) =>
+            Fail
+                ? Task.FromException<string>(new ProviderException("OpenRouter отклонил ключ. Проверьте его в настройках Capt."))
+                : Response ?? Task.FromResult("На снимке окно редактора кода с ошибкой компиляции в строке 42. " +
+                                  "Компилятор не находит идентификатор, потому что переменная объявлена ниже.");
+    }
+
+    internal sealed class FakeCapture : IScreenCapture
+    {
+        public Task<Screenshot> TakeScreenshotAsync(CaptureRegion? region)
+        {
+            // A synthetic gradient instead of the real desktop.
+            const int width = 640, height = 360;
+            var pixels = new byte[width * height * 4];
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * width + x) * 4;
+                pixels[i] = (byte)(x * 255 / width);
+                pixels[i + 1] = (byte)(y * 255 / height);
+                pixels[i + 2] = 180;
+            }
+            var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, pixels, width * 4);
+            var encoder = new JpegBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return Task.FromResult(new Screenshot(stream.ToArray(), width, height));
+        }
+    }
+
+    internal sealed class NoPicker : IRegionPicker
+    {
+        public Task<CaptureRegion?> SelectAsync(bool stealth, Action<bool> onDraggingChanged) =>
+            Task.FromResult<CaptureRegion?>(null);
+    }
+}

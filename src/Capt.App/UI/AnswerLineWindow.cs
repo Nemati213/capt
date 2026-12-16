@@ -1,0 +1,143 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Capt.App.Capture;
+using Capt.App.Platform;
+using Capt.Core;
+
+namespace Capt.App.UI;
+
+/// <summary>
+/// The Stealth answer line: one line of text, up to 260×24 units, that never takes focus or the mouse.
+/// Counterpart of the NSPanel in StealthAnswerPanel.swift.
+/// </summary>
+internal sealed class AnswerLineWindow : Window
+{
+    public const double HorizontalPadding = 6;
+    private const double TextSize = 13;
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal,
+                                                FontStretches.Normal);
+
+    private string _line = "";
+    private AnswerPalette _palette = AnswerPalette.LightOnDark;
+    private double _opacity = 1;
+
+    public AnswerLineWindow()
+    {
+        Title = "Capt";
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        Topmost = true;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = -32000;
+        Top = -32000;
+        Width = 1;
+        Height = 1;
+        SourceInitialized += (_, _) =>
+        {
+            var handle = Handle;
+            // No focus, no mouse, no Alt+Tab entry.
+            var style = Native.GetWindowLongPtr(handle, Native.GwlExStyle).ToInt64() |
+                        Native.WsExNoActivate | Native.WsExTransparent | Native.WsExToolWindow;
+            Native.SetWindowLongPtr(handle, Native.GwlExStyle, new IntPtr(style));
+            DisplayAffinity.ApplyToWindow(this, DisplayAffinity.IsGlobalProtectionEnabled);
+        };
+    }
+
+    private IntPtr Handle => new WindowInteropHelper(this).Handle;
+
+    /// <summary>Width of <paramref name="text"/> in device-independent units.</summary>
+    public static double Measure(string text, double pixelsPerDip) => Format(text, Brushes.Black, pixelsPerDip).Width;
+
+    public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity)
+    {
+        _line = line;
+        _palette = palette;
+        _opacity = opacity;
+        AutomationProperties.SetName(this, line);
+        if (!IsVisible) Show();
+        // The second call settles the size after WPF has applied the new display's DPI.
+        for (var pass = 0; pass < 2; pass++)
+            Native.SetWindowPos(Handle, Native.HwndTopmost, frame.X, frame.Y, frame.Width, frame.Height,
+                                Native.SwpNoActivate | Native.SwpShowWindow);
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext context)
+    {
+        base.OnRender(context);
+        if (_line.Length == 0) return;
+        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
+        if (_palette.Background() is var (grey, alpha))
+            context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(alpha, grey, grey, grey))), null,
+                                         bounds, 3, 3);
+        var level = _palette.Foreground();
+        var foreground = Frozen(new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * _opacity), level, level, level)));
+        var text = Format(_line, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        text.MaxTextWidth = Math.Max(1, bounds.Width - 2 * HorizontalPadding);
+        text.MaxLineCount = 1;
+        context.DrawText(text, new Point(HorizontalPadding, (bounds.Height - text.Height) / 2));
+    }
+
+    private static FormattedText Format(string text, Brush brush, double pixelsPerDip) =>
+        new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, TextSize, brush, pixelsPerDip);
+
+    private static T Frozen<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+}
+
+/// <summary>Places, colours and lays out the answer line on the display under the pointer.</summary>
+internal sealed class AnswerLineView(ISettingsStore settings) : IAnswerLineView, IDisposable
+{
+    private AnswerLineWindow? _window;
+    private PixelRect _frame;
+    private AnswerPalette _palette;
+
+    public IReadOnlyList<string>? Prepare(string answer)
+    {
+        if (Monitors.UnderCursor() is not { } monitor) return null;
+        if (settings.Current.StealthAnswerHideFullScreen && Desktop.HasFullScreenWindow(monitor.Bounds)) return null;
+        var scale = Desktop.Scale(monitor);
+        var position = AnswerPlacement.PositionFor(settings.Current, Desktop.ForegroundAppId());
+        if (AnswerPlacement.Frame(monitor.WorkArea, scale, position) is not { } frame) return null;
+
+        // Read the background once per showing; the colours stay until the line is hidden.
+        try
+        {
+            _palette = AnswerPalettes.FromBgra(GdiScreenCapture.SampleBackground(
+                frame, AnswerPalettes.SampleWidth, AnswerPalettes.SampleHeight));
+        }
+        catch (CaptureException)
+        {
+            _palette = AnswerPalette.LightOnDark;
+        }
+        _frame = frame;
+        var textWidth = frame.Width / scale - 2 * AnswerLineWindow.HorizontalPadding;
+        return AnswerLines.Wrap(answer, textWidth, text => AnswerLineWindow.Measure(text, scale));
+    }
+
+    public void Show(string line, double opacity)
+    {
+        _window ??= new AnswerLineWindow();
+        _window.Present(_frame, _palette, line, opacity);
+    }
+
+    public void Hide() => _window?.Hide();
+
+    internal AnswerLineWindow? Window => _window;
+
+    public void Dispose()
+    {
+        _window?.Close();
+        _window = null;
+    }
+}

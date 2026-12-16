@@ -1,0 +1,169 @@
+
+<ui:CaptWindow x:Class="Capt.App.UI.SettingsWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:ui="clr-namespace:Capt.App.UI"
+               x:ClassModifier="internal"
+               Title="Настройки Capt"
+               Width="500"
+               SizeToContent="Height"
+               ResizeMode="CanMinimize"
+               WindowStartupLocation="CenterScreen"
+               Background="{StaticResource PanelBrush}">
+
+    <Window.Resources>
+        <Style TargetType="Border" x:Key="Group">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="Margin" Value="0,6,0,16" />
+        </Style>
+
+        <Style TargetType="TextBlock"
+               x:Key="GroupTitle"
+               BasedOn="{StaticResource Header}">
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="20,16,20,4">
+
+        <TextBlock Style="{StaticResource GroupTitle}" Text="Провайдер" />
+
+        <Border Style="{StaticResource Group}">
+            <StackPanel>
+
+                <ComboBox x:Name="ProviderPicker"
+                          SelectionChanged="OnProviderSelected"
+                          IsEnabled="{Binding CanChangeProvider}"
+                          AutomationProperties.Name="Провайдер" />
+
+                <TextBlock Text="API-ключ" Margin="0,12,0,4" />
+
+                <Grid>
+                    <PasswordBox x:Name="KeyBox"
+                                 PasswordChanged="OnKeyChanged"
+                                 AutomationProperties.Name="API-ключ выбранного провайдера"
+                                 IsEnabled="{Binding IsUpdatingKey, Converter={x:Static ui:Negate.Instance}}" />
+
+                    <TextBlock x:Name="KeyPlaceholder"
+                               Text="Введите API-ключ"
+                               Margin="7,5,0,0"
+                               IsHitTestVisible="False"
+                               Foreground="{StaticResource SecondaryTextBrush}" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="SaveKeyButton"
+                            Click="OnSaveKey"
+                            IsEnabled="{Binding CanSaveKey}" />
+
+                    <ProgressBar IsIndeterminate="True"
+                                 Width="40"
+                                 Height="4"
+                                 Margin="12,0,0,0"
+                                 AutomationProperties.Name="Обращение к хранилищу ключей"
+                                 Visibility="{Binding IsUpdatingKey, Converter={StaticResource VisibleWhen}}" />
+                </StackPanel>
+
+                <TextBlock x:Name="KeyHint"
+                           Style="{StaticResource Caption}"
+                           Margin="0,8,0,0" />
+
+                <TextBlock Text="{Binding KeyStoreError}"
+                           Foreground="{StaticResource ErrorBrush}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,0"
+                           Visibility="{Binding KeyStoreError, Converter={StaticResource VisibleWhen}}" />
+
+                <TextBlock Text="Модель" Margin="0,16,0,4" />
+
+                <Grid>
+                    <TextBox x:Name="ModelBox"
+                             Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Модель" />
+
+                    <TextBlock Text="{Binding DefaultModel}"
+                               Margin="7,5,0,0"
+                               IsHitTestVisible="False"
+                               Foreground="{StaticResource SecondaryTextBrush}"
+                               Visibility="{Binding Model, Converter={StaticResource CollapsedWhen}}" />
+                </Grid>
+
+                <TextBlock Style="{StaticResource Caption}"
+                           Margin="0,6,0,0"
+                           Text="Укажите ID модели, которая принимает изображения." />
+
+            </StackPanel>
+        </Border>
+
+        <TextBlock Style="{StaticResource GroupTitle}"
+                   Text="Системные промпты" />
+
+        <Border Style="{StaticResource Group}">
+            <StackPanel>
+
+                <TextBlock Text="Активный промпт" Margin="0,0,0,4" />
+
+                <ComboBox x:Name="PromptPicker"
+                          DisplayMemberPath="Name"
+                          SelectionChanged="OnPromptSelected"
+                          AutomationProperties.Name="Активный промпт" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+
+                    <Button Content="Добавить…"
+                            Click="OnAddPrompt" />
+
+                    <Button x:Name="EditPromptButton"
+                            Content="Изменить…"
+                            Margin="8,0,0,0"
+                            Click="OnEditPrompt" />
+
+                    <Button x:Name="DeletePromptButton"
+                            Content="Удалить…"
+                            Margin="8,0,0,0"
+                            Click="OnDeletePrompt" />
+
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource Caption}"
+                           Margin="0,8,0,0"
+                           TextWrapping="Wrap"
+                           Text="Активный промпт отправляется с каждым снимком. Поле вопроса можно оставить пустым." />
+
+            </StackPanel>
+        </Border>
+
+        <TextBlock Style="{StaticResource GroupTitle}" Text="Stealth Mode" />
+
+        <Border Style="{StaticResource Group}">
+            <StackPanel>
+
+                <CheckBox x:Name="HideFullScreenBox"
+                          Content="В полноэкранном режиме оставлять только Rdy"
+                          Checked="OnHideFullScreenChanged"
+                          Unchecked="OnHideFullScreenChanged" />
+
+                <TextBlock Style="{StaticResource Caption}"
+                           Margin="0,8,0,0"
+                           TextWrapping="Wrap"
+                           Text="Строка ответа не появится, если окно на дисплее под указателем занимает весь экран. Статус в трее остаётся." />
+
+                <CheckBox x:Name="CaptureProtectionBox"
+                          Content="Скрывать окна программы от захвата экрана"
+                          Checked="OnCaptureProtectionChanged"
+                          Unchecked="OnCaptureProtectionChanged"
+                          ToolTip="Окна не будут видны на скриншотах и трансляциях (Экспериментально. Требует Windows 10 2004+)"
+                          Margin="0,12,0,0" />
+
+            </StackPanel>
+        </Border>
+
+    </StackPanel>
+
+</ui:CaptWindow>
+

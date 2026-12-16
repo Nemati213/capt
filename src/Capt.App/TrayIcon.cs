@@ -1,0 +1,252 @@
+using System.Windows;
+using Capt.App.Platform;
+using Capt.Core;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace Capt.App;
+
+/// <summary>
+/// The notification-area icon and its menu, the Windows counterpart of the macOS status item.
+/// The menu is refreshed every time it opens, like NSMenuDelegate.menuNeedsUpdate.
+/// </summary>
+internal sealed class TrayIcon : IDisposable
+{
+    private readonly Forms.NotifyIcon _icon;
+    private readonly Forms.ContextMenuStrip _menu = new();
+    private readonly Dictionary<CaptAction, Forms.ToolStripMenuItem> _actionItems = [];
+    private readonly Forms.ToolStripMenuItem _guideItem;
+    private readonly Forms.ToolStripMenuItem _answerItem;
+    private readonly Forms.ToolStripMenuItem _unavailableItem = new() { Enabled = false };
+    private readonly Func<MenuState> _state;
+    private readonly System.Drawing.Icon _appIcon;
+    private System.Drawing.Icon? _statusIcon;
+    private StealthStatus? _status;
+    private double _opacity = 1;
+    private readonly Forms.ToolStripMenuItem _menuAnswerItem;
+
+    public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
+                    Action toggleMenuAnswer)
+    {
+        _state = state;
+        _menuAnswerItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleMenuAnswer());
+        _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
+        _answerItem = new Forms.ToolStripMenuItem("Окно ответа", null, (_, _) => showAnswer());
+
+        foreach (var action in CaptActions.All)
+        {
+            // Like the macOS menu, the scrolling answer sits right before Stealth Mode.
+            if (action == CaptAction.ToggleStealth) _menu.Items.Add(_menuAnswerItem);
+            if (action is CaptAction.Settings or CaptAction.ToggleStealth) _menu.Items.Add(new Forms.ToolStripSeparator());
+            if (action == CaptAction.Settings) _menu.Items.Add(_guideItem);
+            var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
+            _actionItems[action] = item;
+            _menu.Items.Add(item);
+            if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
+        }
+        _menu.Items.Add(_unavailableItem);
+        _menu.Opening += (_, _) => Refresh();
+
+        _appIcon = LoadIcon();
+        _icon = new Forms.NotifyIcon
+        {
+            Icon = _appIcon,
+            Text = "Capt",
+            ContextMenuStrip = _menu,
+            Visible = true
+        };
+        // A left click opens the same menu, like clicking the macOS status item.
+        _icon.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) ShowMenu();
+        };
+        _icon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) reopen();
+        };
+        // The text colour follows the taskbar theme.
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        DisplayAffinity.ProtectionChanged += Redraw;
+    }
+
+    /// <summary>
+    /// Shows the Stealth status code in place of the Capt icon, or the icon itself for null.
+    /// <paramref name="opacity"/> follows the Capt button (Ctrl+Alt+, and Ctrl+Alt+.).
+    /// </summary>
+    public void SetStatus(StealthStatus? status, double opacity = 1)
+    {
+        if (status == _status && opacity == _opacity) return;
+        _status = status;
+        _opacity = opacity;
+        Redraw();
+    }
+
+    private void Redraw()
+    {
+        // Explorer draws the notification icon outside Capt's protected windows.
+        var status = DisplayAffinity.IsGlobalProtectionEnabled ? null : _status;
+        var previous = _statusIcon;
+        _statusIcon = status is { } shown ? StatusIconRenderer.Render(shown.Code(), Forms.SystemInformation.SmallIconSize,
+                                                                         StatusIconRenderer.IsTaskbarLight(), _opacity)
+                                          : null;
+        _icon.Icon = _statusIcon ?? _appIcon;
+        _icon.Text = status is { } current ? $"Capt — {current.Code()}" : "Capt";
+        previous?.DestroyHandle();
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (_status is not null && e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color)
+            Application.Current?.Dispatcher.BeginInvoke(Redraw);
+    }
+
+    public void ShowMenu()
+    {
+        // NotifyIcon only exposes the right-click menu; this private method is the supported workaround.
+        typeof(Forms.NotifyIcon)
+            .GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.Invoke(_icon, null);
+    }
+
+    private void Refresh()
+    {
+        var state = _state();
+        _guideItem.Enabled = state.CanShowGuide;
+        _answerItem.Enabled = state.CanShowAnswer;
+        foreach (var (action, item) in _actionItems)
+        {
+            item.Enabled = state.IsEnabled(action);
+            var shortcut = state.ShortcutFor(action);
+            item.ShortcutKeyDisplayString = shortcut ?? "";
+            item.ShowShortcutKeys = shortcut is not null;
+            if (action == CaptAction.ToggleWindow)
+                item.Text = state.IsWorkspaceFocused ? "Скрыть окно Capt" : action.Title();
+            else if (action == CaptAction.ToggleStealth)
+                item.Checked = state.IsStealthEnabled;
+        }
+        _menuAnswerItem.Visible = state.IsStealthEnabled;
+        _menuAnswerItem.Enabled = state.CanScrollAnswer;
+        _menuAnswerItem.Text = state.IsAnswerScrolling ? "Остановить бегущую строку" : "Показать ответ в кнопке Capt";
+        _menuAnswerItem.ShortcutKeyDisplayString = state.MenuAnswerShortcut ?? "";
+        _menuAnswerItem.ShowShortcutKeys = state.MenuAnswerShortcut is not null;
+        _unavailableItem.Visible = state.Unavailable.Count > 0;
+        _unavailableItem.Text = $"Недоступны сочетания: {string.Join(", ", state.Unavailable)}";
+    }
+
+    private static System.Drawing.Icon LoadIcon()
+    {
+        var resource = Application.GetResourceStream(new Uri("pack://application:,,,/Capt;component/Assets/Capt.ico"));
+        using var stream = resource!.Stream;
+        return new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
+    }
+
+    public void Dispose()
+    {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        DisplayAffinity.ProtectionChanged -= Redraw;
+        _icon.Visible = false;
+        _icon.Dispose();
+        _menu.Dispose();
+        _statusIcon?.DestroyHandle();
+        _statusIcon = null;
+        _appIcon.Dispose();
+    }
+}
+
+/// <summary>Draws a short status code as a tray icon, the counterpart of the macOS status item title.</summary>
+internal static class StatusIconRenderer
+{
+    public static System.Drawing.Icon Render(string code, System.Drawing.Size size, bool lightTaskbar, double opacity = 1)
+    {
+        var alpha = (int)Math.Round(255 * Math.Clamp(opacity, 0, 1));
+        using var bitmap = new System.Drawing.Bitmap(size.Width, size.Height,
+                                                     System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(System.Drawing.Color.Transparent);
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using var format = new System.Drawing.StringFormat(System.Drawing.StringFormat.GenericTypographic)
+            {
+                Alignment = System.Drawing.StringAlignment.Center,
+                LineAlignment = System.Drawing.StringAlignment.Center,
+                FormatFlags = System.Drawing.StringFormatFlags.NoWrap
+            };
+            using var font = FitFont(graphics, code, size, format);
+            using var brush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(
+                alpha, lightTaskbar ? System.Drawing.Color.Black : System.Drawing.Color.White));
+            graphics.DrawString(code, font, brush, new System.Drawing.RectangleF(0, 0, size.Width, size.Height), format);
+        }
+        var handle = bitmap.GetHicon();
+        // Icon.FromHandle does not own the handle; TrayIcon destroys it when the icon is replaced.
+        return System.Drawing.Icon.FromHandle(handle);
+    }
+
+    // A condensed face keeps three letters readable in a 16 px icon. Bahnschrift ships with Windows 10 and later.
+    private static readonly string[] FontCandidates = ["Bahnschrift SemiBold Condensed", "Bahnschrift", "Segoe UI"];
+    private static readonly Lazy<System.Drawing.FontFamily> Family = new(() =>
+    {
+        foreach (var name in FontCandidates)
+        {
+            try
+            {
+                return new System.Drawing.FontFamily(name);
+            }
+            catch (ArgumentException)
+            {
+                // Not installed; try the next one.
+            }
+        }
+        return System.Drawing.FontFamily.GenericSansSerif;
+    });
+
+    /// <summary>The largest bold font, in pixels, that fits the code into the icon with a margin on both sides.</summary>
+    private static System.Drawing.Font FitFont(System.Drawing.Graphics graphics, string code, System.Drawing.Size size,
+                                               System.Drawing.StringFormat format)
+    {
+        var width = size.Width - Math.Max(2, size.Width / 8);
+        // Two-letter codes stay the same height as three-letter ones.
+        for (var pixels = size.Height * 3 / 4; ; pixels--)
+        {
+            var style = Family.Value.IsStyleAvailable(System.Drawing.FontStyle.Bold)
+                ? System.Drawing.FontStyle.Bold : System.Drawing.FontStyle.Regular;
+            var font = new System.Drawing.Font(Family.Value, pixels, style, System.Drawing.GraphicsUnit.Pixel);
+            var measured = graphics.MeasureString(code, font, int.MaxValue, format);
+            if (pixels <= 6 || measured.Width <= width) return font;
+            font.Dispose();
+        }
+    }
+
+    /// <summary>Whether the taskbar uses the light theme (Windows 10 1903 and later).</summary>
+    public static bool IsTaskbarLight()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
+    }
+}
+
+internal static class IconHandles
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
+
+    /// <summary>Releases an icon created by <see cref="System.Drawing.Icon.FromHandle"/>.</summary>
+    public static void DestroyHandle(this System.Drawing.Icon icon)
+    {
+        var handle = icon.Handle;
+        icon.Dispose();
+        DestroyIcon(handle);
+    }
+}
+
+/// <summary>What the tray menu shows when it opens.</summary>
+internal sealed record MenuState(
+    Func<CaptAction, bool> IsEnabled,
+    Func<CaptAction, string?> ShortcutFor,
+    IReadOnlyList<string> Unavailable,
+    bool IsWorkspaceFocused,
+    bool IsStealthEnabled,
+    bool CanShowGuide,
+    bool CanShowAnswer,
+    bool CanScrollAnswer = false,
+    bool IsAnswerScrolling = false,
+    string? MenuAnswerShortcut = null);

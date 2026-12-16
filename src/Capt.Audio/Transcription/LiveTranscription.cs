@@ -1,0 +1,331 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading.Channels;
+
+namespace Capt.Audio.Transcription;
+
+/// <summary>One recognized phrase of one stream. Times are seconds from the start of that stream's recording.</summary>
+public sealed record TranscriptLine(double Start, double End, string Text, string Language, TimeSpan Latency)
+{
+    /// <summary>"[00:01:23.4 – 00:01:30.1] text"</summary>
+    public override string ToString() => $"[{Stamp(Start)} – {Stamp(End)}] {Text}";
+
+    public static string Stamp(double seconds) =>
+        TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss\.f", CultureInfo.InvariantCulture);
+}
+
+public static class FinalPass
+{
+    /// <summary>
+    /// The final pass is normally better (longer context), but on music or singing Whisper may give up and return
+    /// almost nothing. If it has less than half the words of the live text (and the live text is not trivial),
+    /// the live text is kept.
+    /// </summary>
+    public static (IReadOnlyList<TranscriptLine> Lines, bool UsedFinal) Choose(IReadOnlyList<TranscriptLine> live,
+                                                                               IReadOnlyList<TranscriptLine> final)
+    {
+        static int Words(IEnumerable<TranscriptLine> lines) =>
+            lines.Sum(l => l.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+        var liveWords = Words(live);
+        var finalWords = Words(final);
+        return finalWords == 0 || (liveWords >= 5 && finalWords * 2 < liveWords) ? (live, false) : (final, true);
+    }
+
+    /// <summary>Run after draining and closing the live writer, while the recognition queue is still open.</summary>
+    public static async Task<IReadOnlyList<TranscriptLine>?> RunAsync(
+        string wavPath, LiveTranscriber live, TranscriptionQueue queue, CancellationToken cancellation = default,
+        IProgress<string>? progress = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var speech = live.SpeechIntervals;
+        if (speech.Count == 0) return null;
+        var language = live.Language;
+        var segments = await Task.Run(() => TranscribeBlocksAsync(wavPath, speech, language, queue, cancellation, progress),
+            cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        var final = TimedText.MergeSentences(segments)
+            .Select(s => new TranscriptLine(s.Start, s.End, s.Text, language, TimeSpan.Zero)).ToList();
+        if (!Choose(live.Lines, final).UsedFinal) return null;
+
+        var path = Path.ChangeExtension(wavPath, ".txt");
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllLinesAsync(temp, final.Select(line => line.ToString()), cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            File.Replace(temp, path, Path.ChangeExtension(wavPath, ".live.txt"));
+            return final;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    internal static async Task<List<TimedText>> TranscribeBlocksAsync(string path,
+        IReadOnlyList<(double Start, double End)> speech, string language, TranscriptionQueue queue,
+        CancellationToken cancellation, IProgress<string>? progress = null)
+    {
+        var result = new List<TimedText>();
+        foreach (var (samples, start, local) in AudioFiles.ReadBlocks(path, speech, cancellation))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (start > 0)
+                progress?.Report($"Уточняю расшифровку с {TranscriptLine.Stamp(start)}. Для отправки пока доступен исходный текст.");
+            var block = await queue.TranscribeFileAsync(samples, language, local, cancellation).ConfigureAwait(false);
+            foreach (var line in block)
+                result.Add(line with { Start = start + line.Start, End = start + line.End });
+        }
+        return result;
+    }
+}
+
+/// <summary>
+/// Single worker that recognizes phrases from all streams in arrival order. One model instance is shared,
+/// so several apps can be transcribed at once as long as the total speech fits the model's speed.
+/// </summary>
+public sealed class TranscriptionQueue : IAsyncDisposable
+{
+    private readonly IPhraseRecognizer _recognizer;
+    private readonly Channel<object> _jobs = Channel.CreateUnbounded<object>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _worker;
+    private int _pending;
+
+    /// <summary>
+    /// How much text of the previous phrase is passed to Whisper as context. Off by default: on the test set it did
+    /// not improve WER (ru −0.8, en +0.9 points) and made Whisper loop more often on laughter.
+    /// </summary>
+    public int PromptChars { get; init; }
+
+    public TranscriptionQueue(IPhraseRecognizer recognizer)
+    {
+        _recognizer = recognizer;
+        _worker = Task.Run(WorkAsync);
+    }
+
+    public string Backend => _recognizer.Backend;
+
+    /// <summary>Phrases waiting or being recognized, across all streams.</summary>
+    public int Pending => Volatile.Read(ref _pending);
+
+    internal void Enqueue(LiveTranscriber stream, Phrase phrase)
+    {
+        Interlocked.Increment(ref _pending);
+        if (!_jobs.Writer.TryWrite(new Job(stream, phrase, Stopwatch.GetTimestamp())))
+        {
+            Interlocked.Decrement(ref _pending);
+            stream.Done(); // queue is shut down
+        }
+    }
+
+    /// <summary>
+    /// Final pass: one block through the same worker so the GPU never runs two jobs.
+    /// Segments outside <paramref name="speech"/> (where the live VAD heard no voice) are dropped: that is where
+    /// Whisper invents text on long silences.
+    /// </summary>
+    public Task<IReadOnlyList<TimedText>> TranscribeFileAsync(float[] samples16k, string language,
+                                                             IReadOnlyList<(double Start, double End)>? speech = null,
+                                                             CancellationToken cancellation = default)
+    {
+        var done = new TaskCompletionSource<IReadOnlyList<TimedText>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Increment(ref _pending);
+        if (!_jobs.Writer.TryWrite(new FileJob(samples16k, language, speech, done, cancellation)))
+        {
+            Interlocked.Decrement(ref _pending);
+            done.SetException(new ObjectDisposedException(nameof(TranscriptionQueue)));
+        }
+        return done.Task;
+    }
+
+    /// <summary>Keeps segments that overlap heard speech by at least 0.2 s (or a quarter of their length).</summary>
+    public static IReadOnlyList<TimedText> KeepSpeech(IReadOnlyList<TimedText> segments,
+                                                      IReadOnlyList<(double Start, double End)>? speech)
+    {
+        if (speech is null) return segments;
+        return segments.Where(s =>
+        {
+            var overlap = speech.Sum(p => Math.Max(0, Math.Min(s.End, p.End) - Math.Max(s.Start, p.Start)));
+            return overlap >= Math.Min(0.2, (s.End - s.Start) / 4);
+        }).ToList();
+    }
+
+    private async Task WorkAsync()
+    {
+        await foreach (var item in _jobs.Reader.ReadAllAsync())
+        {
+            if (item is FileJob file)
+            {
+                try
+                {
+                    using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, file.Cancellation);
+                    stop.Token.ThrowIfCancellationRequested();
+                    var segments = await _recognizer.TranscribeAsync(file.Samples, file.Language, stop.Token);
+                    stop.Token.ThrowIfCancellationRequested();
+                    file.Done.SetResult(KeepSpeech(segments, file.Speech));
+                }
+                catch (OperationCanceledException error) { file.Done.TrySetCanceled(error.CancellationToken); }
+                catch (Exception error) { file.Done.TrySetException(error); }
+                finally { Interlocked.Decrement(ref _pending); }
+                continue;
+            }
+            var job = (Job)item;
+            try
+            {
+                if (_stop.IsCancellationRequested) continue;
+                var context = job.Stream.Context;
+                var prompt = context.Length > PromptChars ? context[^PromptChars..] : context;
+                var result = await _recognizer.RecognizeAsync(job.Phrase.Samples, job.Stream.Language,
+                                                              prompt.Length > 0 ? prompt : null, _stop.Token);
+                var latency = Stopwatch.GetElapsedTime(job.Queued);
+                job.Stream.Deliver(new TranscriptLine(job.Phrase.StartSeconds, job.Phrase.EndSeconds,
+                                                      result.Text, result.Language, latency));
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                job.Stream.Fail(error);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pending);
+                job.Stream.Done();
+            }
+        }
+    }
+
+    /// <summary>Stops after the current phrase; phrases still queued are dropped.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        _jobs.Writer.TryComplete();
+        await _worker.ConfigureAwait(false);
+        _recognizer.Dispose();
+    }
+
+    private sealed record Job(LiveTranscriber Stream, Phrase Phrase, long Queued);
+
+    private sealed record FileJob(float[] Samples, string Language, IReadOnlyList<(double Start, double End)>? Speech,
+                                  TaskCompletionSource<IReadOnlyList<TimedText>> Done, CancellationToken Cancellation);
+}
+
+/// <summary>
+/// Live transcription of one recorded stream: recorder audio → VAD phrases → shared queue → lines.
+/// <see cref="OnSamples"/> is safe to call from the capture thread: it only copies the block.
+/// </summary>
+public sealed class LiveTranscriber : IAsyncDisposable
+{
+    private readonly TranscriptionQueue _queue;
+    private readonly StreamSegmenter _segmenter;
+    private readonly Channel<float[]> _audio = Channel.CreateUnbounded<float[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Task _segmenting;
+    private readonly StreamWriter? _file;
+    private readonly object _lock = new();
+    private readonly StringBuilder _context = new();
+    private readonly List<TranscriptLine> _lines = [];
+    private int _inFlight;
+    private TaskCompletionSource _idle = NewIdle(completed: true);
+
+    public LiveTranscriber(TranscriptionQueue queue, IVoiceDetector vad, int sampleRate, int channels,
+                           string language, string? transcriptPath = null, SegmenterOptions? options = null)
+    {
+        _queue = queue;
+        Language = language;
+        _segmenter = new StreamSegmenter(sampleRate, channels, vad, options);
+        if (transcriptPath is not null)
+            _file = new StreamWriter(transcriptPath, append: false, new UTF8Encoding(false)) { AutoFlush = true };
+        _segmenting = Task.Run(SegmentAsync);
+    }
+
+    /// <summary>"ru", "en" or "auto". Can be changed while recording; applies to the next phrase.</summary>
+    public string Language { get; set; }
+
+    /// <summary>Raised on the recognition thread for every non-empty line.</summary>
+    public event Action<TranscriptLine>? LineRecognized;
+    public event Action<Exception>? Failed;
+
+    public IReadOnlyList<TranscriptLine> Lines { get { lock (_lock) return _lines.ToList(); } }
+
+    internal string Context { get { lock (_lock) return _context.ToString(); } }
+
+    public void OnSamples(ReadOnlySpan<float> interleaved) => _audio.Writer.TryWrite(interleaved.ToArray());
+
+    /// <summary>Ends the stream: cuts the last phrase and waits until every phrase of this stream is recognized.</summary>
+    public async Task CompleteAsync()
+    {
+        _audio.Writer.TryComplete();
+        await _segmenting.ConfigureAwait(false);
+        Task idle;
+        lock (_lock) idle = _idle.Task;
+        await idle.ConfigureAwait(false);
+    }
+
+    private async Task SegmentAsync()
+    {
+        try
+        {
+            await foreach (var block in _audio.Reader.ReadAllAsync())
+                foreach (var phrase in _segmenter.Push(block)) Submit(phrase);
+            if (_segmenter.Flush() is { } last) Submit(last);
+        }
+        catch (Exception error)
+        {
+            // Transcription of this stream stops; the recording and the other streams carry on.
+            Fail(error);
+            while (_audio.Reader.TryRead(out _)) { }
+        }
+    }
+
+    /// <summary>Where the VAD heard speech (phrase bounds, seconds) — used to gate the final pass.</summary>
+    public IReadOnlyList<(double Start, double End)> SpeechIntervals { get { lock (_lock) return _speech.ToList(); } }
+    private readonly List<(double Start, double End)> _speech = [];
+
+    private void Submit(Phrase phrase)
+    {
+        lock (_lock)
+        {
+            _speech.Add((phrase.StartSeconds, phrase.EndSeconds));
+            if (_inFlight++ == 0) _idle = NewIdle(completed: false);
+        }
+        _queue.Enqueue(this, phrase);
+    }
+
+    internal void Deliver(TranscriptLine line)
+    {
+        if (line.Text.Length == 0) return;
+        lock (_lock)
+        {
+            _lines.Add(line);
+            if (_context.Length > 0) _context.Append(' ');
+            _context.Append(line.Text);
+            if (_context.Length > 2000) _context.Remove(0, _context.Length - 1000);
+            _file?.WriteLine(line.ToString());
+        }
+        LineRecognized?.Invoke(line);
+    }
+
+    internal void Fail(Exception error) => Failed?.Invoke(error);
+
+    internal void Done()
+    {
+        lock (_lock)
+            if (--_inFlight == 0) _idle.TrySetResult();
+    }
+
+    private static TaskCompletionSource NewIdle(bool completed)
+    {
+        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (completed) source.SetResult();
+        return source;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _audio.Writer.TryComplete();
+        try { await _segmenting.ConfigureAwait(false); } catch { /* already reported */ }
+        _segmenter.Dispose();
+        lock (_lock) _file?.Dispose();
+    }
+}

@@ -1,0 +1,48 @@
+using System.Windows;
+using System.Windows.Controls;
+using Capt.Core;
+
+
+namespace Capt.App.UI;
+
+internal partial class AnswerView : UserControl
+{
+    internal TickerPresenter Ticker { private get; set; } = null!;
+    private int _bookmark;
+    internal LineReaderWindow? Reader { get; private set; }
+
+    public AnswerView()
+    {
+        InitializeComponent();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) Reader?.Close(); };
+    }
+
+    private void OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        ((TextBox)sender).ScrollToHome();
+        Reader?.Close();
+        _bookmark = 0;
+    }
+
+    private void OnHint(object sender, RoutedEventArgs e)
+    {
+        if (Reader is { } current) { current.Activate(); return; }
+        if (Body.LineCount < 1) return;
+        var reader = new LineReaderWindow(Body, _bookmark) { Owner = Window.GetWindow(this) };
+        Reader = reader;
+        reader.Closed += (_, _) =>
+        {
+            _bookmark = reader.CharacterIndex;
+            Reader = null;
+        };
+        reader.Show();
+    }
+
+    private void OnTicker(object sender, RoutedEventArgs e) => Ticker.Open();
+
+    private void OnCancelTranscript(object sender, RoutedEventArgs e) =>
+        ((CaptureSession)DataContext).CancelTranscript();
+
+    private async void OnRetryTranscript(object sender, RoutedEventArgs e) =>
+        await ((CaptureSession)DataContext).RetryTranscriptAsync();
+}

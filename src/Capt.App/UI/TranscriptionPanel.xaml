@@ -11,7 +11,7 @@
         <DockPanel>
             <Button x:Name="RecordButton" DockPanel.Dock="Right" Content="Начать запись"
                     Style="{StaticResource AccentButton}" Click="OnRecord" MinWidth="130" Margin="12,0,0,0" />
-            <ComboBox x:Name="LanguagePicker" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="110"
+            <ComboBox x:Name="LanguagePicker" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="110" SelectionChanged="OnSourceChanged"
                       Margin="12,0,0,0" AutomationProperties.Name="Язык речи">
                 <ComboBoxItem Content="Русский" Tag="ru" />
                 <ComboBoxItem Content="English" Tag="en" />

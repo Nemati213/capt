@@ -1,0 +1,137 @@
+using System.Windows.Threading;
+using Capt.App.Audio;
+using Capt.Audio.Transcription;
+
+namespace Capt.App.Tests;
+
+internal sealed class FakeRecording : ISpeechRecording
+{
+    internal static readonly AudioSource Source = new(1234, DateTime.UnixEpoch, "Player");
+    internal static readonly TranscriptLine Phrase = new(0, 1, "Введение в теорию графов", "ru", TimeSpan.Zero);
+    public TimeSpan Recorded => TimeSpan.FromSeconds(2);
+    public float Gain { get; set; }
+    public Exception? Error { get; set; }
+    public bool LiveCompleted { get; private set; }
+    public IReadOnlyList<TranscriptLine> Lines { get; set; } = [Phrase];
+    public int Stops { get; private set; }
+    public bool WaitForSkip { get; init; }
+    public bool Skipped { get; private set; }
+    public Action<TranscriptLine>? Publish { get; private set; }
+
+    public Task<ISpeechRecording> Start(AudioSource source, string language, string file,
+        Action<TranscriptLine> line, Action<Exception> error)
+    {
+        Publish = line;
+        return Task.FromResult<ISpeechRecording>(this);
+    }
+
+    public async Task<bool> StopAsync(IProgress<string> progress, CancellationToken skipFinal)
+    {
+        Stops++;
+        LiveCompleted = true;
+        progress.Report("Уточняю");
+        try
+        {
+            if (WaitForSkip) await Task.Delay(Timeout.Infinite, skipFinal);
+            skipFinal.ThrowIfCancellationRequested();
+            return true;
+        }
+        finally { Skipped = skipFinal.IsCancellationRequested; }
+    }
+}
+
+public class RecordingSessionTests
+{
+    [Fact]
+    public Task ModeChangeDoesNotInterruptOrSendAndLateCallbacksCannotOverwriteFinalText() => UiThread.Run(async () =>
+    {
+        var (capture, _, _) = WindowRenderTests.CreateSession();
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start);
+        Assert.False(recording.CanExecute);
+        recording.Configure(FakeRecording.Source, "ru");
+        await recording.ExecuteAsync();
+        Assert.NotNull(recording.ActiveWav);
+        capture.ToggleStealth();
+        Assert.True(capture.IsStealthEnabled);
+        fake.Publish!(FakeRecording.Phrase);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Assert.True(recording.HasTranscript);
+        Assert.False(recording.CanSend(capture));
+        Assert.Equal(RecordingPhase.Recording, recording.Phase);
+        Assert.Equal(0, fake.Stops);
+        capture.ToggleStealth();
+        Assert.True(recording.CanSend(capture));
+        fake.Lines = [FakeRecording.Phrase with { Text = "Чистовой текст" }];
+        await recording.ExecuteAsync();
+        fake.Publish(FakeRecording.Phrase);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Assert.Null(capture.Answer);
+        Assert.Null(recording.ActiveWav);
+        Assert.Equal(RecordingPhase.Idle, recording.Phase);
+        Assert.Equal(fake.Lines[0].ToString(), recording.CurrentTranscript);
+        recording.ForgetRecording(recording.CurrentRecording!);
+        Assert.False(recording.HasTranscript);
+        Assert.Null(recording.CurrentRecording);
+        await recording.FinishAsync();
+    });
+
+    [Fact]
+    public Task QuitDuringStartupWaitsAndStopsExactlyOnce() => UiThread.Run(async () =>
+    {
+        var fake = new FakeRecording();
+        var ready = new TaskCompletionSource<ISpeechRecording>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = 0;
+        var recording = new RecordingSession((_, _, _, _, _) => { starts++; return ready.Task; });
+        recording.Configure(FakeRecording.Source, "ru");
+        var start = recording.ExecuteAsync();
+        Assert.Same(start, recording.ExecuteAsync());
+        var quit = recording.FinishAsync();
+        Assert.False(quit.IsCompleted);
+        ready.SetResult(fake);
+        await quit;
+        Assert.Equal(1, starts);
+        Assert.Equal(1, fake.Stops);
+        Assert.True(fake.Skipped);
+        Assert.False(recording.CanExecute);
+        Assert.Null(recording.ActiveWav);
+    });
+
+    [Fact]
+    public Task FailureToRestartKeepsPreviousTextAndEntry() => UiThread.Run(async () =>
+    {
+        var fake = new FakeRecording();
+        var recording = new RecordingSession((source, language, file, line, error) =>
+            fake.Stops == 0 ? fake.Start(source, language, file, line, error)
+                            : throw new InvalidOperationException("Источник закрыт"));
+        recording.Configure(FakeRecording.Source, "ru");
+        await recording.ExecuteAsync();
+        await recording.ExecuteAsync();
+        var previous = recording.CurrentRecording;
+        await recording.ExecuteAsync();
+        Assert.Same(previous, recording.CurrentRecording);
+        Assert.Equal(FakeRecording.Phrase.ToString(), recording.CurrentTranscript);
+        Assert.Null(recording.ActiveWav);
+        Assert.Contains("Источник закрыт", recording.Status);
+        await recording.FinishAsync();
+    });
+
+    [Fact]
+    public Task RecorderErrorStopsAndSkipKeepsOriginalWithoutWindow() => UiThread.Run(async () =>
+    {
+        var fake = new FakeRecording { WaitForSkip = true };
+        var recording = new RecordingSession(fake.Start);
+        recording.Configure(FakeRecording.Source, "ru");
+        await recording.ExecuteAsync();
+        fake.Error = new InvalidOperationException();
+        recording.Tick();
+        recording.Tick();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Assert.Equal(RecordingPhase.Refining, recording.Phase);
+        await recording.ExecuteAsync();
+        await recording.FinishAsync();
+        Assert.Equal(1, fake.Stops);
+        Assert.True(fake.Skipped);
+        Assert.Equal(FakeRecording.Phrase.ToString(), recording.CurrentTranscript);
+    });
+}

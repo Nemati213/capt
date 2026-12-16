@@ -1,5 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
+using Capt.App.Audio;
 using Capt.App.Capture;
 using Capt.App.Platform;
 using Capt.App.UI;
@@ -18,6 +19,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private readonly ISettingsStore _settings;
     private readonly CaptureSession _session;
+    private readonly RecordingSession _recording = new();
     private readonly Win32Hotkeys _hotkeys = new();
     private readonly GlobalShortcuts _shortcuts;
     private readonly TickerPresenter _ticker;
@@ -55,7 +57,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         DisplayAffinity.SetGlobalProtection(_settings.Current.EnableCaptureProtection);
         _shortcuts.Start(_session.IsStealthEnabled, OnShortcut, PerformStealthEvent);
-        _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen, _statusButton.Toggle);
+        _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen, _statusButton.Toggle, _recording);
         // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
         // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
         _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu());
@@ -79,9 +81,12 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine.Dismiss();
     }
 
+    private bool CanPerform(CaptAction action) => !_quitting && (action == CaptAction.SendTranscript
+        ? _recording.CanSend(_session) : action.IsEnabled(_session));
+
     public async void Perform(CaptAction action)
     {
-        if (!action.IsEnabled(_session)) return;
+        if (!CanPerform(action)) return;
         switch (action)
         {
             case CaptAction.ToggleWindow:
@@ -98,9 +103,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 await _session.SendAsync();
                 break;
             case CaptAction.SendTranscript:
-                var transcript = _workspace?.Transcription.CurrentTranscript ?? "";
+                var transcript = _recording.CurrentTranscript;
+                var entry = _recording.CurrentRecording;
                 ShowAnswerWindow();
-                await _session.SendTranscriptAsync(transcript, _workspace?.Transcription.CurrentRecording);
+                await _session.SendTranscriptAsync(transcript, entry);
                 break;
             case CaptAction.Settings:
                 ShowSettings();
@@ -228,7 +234,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_session.IsStealthEnabled) return;
         if (_workspace is null)
         {
-            _workspace = new WorkspaceWindow(_session, this, _settings, _ticker);
+            _workspace = new WorkspaceWindow(_session, this, _settings, _ticker, _recording);
             _workspace.Deactivated += (_, _) => _workspaceDeactivatedAt = Environment.TickCount64;
         }
         _workspace.Present();
@@ -247,7 +253,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         (workspace.IsActive || Environment.TickCount64 - _workspaceDeactivatedAt < FocusGraceMilliseconds);
 
     private MenuState MenuStateNow() => new(
-        IsEnabled: action => action.IsEnabled(_session),
+        IsEnabled: CanPerform,
         // In Stealth Mode the comma adjusts the status strip, so Settings shows no shortcut.
         ShortcutFor: action => _session.IsStealthEnabled && action == CaptAction.Settings
             ? null
@@ -268,7 +274,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_quitting) return;
         _quitting = true;
         _session.CancelTranscript();
-        if (_workspace is not null) await _workspace.Transcription.FinishAsync();
+        await _recording.FinishAsync();
         CaptWindow.IsQuitting = true;
         Dispose();
         Application.Current.Shutdown();

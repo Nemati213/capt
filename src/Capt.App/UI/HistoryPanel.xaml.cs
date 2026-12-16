@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Capt.App.Audio;
 using Capt.Core;
 using Microsoft.VisualBasic.FileIO;
 using Microsoft.Win32;
@@ -19,7 +20,7 @@ internal partial class HistoryPanel : UserControl
     private int _revision;
 
     internal string MusicFolder { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-    internal TranscriptionPanel? Live { get; set; }
+    internal RecordingSession? Live { get; set; }
     internal Action? OpenAnswer { get; set; }
     internal Task Loading { get; private set; } = Task.CompletedTask;
 
@@ -28,10 +29,17 @@ internal partial class HistoryPanel : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Session.PropertyChanged += SessionChanged;
+        if (Live is not null) Live.RecordingFinished += OnRecordingFinished;
         Refresh();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => Session.PropertyChanged -= SessionChanged;
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        Session.PropertyChanged -= SessionChanged;
+        if (Live is not null) Live.RecordingFinished -= OnRecordingFinished;
+    }
+
+    private void OnRecordingFinished() => Refresh();
 
     private void SessionChanged(object? sender, PropertyChangedEventArgs e)
     {

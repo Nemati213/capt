@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using Capt.App.Audio;
 using Capt.Core;
 
 namespace Capt.App.UI;
@@ -10,14 +11,18 @@ internal partial class WorkspaceWindow : CaptWindow
 {
     private readonly CaptureSession _session;
     private readonly ICaptCommands _commands;
+    private readonly RecordingSession _recording;
 
-    public WorkspaceWindow(CaptureSession session, ICaptCommands commands, ISettingsStore settings, TickerPresenter ticker)
+    public WorkspaceWindow(CaptureSession session, ICaptCommands commands, ISettingsStore settings, TickerPresenter ticker,
+                           RecordingSession recording)
     {
         _session = session;
         _commands = commands;
         InitializeComponent();
         Result.Ticker = ticker;
-        History.Live = Transcription;
+        _recording = recording;
+        Transcription.Attach(recording);
+        History.Live = recording;
         History.OpenAnswer = commands.ShowAnswerWindow;
         DataContext = session;
         SettingsButton.ToolTip = $"Настройки Capt ({CaptAction.Settings.Shortcut()})";
@@ -25,15 +30,15 @@ internal partial class WorkspaceWindow : CaptWindow
         WindowPlacement.Attach(this, "CaptWorkspace", settings);
 
         session.PropertyChanged += OnSessionChanged;
-        Transcription.Transcript.TextChanged += (_, _) => RefreshTranscriptButton();
+        recording.Changed += RefreshTranscriptButton;
+        recording.TranscriptChanged += _ => RefreshTranscriptButton();
         Refresh();
     }
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
 
     private void RefreshTranscriptButton() =>
-        SendTranscriptButton.IsEnabled = CaptAction.SendTranscript.IsEnabled(_session) &&
-            Transcription.Transcript.Text.Length > 0;
+        SendTranscriptButton.IsEnabled = _recording.CanSend(_session);
 
     /// <summary>Shows one state per area, in the same priority as the macOS view.</summary>
     private void Refresh()

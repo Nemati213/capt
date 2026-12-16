@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Capt.App.Audio;
 using Capt.App.UI;
 using Capt.Core;
 
@@ -14,6 +15,35 @@ namespace Capt.App.Tests;
 public class WindowRenderTests
 {
     [Fact]
+    public Task OpenHistoryShowsRecordingOnlyAfterStop() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, _, _) = CreateSession();
+        var folder = Directory.CreateTempSubdirectory("capt-live-history-");
+        var recording = new RecordingSession(new FakeRecording().Start, folder.FullName);
+        var panel = new HistoryPanel { Live = recording, MusicFolder = folder.FullName, DataContext = session };
+        try
+        {
+            folder.CreateSubdirectory("Capt");
+            recording.Configure(FakeRecording.Source, "ru");
+            await recording.ExecuteAsync();
+            File.WriteAllText(Path.ChangeExtension(recording.ActiveWav!, ".txt"), "Финальная фраза");
+            panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Assert.Empty(panel.Entries.Items);
+            await recording.ExecuteAsync();
+            await panel.Loading;
+            Assert.Single(panel.Entries.Items.Cast<RecordingEntry>());
+            Assert.Equal("Финальная фраза", panel.Preview.Text);
+        }
+        finally
+        {
+            panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+            await recording.FinishAsync();
+            folder.Delete(recursive: true);
+        }
+    });
+
+    [Fact]
     public async Task HistoryDisplaysOriginalAndSavesAnalysisBesideSelectedRecording()
     {
         await UiThread.Run(async () =>
@@ -21,7 +51,9 @@ public class WindowRenderTests
             EnsureAppResources();
             var (session, settings, client) = CreateSession();
             using var ticker = new TickerPresenter(session);
-            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker) { Width = 820, Height = 560 };
+            var fake = new FakeRecording();
+            var recording = new RecordingSession(fake.Start);
+            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording) { Width = 820, Height = 560 };
             var folder = Directory.CreateTempSubdirectory("capt-history-render-");
             try
             {
@@ -29,7 +61,12 @@ public class WindowRenderTests
                 panel.MusicFolder = folder.FullName;
                 window.TranscriptionTab.IsSelected = true;
                 Assert.False(window.SendTranscriptButton.IsEnabled);
-                window.Transcription.Transcript.Text = "[00:01] Введение в теорию графов";
+                recording.Configure(FakeRecording.Source, "ru");
+                await recording.ExecuteAsync();
+                fake.Publish!(FakeRecording.Phrase);
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                Assert.Contains(FakeRecording.Phrase.Text, window.Transcription.Transcript.Text);
+                await recording.ExecuteAsync();
                 Render(window, "transcript-narrow.png");
                 Assert.True(window.SendTranscriptButton.IsEnabled);
                 Assert.Equal(4, window.TemplatePicker.Items.Count);
@@ -81,6 +118,7 @@ public class WindowRenderTests
             }
             finally
             {
+                await recording.FinishAsync();
                 window.Close();
                 folder.Delete(recursive: true);
             }
@@ -99,7 +137,7 @@ public class WindowRenderTests
             EnsureAppResources();
             var (session, settings, client) = CreateSession();
             using var ticker = new TickerPresenter(session);
-            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker);
+            var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, new RecordingSession());
             Render(window, "workspace-empty.png");
             Assert.Equal(Visibility.Visible, window.EmptyPanel.Visibility);
             Assert.False(window.SendButton.IsEnabled);

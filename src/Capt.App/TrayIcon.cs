@@ -1,4 +1,5 @@
 using System.Windows;
+using Capt.App.Audio;
 using Capt.App.Platform;
 using Capt.Core;
 using Microsoft.Win32;
@@ -24,17 +25,28 @@ internal sealed class TrayIcon : IDisposable
     private StealthStatus? _status;
     private double _opacity = 1;
     private readonly Forms.ToolStripMenuItem _menuAnswerItem;
+    private readonly Forms.ToolStripMenuItem _recordItem = new();
+    private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
+    private readonly RecordingSession _recording;
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
-                    Action toggleMenuAnswer)
+                    Action toggleMenuAnswer, RecordingSession recording)
     {
         _state = state;
+        _recording = recording;
+        _recordItem.Click += async (_, _) => await recording.ExecuteAsync();
+        recording.Changed += RefreshRecording;
         _menuAnswerItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleMenuAnswer());
         _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
         _answerItem = new Forms.ToolStripMenuItem("Окно ответа", null, (_, _) => showAnswer());
 
         foreach (var action in CaptActions.All)
         {
+            if (action == CaptAction.SendTranscript)
+            {
+                _menu.Items.Add(_recordStatus);
+                _menu.Items.Add(_recordItem);
+            }
             // Like the macOS menu, the scrolling answer sits right before Stealth Mode.
             if (action == CaptAction.ToggleStealth) _menu.Items.Add(_menuAnswerItem);
             if (action is CaptAction.Settings or CaptAction.ToggleStealth) _menu.Items.Add(new Forms.ToolStripSeparator());
@@ -108,8 +120,18 @@ internal sealed class TrayIcon : IDisposable
             ?.Invoke(_icon, null);
     }
 
+    private void RefreshRecording()
+    {
+        _recordStatus.Text = _recording.Status;
+        _recordItem.Enabled = _recording.CanExecute;
+        _recordItem.Text = _recording.Source is { } source
+            ? $"{_recording.CommandTitle} · {source.Title.Replace("&", "&&")}"
+            : "Выберите источник во вкладке «Расшифровка»";
+    }
+
     private void Refresh()
     {
+        RefreshRecording();
         var state = _state();
         _guideItem.Enabled = state.CanShowGuide;
         _answerItem.Enabled = state.CanShowAnswer;
@@ -142,6 +164,7 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        _recording.Changed -= RefreshRecording;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         DisplayAffinity.ProtectionChanged -= Redraw;
         _icon.Visible = false;

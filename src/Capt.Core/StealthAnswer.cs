@@ -37,14 +37,14 @@ public static class AnswerPlacement
     public const double WidthDip = 260, HeightDip = 24, MarginDip = 12;
 
     public static AnswerCorner GlobalCorner(AppSettings settings) =>
-        Enum.TryParse<AnswerCorner>(settings.StealthAnswerCorner, ignoreCase: true, out var corner) &&
+        Enum.TryParse<AnswerCorner>(settings.AnswerOutput.Corner, ignoreCase: true, out var corner) &&
         Enum.IsDefined(corner)
             ? corner
             : AnswerCorner.BottomRight;
 
     /// <summary>The app's own position when it has one, otherwise the shared corner.</summary>
     public static AnswerPosition PositionFor(AppSettings settings, string appId) =>
-        settings.StealthAnswerAppPositions.TryGetValue(appId, out var saved) &&
+        settings.AnswerOutput.AppPositions.TryGetValue(appId, out var saved) &&
         saved is [var x and >= 0 and <= AnswerPosition.Steps, var y and >= 0 and <= AnswerPosition.Steps]
             ? new AnswerPosition(x, y)
             : AnswerPosition.For(GlobalCorner(settings));
@@ -66,8 +66,8 @@ public static class AnswerPlacement
                          : (left ? AnswerCorner.BottomLeft : AnswerCorner.BottomRight);
         settings.Update(current =>
         {
-            current.StealthAnswerCorner = corner.ToString();
-            current.StealthAnswerAppPositions.Clear();
+            current.AnswerOutput.Corner = corner.ToString();
+            current.AnswerOutput.AppPositions.Clear();
         });
     }
 
@@ -75,7 +75,7 @@ public static class AnswerPlacement
     public static void Nudge(ISettingsStore settings, string appId, ShortcutDirection direction)
     {
         var position = PositionFor(settings.Current, appId).Nudged(direction);
-        settings.Update(current => current.StealthAnswerAppPositions[appId] = [position.X, position.Y]);
+        settings.Update(current => current.AnswerOutput.AppPositions[appId] = [position.X, position.Y]);
     }
 
     /// <summary>
@@ -261,7 +261,7 @@ public sealed class StealthAnswerLine
     public int CurrentLine => _line;
     public bool IsScrolling => _scroll is not null;
 
-    public int OpacityStep => _settings.Current.StealthAnswerTextOpacity is >= 1 and <= OpacitySteps and var step
+    public int OpacityStep => _settings.Current.AnswerOutput.TextOpacity is >= 1 and <= OpacitySteps and var step
         ? step : OpacitySteps;
 
     private double Opacity => OpacityStep / (double)OpacitySteps;
@@ -322,7 +322,7 @@ public sealed class StealthAnswerLine
     public void AdjustOpacity(int steps)
     {
         var updated = Math.Clamp(OpacityStep + steps, 1, OpacitySteps);
-        _settings.Update(settings => settings.StealthAnswerTextOpacity = updated);
+        _settings.Update(settings => settings.AnswerOutput.TextOpacity = updated);
         if (IsVisible && _lines.Count > 0) _view.Show(_lines[_line], Opacity);
     }
 

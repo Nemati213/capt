@@ -1,6 +1,7 @@
 using System.Windows.Threading;
 using Capt.App.Audio;
 using Capt.Audio.Transcription;
+using Capt.Core;
 
 namespace Capt.App.Tests;
 
@@ -42,6 +43,48 @@ internal sealed class FakeRecording : ISpeechRecording
 
 public class RecordingSessionTests
 {
+    [Fact]
+    public Task RestoresByNameWithoutStartingOrFallingBackToAnotherSource() => UiThread.Run(async () =>
+    {
+        var settings = new MemorySettingsStore();
+        var first = new RecordingSession(settings: settings);
+        first.Configure(FakeRecording.Source, "auto");
+        Assert.Equal("Player", settings.Current.ActiveProfile.ProcessName);
+        await first.FinishAsync();
+
+        var other = new AudioSource(1234, DateTime.Today, "Music");
+        var player = new AudioSource(5678, DateTime.Today, "player");
+        var available = new List<AudioSource> { other };
+        var fake = new FakeRecording();
+        var restored = new RecordingSession(fake.Start, settings: settings, listSources: () => available.ToArray());
+        Assert.Equal("auto", restored.Language);
+        Assert.Null(restored.Source);
+        Assert.False(restored.CanExecute);
+        Assert.Contains("недоступен", restored.Status);
+        restored.SetLanguage("en");
+        Assert.Equal("Player", settings.Current.ActiveProfile.ProcessName);
+        available.Add(player);
+        restored.RefreshSources();
+        Assert.Same(player, restored.Source);
+        Assert.True(restored.CanExecute);
+        Assert.Null(fake.Publish);
+        available.Add(FakeRecording.Source);
+        restored.LoadProfile();
+        Assert.Contains("несколько", restored.Status);
+        Assert.False(restored.CanExecute);
+        await restored.ExecuteAsync();
+        Assert.Null(fake.Publish);
+        restored.Configure(player, restored.Language);
+        restored.RefreshSources();
+        Assert.Same(player, restored.Source);
+        await restored.ExecuteAsync();
+        restored.Configure(other, "ru");
+        restored.SetLanguage("auto");
+        Assert.Equal("en", restored.Language);
+        Assert.Same(player, restored.Source);
+        await restored.FinishAsync();
+    });
+
     [Fact]
     public Task ModeChangeDoesNotInterruptOrSendAndLateCallbacksCannotOverwriteFinalText() => UiThread.Run(async () =>
     {

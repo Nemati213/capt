@@ -61,7 +61,7 @@ public class AnswerLineTests
         await UiThread.Run(async () =>
         {
             var settings = new MemorySettingsStore();
-            settings.Current.StealthAnswerCorner = nameof(AnswerCorner.TopLeft);
+            settings.Current.AnswerOutput.Corner = nameof(AnswerCorner.TopLeft);
             using var view = new AnswerLineView(settings);
             var foreground = GetForegroundWindow();
 

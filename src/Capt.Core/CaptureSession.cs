@@ -102,12 +102,12 @@ public sealed class CaptureSession : ObservableObject
     public ApiProvider Provider { get; private set; }
     public int TickerSpeed
     {
-        get => _settings.Current.StatusItemScrollSpeed is >= 12 and <= 96 and int speed ? speed : 42;
+        get => _settings.Current.AnswerOutput.StatusItemScrollSpeed is >= 12 and <= 96 and int speed ? speed : 42;
         set
         {
             var speed = Math.Clamp(value, 12, 96);
             if (speed == TickerSpeed) return;
-            _settings.Update(settings => settings.StatusItemScrollSpeed = speed);
+            _settings.Update(settings => settings.AnswerOutput.StatusItemScrollSpeed = speed);
             Raise(nameof(TickerSpeed));
         }
     }

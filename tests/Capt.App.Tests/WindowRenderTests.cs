@@ -313,7 +313,7 @@ public class WindowRenderTests
                 Click(strip.PauseButton);
                 Assert.Equal("Пауза", strip.PauseButton.Content);
                 Click(strip.Faster);
-                Assert.Equal(48, settings.Current.StatusItemScrollSpeed);
+                Assert.Equal(48, settings.Current.AnswerOutput.StatusItemScrollSpeed);
                 Click(strip.Slower);
                 Assert.Equal(42, session.TickerSpeed);
 
@@ -343,7 +343,7 @@ public class WindowRenderTests
             {
                 Assert.Equal(42, session.TickerSpeed);
                 session.TickerSpeed = 120;
-                Assert.Equal(96, settings.Current.StatusItemScrollSpeed);
+                Assert.Equal(96, settings.Current.AnswerOutput.StatusItemScrollSpeed);
                 session.TickerSpeed = 0;
                 Assert.Equal(12, session.TickerSpeed);
                 session.TickerSpeed = 96;
@@ -365,6 +365,86 @@ public class WindowRenderTests
     }
 
     [Fact]
+    public Task ProfileEditorSharesSourcesWithRecordingAndPreservesNormalMode() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession();
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
+        var panel = new TranscriptionPanel();
+        panel.Attach(recording);
+        var window = new SettingsWindow(session, settings, recording);
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            window.EnterStealth += session.ToggleStealth;
+            window.ProfilesTab.IsSelected = true;
+            Render(window, "settings-profiles.png");
+            var first = settings.Current.ActiveProfile;
+            Assert.False(window.DeleteProfile.IsEnabled);
+            Assert.False(window.AnalyzeBox.IsChecked);
+            Assert.False(window.ReviewBox.IsChecked);
+            window.ReviewBox.IsChecked = true;
+            window.ReviewBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
+            Assert.True(settings.Current.ReviewProfileOnEntry);
+            window.NewName.Text = " основной ";
+            Assert.False(window.AddProfile.IsEnabled);
+            window.NewName.Text = "Лекции";
+            Assert.True(window.AddProfile.IsEnabled);
+            window.AddProfile.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            var lectures = settings.Current.ActiveProfile;
+            Assert.Equal("Лекции", lectures.Name);
+            window.Picker.Source.SelectedIndex = 0;
+            window.Picker.LanguagePicker.SelectedValue = "auto";
+            Assert.Same(FakeRecording.Source, panel.Picker.Source.SelectedItem);
+            Assert.Equal("auto", panel.Picker.LanguagePicker.SelectedValue);
+            Assert.Equal("Player", lectures.ProcessName);
+            Assert.Equal("auto", lectures.Language);
+            window.TextProvider.SelectedItem = ApiProvider.Gemini;
+            window.TextTemplate.SelectedValue = "lecture";
+            window.LiveTarget.SelectedValue = TextDestination.Overlay;
+            window.AnswerTarget.SelectedValue = TextDestination.Window;
+            window.AnalyzeBox.IsChecked = true;
+            window.AnalyzeBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
+            Assert.Equal(AfterStopAction.SaveAndAnalyze, lectures.AfterStop);
+            Assert.Equal(ApiProvider.Gemini, lectures.TranscriptProvider);
+            Assert.Equal(ApiProvider.OpenRouter, session.Provider);
+            Assert.Equal("default", session.SelectedTemplate.Id);
+            window.Profiles.SelectedItem = first;
+            Assert.Null(recording.Source);
+            Assert.False(window.AnalyzeBox.IsChecked);
+            Assert.Equal("ru", recording.Language);
+            window.Profiles.SelectedItem = lectures;
+            Assert.Same(FakeRecording.Source, recording.Source);
+            Assert.Equal("lecture", window.TextTemplate.SelectedValue);
+            Assert.Equal(TextDestination.Overlay, window.LiveTarget.SelectedValue);
+            Assert.Equal(TextDestination.Window, window.AnswerTarget.SelectedValue);
+            Assert.True(window.AnalyzeBox.IsChecked);
+            Render(window, "settings-lectures.png");
+            await recording.ExecuteAsync();
+            Assert.False(window.Profiles.IsEnabled);
+            Assert.False(panel.Picker.IsEnabled);
+            Assert.True(window.EnterButton.IsEnabled);
+            window.EnterButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.True(session.IsStealthEnabled);
+            Assert.Equal(RecordingPhase.Recording, recording.Phase);
+            await recording.ExecuteAsync();
+            Assert.True(window.Profiles.IsEnabled);
+            Assert.Null(session.Answer);
+            session.ToggleStealth();
+            window.ClearSource.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.False(recording.CanExecute);
+            Assert.Null(lectures.ProcessName);
+            Assert.Equal("auto", recording.Language);
+        }
+        finally
+        {
+            await recording.FinishAsync();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public async Task SettingsAndGuide()
     {
         await UiThread.Run(async () =>
@@ -372,7 +452,7 @@ public class WindowRenderTests
             EnsureAppResources();
             var (session, settings, _) = CreateSession();
             session.SaveSystemPrompt(new SystemPrompt { Name = "Код", Text = "Объясняй код." });
-            var window = new SettingsWindow(session, settings);
+            var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings));
             await session.LoadApiKeyIfNeededAsync();
             Render(window, "settings.png");
             Assert.Equal("Сохранить ключ", window.SaveKeyButton.Content);

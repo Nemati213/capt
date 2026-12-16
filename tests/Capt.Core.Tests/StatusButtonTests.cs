@@ -89,21 +89,21 @@ public class StatusButtonTests
 
         button.AdjustWidth(-1);
         button.AdjustWidth(-5);
-        Assert.Equal(40, harness.Settings.Current.StatusItemWidth);
+        Assert.Equal(40, harness.Settings.Current.AnswerOutput.StatusItemWidth);
         button.AdjustWidth(20);
         Assert.Equal(160, button.Width);
 
         button.AdjustOpacity(-4);
         Assert.Equal(0.6, button.Opacity, 3);
         button.AdjustOpacity(-20);
-        Assert.Equal(1, harness.Settings.Current.StatusItemOpacityStep);
+        Assert.Equal(1, harness.Settings.Current.AnswerOutput.StatusItemOpacityStep);
 
         button.AdjustSpeed(1);
         Assert.Equal(48, button.Speed);
         button.AdjustSpeed(-20);
-        Assert.Equal(12, harness.Settings.Current.StatusItemScrollSpeed);
+        Assert.Equal(12, harness.Settings.Current.AnswerOutput.StatusItemScrollSpeed);
 
-        harness.Settings.Current.StatusItemWidth = 500;
+        harness.Settings.Current.AnswerOutput.StatusItemWidth = 500;
         Assert.Equal(60, button.Width);
     }
 

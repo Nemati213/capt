@@ -17,6 +17,8 @@ internal sealed class RecordingSession
 {
     private readonly DispatcherTimer _meter = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly AudioSources _sources = new();
+    private readonly ISettingsStore _settings;
+    private readonly Func<IReadOnlyList<AudioSource>> _listSources;
     private readonly StartRecording _start;
     private readonly string _musicFolder;
     private ISpeechRecording? _recording;
@@ -27,11 +29,15 @@ internal sealed class RecordingSession
     private int _generation;
     private StringBuilder _text = new();
 
-    public RecordingSession(StartRecording? start = null, string? musicFolder = null)
+    public RecordingSession(StartRecording? start = null, string? musicFolder = null,
+        ISettingsStore? settings = null, Func<IReadOnlyList<AudioSource>>? listSources = null)
     {
+        _settings = settings ?? new MemorySettingsStore();
+        _listSources = listSources ?? _sources.Refresh;
         _start = start ?? SpeechRecording.StartAsync;
         _musicFolder = musicFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
         _meter.Tick += (_, _) => Tick();
+        LoadProfile();
     }
 
     public event Action? Changed;
@@ -41,6 +47,7 @@ internal sealed class RecordingSession
     public RecordingPhase Phase { get; private set; }
     public string Status { get; private set; } = "Выберите приложение для записи.";
     public AudioSource? Source { get; private set; }
+    public IReadOnlyList<AudioSource> AvailableSources { get; private set; } = [];
     public string Language { get; private set; } = "ru";
     public RecordingEntry? CurrentRecording { get; private set; }
     public string? ActiveWav { get; private set; }
@@ -64,14 +71,26 @@ internal sealed class RecordingSession
         _ => "Отмена уточнения…"
     };
 
-    public IReadOnlyList<AudioSource> RefreshSources()
+    public void LoadProfile()
     {
-        if (!CanConfigure) throw new InvalidOperationException("Уже идёт запись.");
-        var sources = _sources.Refresh();
+        if (!CanConfigure) return;
+        var profile = _settings.Current.ActiveProfile;
+        Language = profile.Language;
+        Source = null;
+        if (profile.ProcessName is not null) RefreshSources();
+        else ShowSelection();
+    }
+
+    public void RefreshSources()
+    {
+        if (!CanConfigure) return;
         var previous = Source;
-        Source = sources.FirstOrDefault(s => s.Pid == previous?.Pid && s.ProcessStart == previous.ProcessStart);
+        AvailableSources = _listSources();
+        var name = _settings.Current.ActiveProfile.ProcessName;
+        var matches = AvailableSources.Where(s => string.Equals(s.ProcessName, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        Source = matches.FirstOrDefault(s => s.Pid == previous?.Pid && s.ProcessStart == previous.ProcessStart)
+                 ?? (matches.Count == 1 ? matches[0] : null);
         ShowSelection();
-        return sources;
     }
 
     public void Configure(AudioSource? source, string language)
@@ -79,11 +98,32 @@ internal sealed class RecordingSession
         if (!CanConfigure) return;
         Source = source;
         Language = language;
+        _settings.Update(settings =>
+        {
+            settings.ActiveProfile.ProcessName = source?.ProcessName;
+            settings.ActiveProfile.Language = language;
+        });
         ShowSelection();
     }
 
-    private void ShowSelection() => SetState(RecordingPhase.Idle,
-        Source is null ? "Выберите приложение для записи." : "Готово к записи · " + Source.Title);
+    public void SetLanguage(string language)
+    {
+        if (!CanConfigure || Language == language) return;
+        Language = language;
+        _settings.Update(settings => settings.ActiveProfile.Language = language);
+        ShowSelection();
+    }
+
+    private void ShowSelection()
+    {
+        var name = _settings.Current.ActiveProfile.ProcessName;
+        var status = Source is not null ? "Готово к записи · " + Source.Title
+            : name is null ? "Выберите приложение для записи."
+            : AvailableSources.Any(s => string.Equals(s.ProcessName, name, StringComparison.OrdinalIgnoreCase))
+                ? $"Открыто несколько процессов {name}. Выберите нужный источник."
+                : $"Источник {name} недоступен. Обновите список или выберите другое приложение.";
+        SetState(RecordingPhase.Idle, status);
+    }
 
     public void ForgetRecording(RecordingEntry entry)
     {

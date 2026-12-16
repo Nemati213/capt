@@ -5,9 +5,7 @@
                xmlns:ui="clr-namespace:Capt.App.UI"
                x:ClassModifier="internal"
                Title="Настройки Capt"
-               Width="500"
-               SizeToContent="Height"
-               ResizeMode="CanMinimize"
+               Width="534" Height="706" MinWidth="490" MinHeight="420"
                WindowStartupLocation="CenterScreen"
                Background="{StaticResource PanelBrush}">
 
@@ -28,7 +26,10 @@
         </Style>
     </Window.Resources>
 
-    <StackPanel Margin="20,16,20,4">
+    <TabControl Margin="10" Background="{StaticResource PanelBrush}">
+    <TabItem x:Name="ProviderTab" Header="Провайдер и промпты">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="16,14,16,0">
 
         <TextBlock Style="{StaticResource GroupTitle}" Text="Провайдер" />
 
@@ -138,32 +139,87 @@
             </StackPanel>
         </Border>
 
-        <TextBlock Style="{StaticResource GroupTitle}" Text="Stealth Mode" />
-
-        <Border Style="{StaticResource Group}">
-            <StackPanel>
-
-                <CheckBox x:Name="HideFullScreenBox"
-                          Content="В полноэкранном режиме оставлять только Rdy"
-                          Checked="OnHideFullScreenChanged"
-                          Unchecked="OnHideFullScreenChanged" />
-
-                <TextBlock Style="{StaticResource Caption}"
-                           Margin="0,8,0,0"
-                           TextWrapping="Wrap"
-                           Text="Строка ответа не появится, если окно на дисплее под указателем занимает весь экран. Статус в трее остаётся." />
-
-                <CheckBox x:Name="CaptureProtectionBox"
-                          Content="Скрывать окна программы от захвата экрана"
-                          Checked="OnCaptureProtectionChanged"
-                          Unchecked="OnCaptureProtectionChanged"
-                          ToolTip="Окна не будут видны на скриншотах и трансляциях (Экспериментально. Требует Windows 10 2004+)"
-                          Margin="0,12,0,0" />
-
-            </StackPanel>
-        </Border>
-
     </StackPanel>
+    </ScrollViewer>
+    </TabItem>
+    <TabItem x:Name="ProfilesTab" Header="Профили Stealth Mode">
+    <DockPanel Margin="14">
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <TextBlock Margin="0,0,0,8" Style="{StaticResource Caption}" Foreground="{StaticResource WarningBrush}"
+                       Text="{Binding Provider, StringFormat=В Stealth Mode каждый снимок сразу отправляется в {0}.}" />
+            <CheckBox x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
+                      Checked="OnCaptureProtectionChanged" Unchecked="OnCaptureProtectionChanged" />
+            <DockPanel Margin="0,8,0,0">
+                <Button x:Name="EnterButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
+                        Content="Войти в Stealth Mode" Click="OnEnter" IsEnabled="{Binding CanToggleStealth}" />
+                <CheckBox x:Name="ReviewBox" VerticalAlignment="Center" Content="Проверять профиль при входе"
+                          Click="OnReviewChanged" />
+            </DockPanel>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="ProfileEditor" Margin="0,0,6,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="DeleteProfile" Content="Удалить…" Click="OnDeleteProfile" Margin="8,0,0,0" />
+                    <ComboBox x:Name="Profiles" DisplayMemberPath="Name" AutomationProperties.Name="Активный профиль"
+                              SelectionChanged="OnProfileSelected" />
+                </DockPanel>
+                <DockPanel Margin="0,6,0,10">
+                    <Button DockPanel.Dock="Right" x:Name="AddProfile" Content="Создать профиль" Click="OnAddProfile"
+                            Margin="8,0,0,0" IsEnabled="False" />
+                    <Grid>
+                        <TextBox x:Name="NewName" MaxLength="48" AutomationProperties.Name="Название нового профиля"
+                                 TextChanged="OnNameChanged" />
+                        <TextBlock Margin="7,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Foreground="{StaticResource SecondaryTextBrush}" Text="Название нового профиля"
+                                   Visibility="{Binding Text, ElementName=NewName, Converter={StaticResource CollapsedWhen}}" />
+                    </Grid>
+                </DockPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="ClearSource" Style="{StaticResource LinkButton}"
+                            Content="Сбросить источник" Click="OnClearSource" />
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="Источник и язык речи" />
+                </DockPanel>
+                <ui:SourcePicker x:Name="Picker" Margin="0,4,0,4" />
+                <TextBlock x:Name="SourceStatus" Style="{StaticResource Caption}" Margin="0,0,0,10" />
+                <TextBlock Style="{StaticResource GroupTitle}" Text="После остановки записи" />
+                <Border Style="{StaticResource Group}" Margin="0,4,0,10" Padding="10">
+                    <StackPanel>
+                        <CheckBox x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
+                                  Click="OnProfileChanged" />
+                        <UniformGrid Columns="2" Margin="0,8,0,0">
+                            <ComboBox x:Name="TextProvider" Margin="0,0,4,0" AutomationProperties.Name="Провайдер для текста"
+                                      SelectionChanged="OnProfileChanged" />
+                            <ComboBox x:Name="TextTemplate" Margin="4,0,0,0" DisplayMemberPath="Title" SelectedValuePath="Id"
+                                      AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                                   Text="Пока Capt сохраняет выбор и оставляет WAV и TXT на компьютере. Автоотправка появится позже." />
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
+                <Border Style="{StaticResource Group}" Margin="0,4,0,0" Padding="10">
+                    <StackPanel>
+                        <UniformGrid Columns="2">
+                            <TextBlock Text="Расшифровка" />
+                            <TextBlock Text="Ответ ИИ" Margin="4,0,0,0" />
+                        </UniformGrid>
+                        <UniformGrid Columns="2">
+                            <ComboBox x:Name="LiveTarget" DisplayMemberPath="Value" SelectedValuePath="Key" Margin="0,4,4,0"
+                                      AutomationProperties.Name="Вывод расшифровки" SelectionChanged="OnProfileChanged" />
+                            <ComboBox x:Name="AnswerTarget" DisplayMemberPath="Value" SelectedValuePath="Key" Margin="4,4,0,0"
+                                      AutomationProperties.Name="Вывод ответа" SelectionChanged="OnProfileChanged" />
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                                   Text="Выбранные места вывода заработают в будущей версии." />
+                        <CheckBox x:Name="HideFullScreenBox" Content="В полноэкранном режиме оставлять только Rdy"
+                                  Click="OnProfileChanged" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+    </TabItem>
+    </TabControl>
 
 </ui:CaptWindow>
 

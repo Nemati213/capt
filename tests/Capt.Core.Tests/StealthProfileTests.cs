@@ -1,0 +1,117 @@
+using System.Text.Json;
+using Capt.Core;
+
+namespace Capt.Core.Tests;
+
+public sealed class StealthProfileTests : IDisposable
+{
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("capt-profiles-");
+    private string SettingsPath => Path.Combine(_folder.FullName, "settings.json");
+    public void Dispose() => _folder.Delete(true);
+
+    [Fact]
+    public void LegacySettingsMigrateOnceWithoutEnablingTranscriptUpload()
+    {
+        const string legacy = """
+            {
+              "StealthMode": true, "EnableCaptureProtection": false,
+              "OpenRouterModel": "custom", "GeminiModel": "vision", "TranscriptTemplateId": "lecture",
+              "SystemPrompts": {
+                "ActiveId": "163bed07-d4ac-4959-9476-6b880cd439b1",
+                "Prompts": [{"Id": "163bed07-d4ac-4959-9476-6b880cd439b1", "Name":"Код", "Text":"Поясни"}]
+              },
+              "WindowPlacements": {"CaptWorkspace": [1,2,900,700]},
+              "StatusItemWidth": 80, "StatusItemScrollSpeed": 54, "StatusItemOpacityStep": 6,
+              "StealthAnswerHideFullScreen": true, "StealthAnswerCorner": "TopLeft",
+              "StealthAnswerAppPositions": {"Player.exe": [3,4]}, "StealthAnswerTextOpacity": 7
+            }
+            """;
+        File.WriteAllText(SettingsPath, legacy);
+        var store = new JsonSettingsStore(SettingsPath);
+        Assert.Equal(legacy, File.ReadAllText(SettingsPath));
+        var id = store.Current.ActiveProfile.Id;
+        store.Update(s => s.AnswerOutput.StatusItemWidth = 100);
+        using var saved = JsonDocument.Parse(File.ReadAllText(SettingsPath));
+        Assert.False(saved.RootElement.TryGetProperty("StatusItemWidth", out _));
+        var settings = new JsonSettingsStore(SettingsPath).Current;
+        var profile = Assert.Single(settings.Profiles);
+        Assert.Equal(id, profile.Id);
+        Assert.True(settings.StealthMode);
+        Assert.False(settings.EnableCaptureProtection);
+        Assert.Equal("custom", settings.OpenRouterModel);
+        Assert.Equal("vision", settings.GeminiModel);
+        Assert.Equal("lecture", settings.TranscriptTemplateId);
+        Assert.Equal("lecture", profile.TemplateId);
+        Assert.Equal(ApiProvider.OpenRouter, profile.TranscriptProvider);
+        Assert.Equal(AfterStopAction.SaveOnly, profile.AfterStop);
+        Assert.Equal(TextDestination.Hidden, profile.TranscriptOutput.Destination);
+        Assert.Equal("Поясни", settings.SystemPrompts.Prompts.Single(p => p.Id == settings.SystemPrompts.ActiveId).Text);
+        Assert.Equal([1d, 2, 900, 700], settings.WindowPlacements["CaptWorkspace"]);
+        Assert.Equal(100, settings.AnswerOutput.StatusItemWidth);
+        Assert.Equal(54, settings.AnswerOutput.StatusItemScrollSpeed);
+        Assert.Equal(6, settings.AnswerOutput.StatusItemOpacityStep);
+        Assert.True(settings.AnswerOutput.HideFullScreen);
+        Assert.Equal(AnswerCorner.TopLeft, AnswerPlacement.GlobalCorner(settings));
+        Assert.Equal(new AnswerPosition(3, 4), AnswerPlacement.PositionFor(settings, "player.EXE"));
+        Assert.Equal(7, settings.AnswerOutput.TextOpacity);
+    }
+
+    [Fact]
+    public void ActiveProfileAndIndependentOutputsSurviveRestart()
+    {
+        var store = new JsonSettingsStore(SettingsPath);
+        var first = store.Current.ActiveProfile;
+        store.Update(s =>
+        {
+            s.ReviewProfileOnEntry = true;
+            first.AnswerOutput.StatusItemWidth = 110;
+            var profile = s.AddProfile("Лекции");
+            profile.ProcessName = "Player";
+            profile.Language = "en";
+            profile.AfterStop = AfterStopAction.SaveAndAnalyze;
+            profile.TranscriptProvider = ApiProvider.OpenRouter;
+            profile.TemplateId = "lecture";
+            profile.TranscriptOutput.Destination = TextDestination.Overlay;
+            profile.TranscriptOutput.TextOpacity = 4;
+            profile.AnswerOutput.Destination = TextDestination.Window;
+        });
+        AnswerPlacement.Nudge(store, "Slides", ShortcutDirection.Left);
+        var settings = new JsonSettingsStore(SettingsPath).Current;
+        Assert.Equal(2, settings.Profiles.Count);
+        Assert.True(settings.ReviewProfileOnEntry);
+        var active = settings.ActiveProfile;
+        Assert.Equal("Лекции", active.Name);
+        Assert.Equal("Player", active.ProcessName);
+        Assert.Equal("en", active.Language);
+        Assert.Equal(AfterStopAction.SaveAndAnalyze, active.AfterStop);
+        Assert.Equal(ApiProvider.OpenRouter, active.TranscriptProvider);
+        Assert.Equal(ApiProvider.Gemini, settings.Provider);
+        Assert.Equal("lecture", active.TemplateId);
+        Assert.Equal(TextDestination.Overlay, active.TranscriptOutput.Destination);
+        Assert.Equal(4, active.TranscriptOutput.TextOpacity);
+        Assert.Equal(TextDestination.Window, active.AnswerOutput.Destination);
+        Assert.Null(active.AnswerOutput.TextOpacity);
+        Assert.Null(active.AnswerOutput.StatusItemWidth);
+        Assert.True(active.AnswerOutput.AppPositions.ContainsKey("slides"));
+        settings.ActiveProfileId = first.Id;
+        Assert.Empty(settings.AnswerOutput.AppPositions);
+        Assert.Equal(110, settings.AnswerOutput.StatusItemWidth);
+        Assert.Equal(AfterStopAction.SaveOnly, settings.ActiveProfile.AfterStop);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""[null,{"AfterStop":1,"Language":"bad","TranscriptOutput":null,"AnswerOutput":null}]""")]
+    [InlineData("""[{"AfterStop":1,"TranscriptProvider":0,"TemplateId":"brief"}]""")]
+    public void MissingOrBrokenProfileSelectionFallsBackToLocalRecording(string profiles)
+    {
+        File.WriteAllText(SettingsPath, $$"""{"Provider":1,"Profiles":{{profiles}}}""");
+        var settings = new JsonSettingsStore(SettingsPath).Current;
+        Assert.Equal(ApiProvider.Gemini, settings.Provider);
+        Assert.Equal(AfterStopAction.SaveOnly, settings.ActiveProfile.AfterStop);
+        Assert.Equal("ru", settings.ActiveProfile.Language);
+        Assert.Equal(TextDestination.Hidden, settings.ActiveProfile.TranscriptOutput.Destination);
+        Assert.Equal(TextDestination.Taskbar, settings.AnswerOutput.Destination);
+    }
+}

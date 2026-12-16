@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using Capt.App.Audio;
 using Capt.Core;
 
 namespace Capt.App.UI;
@@ -13,15 +14,16 @@ internal partial class SettingsWindow : CaptWindow
     private readonly ISettingsStore _settings;
     private bool _updating;
 
-    public SettingsWindow(CaptureSession session, ISettingsStore settings)
+    public SettingsWindow(CaptureSession session, ISettingsStore settings, RecordingSession recording)
     {
         _session = session;
         _settings = settings;
+        _recording = recording;
         InitializeComponent();
         DataContext = session;
         ProviderPicker.ItemsSource = Enum.GetValues<ApiProvider>();
         ProviderPicker.SelectedItem = session.Provider;
-        HideFullScreenBox.IsChecked = settings.Current.StealthAnswerHideFullScreen;
+        InitializeProfiles();
         CaptureProtectionBox.IsChecked = settings.Current.EnableCaptureProtection;
 
         session.PropertyChanged += OnSessionChanged;
@@ -127,11 +129,5 @@ internal partial class SettingsWindow : CaptWindow
         var answer = MessageBox.Show(this, $"Удалить системный промпт «{prompt.Name}»?", "Capt",
                                      MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
         if (answer == MessageBoxResult.OK) _session.DeleteSystemPrompt(prompt.Id);
-    }
-
-    private void OnHideFullScreenChanged(object sender, RoutedEventArgs e)
-    {
-        var hide = HideFullScreenBox.IsChecked == true;
-        _settings.Update(settings => settings.StealthAnswerHideFullScreen = hide);
     }
 }

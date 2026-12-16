@@ -5,8 +5,9 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace Capt.App.Audio;
 
-internal sealed record AudioSource(int Pid, DateTime ProcessStart, string Title)
+internal sealed record AudioSource(int Pid, DateTime ProcessStart, string ProcessName)
 {
+    public string Title => $"{ProcessName} · PID {Pid}";
     internal List<AudioSessionControl> Sessions { get; } = [];
 
     public float? ReadVolume()
@@ -54,7 +55,7 @@ internal sealed class AudioSources : IDisposable
                         if (source is null)
                         {
                             using var process = Process.GetProcessById(pid);
-                            source = new AudioSource(pid, process.StartTime, $"{process.ProcessName} · PID {pid}");
+                            source = new AudioSource(pid, process.StartTime, process.ProcessName);
                             _sources.Add(source);
                         }
                         source.Sessions.Add(session);
@@ -85,7 +86,7 @@ internal sealed class AudioSources : IDisposable
                 try
                 {
                     if (process.Id != self.Id && process.SessionId == self.SessionId)
-                        _sources.Add(new AudioSource(process.Id, process.StartTime, $"{process.ProcessName} · PID {process.Id}"));
+                        _sources.Add(new AudioSource(process.Id, process.StartTime, process.ProcessName));
                 }
                 catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {

@@ -28,22 +28,37 @@ public sealed class AppSettings
     public ApiProvider Provider { get; set; } = ApiProvider.OpenRouter;
     public string? GeminiModel { get; set; }
     public bool StealthMode { get; set; }
+    public bool ReviewProfileOnEntry { get; set; }
 
     public bool EnableCaptureProtection { get; set; } = true;
 
     public SystemPromptPreferences SystemPrompts { get; set; } = new();
     public string? TranscriptTemplateId { get; set; }
 
-    // Stealth status strip (the macOS menu bar button).
-    public int? StatusItemWidth { get; set; }
-    public int? StatusItemScrollSpeed { get; set; }
-    public int? StatusItemOpacityStep { get; set; }
+    public List<StealthProfile> Profiles { get; set; } = [new()];
+    public Guid ActiveProfileId { get; set; }
 
-    // Stealth answer line.
-    public bool StealthAnswerHideFullScreen { get; set; }
-    public string? StealthAnswerCorner { get; set; }
-    public Dictionary<string, int[]> StealthAnswerAppPositions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public int? StealthAnswerTextOpacity { get; set; }
+    public AppSettings() => ActiveProfileId = Profiles[0].Id;
+
+    [JsonIgnore]
+    public StealthProfile ActiveProfile => Profiles.First(profile => profile.Id == ActiveProfileId);
+
+    [JsonIgnore]
+    public TextOutputSettings AnswerOutput => ActiveProfile.AnswerOutput;
+
+    public StealthProfile AddProfile(string name)
+    {
+        var profile = new StealthProfile
+        {
+            Name = name.Trim(),
+            TranscriptProvider = Enum.IsDefined(Provider) ? Provider : ApiProvider.OpenRouter,
+            TemplateId = TranscriptTemplate.All.FirstOrDefault(t => t.Id == TranscriptTemplateId)?.Id
+                         ?? TranscriptTemplate.All[0].Id
+        };
+        Profiles.Add(profile);
+        ActiveProfileId = profile.Id;
+        return profile;
+    }
 
     /// <summary>Saved window frames by window name: left, top, width, height in device-independent units.</summary>
     public Dictionary<string, double[]> WindowPlacements { get; set; } = new();
@@ -90,14 +105,15 @@ public sealed class JsonSettingsStore : ISettingsStore
         {
             // Older settings files omit Provider and use their existing OpenRouter credential.
             if (!File.Exists(path)) return new AppSettings { Provider = ApiProvider.Gemini };
-            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(path), JsonOptions) ?? new();
+            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return new();
+            var settings = root.Deserialize<AppSettings>(JsonOptions)!;
             // Recreate collections so a damaged file cannot leave nulls or a case-sensitive dictionary behind.
             settings.SystemPrompts ??= new();
             settings.SystemPrompts.Prompts = (settings.SystemPrompts.Prompts ?? [])
                 .Where(prompt => prompt is not null).ToList();
-            settings.StealthAnswerAppPositions = new(
-                (settings.StealthAnswerAppPositions ?? []).Where(pair => pair.Value is not null),
-                StringComparer.OrdinalIgnoreCase);
+            RestoreProfiles(settings, root);
             settings.WindowPlacements = new((settings.WindowPlacements ?? [])
                 .Where(pair => pair.Value is { Length: 4 }));
             return settings;
@@ -105,6 +121,48 @@ public sealed class JsonSettingsStore : ISettingsStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
             return new AppSettings();
+        }
+    }
+
+    // Only migrate the old display fields. Nothing in pre-profile settings authorizes sending text.
+    private sealed record LegacyDisplay(int? StatusItemWidth, int? StatusItemScrollSpeed, int? StatusItemOpacityStep,
+        bool StealthAnswerHideFullScreen, string? StealthAnswerCorner,
+        Dictionary<string, int[]>? StealthAnswerAppPositions, int? StealthAnswerTextOpacity);
+
+    private static void RestoreProfiles(AppSettings settings, JsonElement root)
+    {
+        settings.Profiles = (settings.Profiles ?? []).Where(p => p is not null).ToList();
+        if (!root.TryGetProperty(nameof(AppSettings.Profiles), out _) || settings.Profiles.Count == 0)
+        {
+            var old = root.Deserialize<LegacyDisplay>(JsonOptions)!;
+            settings.Profiles.Clear();
+            settings.AddProfile("Основной").AnswerOutput = new()
+            {
+                Destination = TextDestination.Taskbar,
+                StatusItemWidth = old.StatusItemWidth,
+                StatusItemScrollSpeed = old.StatusItemScrollSpeed,
+                StatusItemOpacityStep = old.StatusItemOpacityStep,
+                HideFullScreen = old.StealthAnswerHideFullScreen,
+                Corner = old.StealthAnswerCorner,
+                AppPositions = old.StealthAnswerAppPositions ?? [],
+                TextOpacity = old.StealthAnswerTextOpacity
+            };
+        }
+        var ids = new HashSet<Guid>();
+        foreach (var profile in settings.Profiles)
+        {
+            if (profile.Id == Guid.Empty || !ids.Add(profile.Id))
+            {
+                profile.Id = Guid.NewGuid();
+                ids.Add(profile.Id);
+            }
+            if (string.IsNullOrWhiteSpace(profile.Name)) profile.Name = $"Профиль {ids.Count}";
+            profile.Normalize();
+        }
+        if (!ids.Contains(settings.ActiveProfileId))
+        {
+            settings.ActiveProfileId = settings.Profiles[0].Id;
+            settings.ActiveProfile.AfterStop = AfterStopAction.SaveOnly;
         }
     }
 

@@ -144,9 +144,9 @@ public class StealthAnswerTests
         line.AdjustOpacity(-3);
         Assert.Equal(0.7, view.Opacity, 3);
         line.AdjustOpacity(-20);
-        Assert.Equal(1, settings.Current.StealthAnswerTextOpacity);
+        Assert.Equal(1, settings.Current.AnswerOutput.TextOpacity);
         line.AdjustOpacity(30);
-        Assert.Equal(10, settings.Current.StealthAnswerTextOpacity);
+        Assert.Equal(10, settings.Current.AnswerOutput.TextOpacity);
     }
 
     [Fact]
@@ -163,11 +163,11 @@ public class StealthAnswerTests
         AnswerPlacement.SetGlobalCorner(settings, ShortcutDirection.Left);
         AnswerPlacement.SetGlobalCorner(settings, ShortcutDirection.Up);
         Assert.Equal(AnswerCorner.TopLeft, AnswerPlacement.GlobalCorner(settings.Current));
-        Assert.Empty(settings.Current.StealthAnswerAppPositions);
+        Assert.Empty(settings.Current.AnswerOutput.AppPositions);
         Assert.Equal(new AnswerPosition(0, 20), AnswerPlacement.PositionFor(settings.Current, "app.exe"));
 
-        settings.Current.StealthAnswerAppPositions["bad.exe"] = [99, 1];
-        settings.Current.StealthAnswerCorner = "nonsense";
+        settings.Current.AnswerOutput.AppPositions["bad.exe"] = [99, 1];
+        settings.Current.AnswerOutput.Corner = "nonsense";
         Assert.Equal(new AnswerPosition(20, 0), AnswerPlacement.PositionFor(settings.Current, "bad.exe"));
     }
 

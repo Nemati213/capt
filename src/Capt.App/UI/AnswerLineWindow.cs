@@ -105,7 +105,7 @@ internal sealed class AnswerLineView(ISettingsStore settings) : IAnswerLineView,
     public IReadOnlyList<string>? Prepare(string answer)
     {
         if (Monitors.UnderCursor() is not { } monitor) return null;
-        if (settings.Current.StealthAnswerHideFullScreen && Desktop.HasFullScreenWindow(monitor.Bounds)) return null;
+        if (settings.Current.AnswerOutput.HideFullScreen && Desktop.HasFullScreenWindow(monitor.Bounds)) return null;
         var scale = Desktop.Scale(monitor);
         var position = AnswerPlacement.PositionFor(settings.Current, Desktop.ForegroundAppId());
         if (AnswerPlacement.Frame(monitor.WorkArea, scale, position) is not { } frame) return null;

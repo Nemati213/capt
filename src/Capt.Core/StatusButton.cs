@@ -33,10 +33,10 @@ public sealed partial class StatusButton : IDisposable
     /// <summary>Raised whenever the button needs to be drawn again.</summary>
     public event Action? Changed;
 
-    public int Width => _settings.Current.StatusItemWidth is >= MinWidth and <= MaxWidth and var width
+    public int Width => _settings.Current.AnswerOutput.StatusItemWidth is >= MinWidth and <= MaxWidth and var width
         ? width : DefaultWidth;
 
-    public int OpacityStep => _settings.Current.StatusItemOpacityStep is >= 1 and <= OpacitySteps and var step
+    public int OpacityStep => _settings.Current.AnswerOutput.StatusItemOpacityStep is >= 1 and <= OpacitySteps and var step
         ? step : OpacitySteps;
 
     public double Opacity => OpacityStep / (double)OpacitySteps;
@@ -62,7 +62,7 @@ public sealed partial class StatusButton : IDisposable
     {
         var updated = Math.Clamp(Width + steps * WidthStep, MinWidth, MaxWidth);
         if (updated == Width) return;
-        _settings.Update(settings => settings.StatusItemWidth = updated);
+        _settings.Update(settings => settings.AnswerOutput.StatusItemWidth = updated);
         Changed?.Invoke();
     }
 
@@ -70,7 +70,7 @@ public sealed partial class StatusButton : IDisposable
     {
         var updated = Math.Clamp(OpacityStep + steps, 1, OpacitySteps);
         if (updated == OpacityStep) return;
-        _settings.Update(settings => settings.StatusItemOpacityStep = updated);
+        _settings.Update(settings => settings.AnswerOutput.StatusItemOpacityStep = updated);
         Changed?.Invoke();
     }
 

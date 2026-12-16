@@ -166,7 +166,7 @@ public class SettingsStoreTests
                 settings.EnableCaptureProtection = false;
                 settings.SystemPrompts.Prompts.Add(prompt);
                 settings.SystemPrompts.ActiveId = prompt.Id;
-                settings.StealthAnswerAppPositions["C:\\App.exe"] = [3, 4];
+                settings.AnswerOutput.AppPositions["C:\\App.exe"] = [3, 4];
             });
 
             var reloaded = new JsonSettingsStore(path).Current;
@@ -175,7 +175,7 @@ public class SettingsStoreTests
             Assert.True(reloaded.StealthMode);
             Assert.False(reloaded.EnableCaptureProtection);
             Assert.Equal(prompt.Id, reloaded.SystemPrompts.ActiveId);
-            Assert.Equal([3, 4], reloaded.StealthAnswerAppPositions["c:\\app.exe"]);
+            Assert.Equal([3, 4], reloaded.AnswerOutput.AppPositions["c:\\app.exe"]);
 
             File.WriteAllText(path, """{"OpenRouterModel":"legacy-model"}""");
             var legacy = new JsonSettingsStore(path).Current;

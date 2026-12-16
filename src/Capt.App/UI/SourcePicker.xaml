@@ -1,0 +1,16 @@
+<UserControl x:Class="Capt.App.UI.SourcePicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:ClassModifier="internal" Loaded="OnLoaded">
+    <DockPanel>
+        <ComboBox x:Name="LanguagePicker" DockPanel.Dock="Right" SelectedValuePath="Tag" MinWidth="100"
+                  SelectionChanged="OnSourceChanged" Margin="8,0,0,0" AutomationProperties.Name="Язык речи">
+            <ComboBoxItem Content="Русский" Tag="ru" />
+            <ComboBoxItem Content="English" Tag="en" />
+            <ComboBoxItem Content="Авто" Tag="auto" />
+        </ComboBox>
+        <Button DockPanel.Dock="Right" Content="Обновить" Click="OnRefresh" Margin="8,0,0,0" />
+        <ComboBox x:Name="Source" DisplayMemberPath="Title" SelectionChanged="OnSourceChanged"
+                  AutomationProperties.Name="Источник звука" />
+    </DockPanel>
+</UserControl>

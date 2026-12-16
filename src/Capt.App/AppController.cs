@@ -19,7 +19,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private readonly ISettingsStore _settings;
     private readonly CaptureSession _session;
-    private readonly RecordingSession _recording = new();
+    private readonly RecordingSession _recording;
     private readonly Win32Hotkeys _hotkeys = new();
     private readonly GlobalShortcuts _shortcuts;
     private readonly TickerPresenter _ticker;
@@ -38,6 +38,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     public AppController()
     {
         _settings = new JsonSettingsStore();
+        _recording = new RecordingSession(settings: _settings);
         var openRouter = new ProviderConnection(new CredentialKeyStore(), new ChatCompletionClient(ApiProvider.OpenRouter));
         var gemini = new ProviderConnection(new CredentialKeyStore(CredentialKeyStore.GeminiTarget),
                                             new ChatCompletionClient(ApiProvider.Gemini));
@@ -116,21 +117,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 if (_session.KeyStoreError is not null) ShowSettings();
                 break;
             case CaptAction.ToggleStealth:
-                _session.ToggleStealth();
-                _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
-                if (_session.IsStealthEnabled)
-                {
-                    // Like macOS: Stealth Mode closes Capt's windows and keeps them closed.
-                    _workspace?.Hide();
-                    _settingsWindow?.Hide();
-                    _guide?.Hide();
-                    _answerWindow?.Hide();
-                    _ticker.Window?.Close();
-                }
-                else
-                {
-                    _answerLine.Dismiss();
-                }
+                if (!_session.IsStealthEnabled && _settings.Current.ReviewProfileOnEntry)
+                    ShowSettings(reviewProfile: true);
+                else ToggleStealth();
                 break;
             case CaptAction.Quit:
                 await QuitAsync();
@@ -240,10 +229,32 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _workspace.Present();
     }
 
-    private void ShowSettings()
+    private void ToggleStealth()
+    {
+        if (!CanPerform(CaptAction.ToggleStealth)) return;
+        _session.ToggleStealth();
+        _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
+        if (_session.IsStealthEnabled)
+        {
+            _workspace?.Hide();
+            _settingsWindow?.Hide();
+            _guide?.Hide();
+            _answerWindow?.Hide();
+            _ticker.Window?.Close();
+        }
+        else _answerLine.Dismiss();
+    }
+
+    private void ShowSettings(bool reviewProfile = false)
     {
         if (_session.IsStealthEnabled) return;
-        _settingsWindow ??= new SettingsWindow(_session, _settings);
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow(_session, _settings, _recording);
+            _settingsWindow.EnterStealth += ToggleStealth;
+        }
+        if (reviewProfile) _settingsWindow.ProfilesTab.IsSelected = true;
+        else _settingsWindow.ProviderTab.IsSelected = true;
         _settingsWindow.Present();
     }
 

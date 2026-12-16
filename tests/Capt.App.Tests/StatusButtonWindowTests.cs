@@ -80,7 +80,7 @@ public class StatusButtonWindowTests
             if (Desktop.HasFullScreenWindow(monitor.Bounds)) return true;
 
             var (session, settings, _) = WindowRenderTests.CreateSession(stealth: true);
-            settings.Current.StatusItemScrollSpeed = 96;
+            settings.Current.AnswerOutput.StatusItemScrollSpeed = 96;
             using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
             var foreground = GetForegroundWindow();
             var menuOpened = 0;

@@ -73,13 +73,13 @@ Capt — приложение на .NET 8, WPF и Win32 для снимков э
 dotnet build Capt.sln
 dotnet test tests/Capt.Core.Tests
 dotnet test tests/Capt.Audio.Tests
-dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName!~CaptureTests"
+dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName!~CaptureTests&FullyQualifiedName!~StatusButtonWindowTests"
 ```
 
 Тесты захвата запускайте отдельно, когда пользователь не работает за компьютером.
 
 ```powershell
-dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName~CaptureTests"
+dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName~CaptureTests|FullyQualifiedName~StatusButtonWindowTests"
 ```
 
 Для публикации выполните `.\publish.ps1`, затем `.\scripts\Build-Installer.ps1`. При наличии локального кэша пакетов и .NET 8 Desktop Runtime доступна публикация с `-Offline`. Для переносимой версии копируйте `publish/Capt.exe` вместе с `publish/models`.

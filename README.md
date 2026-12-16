@@ -54,13 +54,13 @@ dotnet run --project src/Capt.App/Capt.App.csproj --no-build
 ```powershell
 dotnet test tests/Capt.Core.Tests
 dotnet test tests/Capt.Audio.Tests
-dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName!~CaptureTests"
+dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName!~CaptureTests&FullyQualifiedName!~StatusButtonWindowTests"
 ```
 
 Тесты захвата используют рабочий стол. Когда компьютер свободен, запустите их отдельно.
 
 ```powershell
-dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName~CaptureTests"
+dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName~CaptureTests|FullyQualifiedName~StatusButtonWindowTests"
 ```
 
 ### Переносимая сборка и установщик

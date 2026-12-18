@@ -10,6 +10,8 @@ internal interface ISpeechRecording
     float Gain { set; }
     Exception? Error { get; }
     bool LiveCompleted { get; }
+    double LastBoundary { get; }
+    Task<TranscriptSlice> MarkAsync();
     IReadOnlyList<TranscriptLine> Lines { get; }
     Task<bool> StopAsync(IProgress<string> progress, CancellationToken skipFinal);
 }
@@ -25,6 +27,8 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
     public float Gain { set => Recorder.Gain = value; }
     public Exception? Error => Recorder.Error;
     public bool LiveCompleted { get; private set; }
+    public double LastBoundary => live.LastBoundary;
+    public Task<TranscriptSlice> MarkAsync() => live.MarkAsync();
     private IReadOnlyList<TranscriptLine>? _final;
     public IReadOnlyList<TranscriptLine> Lines => _final ?? live.Lines;
 

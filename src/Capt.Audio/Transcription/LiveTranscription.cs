@@ -218,9 +218,11 @@ public sealed class LiveTranscriber : IAsyncDisposable
 {
     private readonly TranscriptionQueue _queue;
     private readonly StreamSegmenter _segmenter;
-    private readonly Channel<float[]> _audio = Channel.CreateUnbounded<float[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly record struct Input(float[]? Audio, TaskCompletionSource<TranscriptSlice>? Mark);
+    private readonly Channel<Input> _audio = Channel.CreateUnbounded<Input>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _segmenting;
     private Exception? _segmentationFailure;
+    private Exception? _recognitionFailure;
     private readonly StreamWriter? _file;
     private readonly object _lock = new();
     private readonly StringBuilder _context = new();
@@ -247,12 +249,22 @@ public sealed class LiveTranscriber : IAsyncDisposable
     public event Action<Exception>? Failed;
 
     public IReadOnlyList<TranscriptLine> Lines { get { lock (_lock) return _timeline.Snapshot(); } }
+    public double LastBoundary { get { lock (_lock) return _timeline.Boundary; } }
 
     internal string Context { get { lock (_lock) return _context.ToString(); } }
 
     public void OnSamples(ReadOnlySpan<float> interleaved)
     {
-        if (!_audio.Reader.Completion.IsCompleted) _audio.Writer.TryWrite(interleaved.ToArray());
+        if (!_audio.Reader.Completion.IsCompleted) _audio.Writer.TryWrite(new(interleaved.ToArray(), null));
+    }
+
+    /// <summary>The channel write orders the cut with actual captured PCM, including silence, before any await.</summary>
+    public Task<TranscriptSlice> MarkAsync()
+    {
+        var done = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_audio.Writer.TryWrite(new(null, done)))
+            done.TrySetException(new IOException("Поток распознавания уже закрыт.", _segmentationFailure));
+        return done.Task;
     }
 
     /// <summary>Ends the stream: cuts the last phrase and waits until every phrase of this stream is recognized.</summary>
@@ -260,27 +272,47 @@ public sealed class LiveTranscriber : IAsyncDisposable
     {
         _audio.Writer.TryComplete();
         await _segmenting.ConfigureAwait(false);
-        Task idle;
-        lock (_lock) idle = _idle.Task;
-        await idle.ConfigureAwait(false);
+        await WaitForPhrasesAsync().ConfigureAwait(false);
         if (_segmentationFailure is not null)
             throw new IOException("Распознавание прервалось. Расшифровка неполная.", _segmentationFailure);
     }
 
+    private Task WaitForPhrasesAsync() { lock (_lock) return _idle.Task; }
+
     private async Task SegmentAsync()
     {
+        TaskCompletionSource<TranscriptSlice>? current = null;
         try
         {
             await foreach (var block in _audio.Reader.ReadAllAsync())
-                foreach (var phrase in _segmenter.Push(block)) Submit(phrase);
-            if (_segmenter.Flush() is { } last) Submit(last);
+            {
+                if (block.Audio is { } audio)
+                {
+                    foreach (var phrase in _segmenter.Push(audio)) Submit(phrase);
+                    continue;
+                }
+                current = block.Mark!;
+                foreach (var phrase in _segmenter.FinishSection(mark: true)) Submit(phrase);
+                // Later samples stay in the channel while this stream's earlier phrases finish.
+                // The recorder and the WAV writer never wait for recognition.
+                await WaitForPhrasesAsync().ConfigureAwait(false);
+                lock (_lock)
+                {
+                    if (_recognitionFailure is { } failure)
+                        current.TrySetException(new IOException("Не удалось распознать речь до метки.", failure));
+                    else current.TrySetResult(_timeline.Through(_segmenter.Position));
+                }
+                current = null;
+            }
+            foreach (var phrase in _segmenter.FinishSection(mark: false)) Submit(phrase);
         }
         catch (Exception error)
         {
             // Transcription of this stream stops; the recording and the other streams carry on.
             _segmentationFailure = error;
             _audio.Writer.TryComplete();
-            while (_audio.Reader.TryRead(out _)) { }
+            current?.TrySetException(error);
+            while (_audio.Reader.TryRead(out var pending)) pending.Mark?.TrySetException(error);
             Fail(error);
         }
     }
@@ -316,7 +348,11 @@ public sealed class LiveTranscriber : IAsyncDisposable
         LineRecognized?.Invoke(line);
     }
 
-    internal void Fail(Exception error) => Failed?.Invoke(error);
+    internal void Fail(Exception error)
+    {
+        lock (_lock) _recognitionFailure ??= error;
+        Failed?.Invoke(error);
+    }
 
     internal void Done()
     {

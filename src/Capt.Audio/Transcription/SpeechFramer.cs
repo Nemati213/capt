@@ -60,4 +60,14 @@ public sealed class SpeechFramer
         _pending.RemoveRange(0, complete * size);
         return result;
     }
+
+    // Pad the detector frame only. Its synthetic tail must never advance the recording clock.
+    internal float[]? Drain()
+    {
+        if (_pending.Count == 0) return null;
+        var frame = new float[PhraseSegmenter.FrameSize];
+        _pending.CopyTo(frame);
+        _pending.Clear();
+        return frame;
+    }
 }

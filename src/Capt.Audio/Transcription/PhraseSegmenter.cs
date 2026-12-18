@@ -86,8 +86,18 @@ public sealed class PhraseSegmenter
     }
 
     /// <summary>Ends the stream: returns the phrase in progress, if any.</summary>
-    public Phrase? Flush()
+    public Phrase? Flush(bool atMarker = false)
     {
+        // A user cut may fall in the confirmation window of a word.
+        if (atMarker && !_inSpeech && _speechRun > 0)
+        {
+            var take = Math.Min(_preroll.Count, _speechRun + _prePadFrames);
+            _phraseStart = _frameIndex - take;
+            _phrase.AddRange(_preroll.Skip(_preroll.Count - take));
+            _preroll.Clear();
+            _speechRun = 0;
+            return Emit(take, carryRest: false);
+        }
         if (!_inSpeech) return null;
         _inSpeech = false;
         var keep = (int)Math.Min(_phrase.Count, _lastSpeech - _phraseStart + 1 + _postPadFrames);

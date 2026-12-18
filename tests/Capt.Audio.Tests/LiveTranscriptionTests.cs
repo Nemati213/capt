@@ -136,6 +136,68 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Empty(live.Lines);
     }
 
+    [Theory]
+    [InlineData(16000, 1)]
+    [InlineData(48000, 2)]
+    public async Task MarkUsesCapturedSamplesAndWaitsForOnlyTheEarlierSpeech(int rate, int channels)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeRecognizer { Gate = gate.Task };
+        await using var queue = new TranscriptionQueue(fake);
+        await using var live = new LiveTranscriber(queue, new LoudnessVad(), rate, channels, "ru");
+        var samples = Enumerable.Repeat(0.3f, (rate + rate / 100) * channels).ToArray();
+        live.OnSamples(samples);
+        var first = live.MarkAsync();
+        var repeat = live.MarkAsync();
+        live.OnSamples(samples);
+        var second = live.MarkAsync();
+        live.OnSamples(samples);
+        var stop = live.CompleteAsync();
+        Assert.False(first.IsCompleted);
+        gate.SetResult();
+        await stop.WaitAsync(TimeSpan.FromSeconds(5));
+        var before = await first;
+        var after = await second;
+        Assert.Equal(1.01, before.End, 7);
+        Assert.Equal(before.End, after.Start);
+        Assert.Equal(2.02, after.End, 7);
+        Assert.Equal("phrase 1", Assert.Single(before.Lines).Text);
+        Assert.Empty((await repeat).Lines);
+        Assert.Equal("phrase 2", Assert.Single(after.Lines).Text);
+        Assert.Equal(3, live.Lines.Count);
+        Assert.Equal(1.01, live.Lines[0].End, 7);
+        Assert.Equal(1.01, live.Lines[1].Start, 7);
+        Assert.Equal(2.02, live.Lines[2].Start, 7);
+        Assert.Equal(3.03, live.Lines[2].End, 7);
+        Assert.All(fake.Calls, call => Assert.Equal(16160, call.Samples));
+        await Assert.ThrowsAsync<IOException>(() => live.MarkAsync());
+    }
+
+    [Fact]
+    public async Task DetectorFailureReleasesPendingMarkers()
+    {
+        await using var queue = new TranscriptionQueue(new FakeRecognizer());
+        await using var live = new LiveTranscriber(queue, new BrokenVad(), 16000, 1, "ru");
+        live.OnSamples(new float[160]);
+        var first = live.MarkAsync();
+        var second = live.MarkAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => first.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAsync<IOException>(() => live.CompleteAsync());
+        Assert.True(second.IsFaulted);
+        Assert.NotNull(second.Exception);
+    }
+
+    [Fact]
+    public async Task RecognitionFailureNeverReleasesAPartialSlice()
+    {
+        await using var queue = new TranscriptionQueue(new FakeRecognizer { Answer = _ => "throw" });
+        await using var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        live.OnSamples(Enumerable.Repeat(.1f, 16000).ToArray());
+        await Assert.ThrowsAsync<IOException>(() => live.MarkAsync());
+        Assert.Equal(0, live.LastBoundary);
+        await live.CompleteAsync();
+    }
+
     [Fact]
     public async Task LiveStreamRetainsEveryPhraseAndMeasuresQueueLatency()
     {
@@ -250,10 +312,12 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
         public Func<float[], string, CancellationToken, Task<IReadOnlyList<TimedText>>>? Final { get; init; }
         public List<(int Samples, string Language, string? Prompt)> Calls { get; } = [];
         public Func<int, string>? Answer { get; init; }
+        public Task Gate { get; init; } = Task.CompletedTask;
         public string Backend => "fake";
 
         public async Task<RecognizedText> RecognizeAsync(float[] samples, string language, string? prompt, CancellationToken cancellation)
         {
+            await Gate.WaitAsync(cancellation);
             await Task.Delay(5, cancellation);
             lock (Calls) Calls.Add((samples.Length, language, prompt));
             var n = Calls.Count;

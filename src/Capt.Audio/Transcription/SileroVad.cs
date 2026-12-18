@@ -62,12 +62,20 @@ public sealed class SileroVad : IVoiceDetector
 /// <summary>Recorder audio in, phrases out: <see cref="SpeechFramer"/> → <see cref="IVoiceDetector"/> → <see cref="PhraseSegmenter"/>.</summary>
 public sealed class StreamSegmenter : IDisposable
 {
-    private readonly SpeechFramer _framer;
+    private SpeechFramer _framer;
     private readonly IVoiceDetector _vad;
-    private readonly PhraseSegmenter _segmenter;
+    private PhraseSegmenter _segmenter;
+    private readonly int _rate, _channels;
+    private readonly SegmenterOptions? _options;
+    private long _frames, _origin;
+
+    internal double Position => (double)_frames / _rate;
 
     public StreamSegmenter(int sampleRate, int channels, IVoiceDetector vad, SegmenterOptions? options = null)
     {
+        _rate = sampleRate;
+        _channels = channels;
+        _options = options;
         _framer = new SpeechFramer(sampleRate, channels);
         _vad = vad;
         _segmenter = new PhraseSegmenter(options);
@@ -75,13 +83,36 @@ public sealed class StreamSegmenter : IDisposable
 
     public List<Phrase> Push(ReadOnlySpan<float> interleaved)
     {
+        _frames += interleaved.Length / _channels;
         var phrases = new List<Phrase>();
         foreach (var frame in _framer.Push(interleaved))
-            if (_segmenter.Push(frame, _vad.Probability(frame)) is { } phrase) phrases.Add(phrase);
+            if (_segmenter.Push(frame, _vad.Probability(frame)) is { } phrase) phrases.Add(OnClock(phrase));
         return phrases;
     }
 
-    public Phrase? Flush() => _segmenter.Flush();
+    private Phrase OnClock(Phrase phrase)
+    {
+        var offset = (double)_origin / _rate;
+        var start = offset + phrase.StartSeconds;
+        var end = Math.Min(Position, offset + phrase.EndSeconds);
+        var length = (int)Math.Round((end - start) * PhraseSegmenter.SampleRate);
+        return new(start, end, length < phrase.Samples.Length ? phrase.Samples[..length] : phrase.Samples);
+    }
+
+    public Phrase? Flush() => _segmenter.Flush() is { } last ? OnClock(last) : null;
+
+    internal IEnumerable<Phrase> FinishSection(bool mark)
+    {
+        if (_frames == _origin) yield break;
+        if (_framer.Drain() is { } frame && _segmenter.Push(frame, _vad.Probability(frame)) is { } phrase)
+            yield return OnClock(phrase);
+        if (_segmenter.Flush(mark || _origin > 0) is { } last) yield return OnClock(last);
+        if (!mark) yield break;
+        // Keep the VAD's voice state but never carry pre-roll or partial frames into the next request.
+        _origin = _frames;
+        _framer = new SpeechFramer(_rate, _channels);
+        _segmenter = new PhraseSegmenter(_options);
+    }
 
     public void Dispose() => _vad.Dispose();
 }

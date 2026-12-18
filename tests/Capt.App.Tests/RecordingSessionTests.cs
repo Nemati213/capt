@@ -14,6 +14,18 @@ internal sealed class FakeRecording : ISpeechRecording
     public float Gain { get; set; }
     public Exception? Error { get; set; }
     public bool LiveCompleted { get; private set; }
+    public double LastBoundary { get; private set; }
+    public Func<Task<TranscriptSlice>>? DelayedMark { get; set; }
+    private readonly List<TranscriptLine> _pending = [];
+
+    public async Task<TranscriptSlice> MarkAsync()
+    {
+        var slice = DelayedMark is not null ? await DelayedMark() :
+            new TranscriptSlice(LastBoundary, _pending.LastOrDefault()?.End ?? LastBoundary, _pending.ToArray());
+        _pending.Clear();
+        if (slice.Lines.Count > 0) LastBoundary = slice.End;
+        return slice;
+    }
     public IReadOnlyList<TranscriptLine> Lines { get; set; } = [Phrase];
     public int Stops { get; private set; }
     public bool WaitForSkip { get; init; }
@@ -26,7 +38,13 @@ internal sealed class FakeRecording : ISpeechRecording
         Action<TranscriptLine> line, Action<Exception> error)
     {
         Started.Add(source);
-        Publish = line;
+        LastBoundary = 0;
+        _pending.Clear();
+        Publish = phrase =>
+        {
+            if (!string.IsNullOrWhiteSpace(phrase.Text)) _pending.Add(phrase);
+            line(phrase);
+        };
         return Task.FromResult<ISpeechRecording>(this);
     }
 

@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using System.IO;
 using Capt.App.Audio;
 using Capt.Audio.Transcription;
 using Capt.Core;
@@ -47,6 +48,59 @@ internal sealed class FakeRecording : ISpeechRecording
 
 public class RecordingSessionTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task RestartRestoresProfileAndWaitsForMissingSourceBeforeActing(bool stealth, bool analyze) =>
+        UiThread.Run(async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("capt-profile-restart-");
+            try
+            {
+                var path = Path.Combine(folder.FullName, "settings.json");
+                var original = new JsonSettingsStore(path);
+                original.Update(s =>
+                {
+                    s.StealthMode = stealth;
+                    var profile = s.AddProfile("Лекция");
+                    profile.Language = "en";
+                    profile.ProcessName = FakeRecording.Source.ProcessName;
+                    profile.TemplateId = "lecture";
+                    profile.TranscriptProvider = ApiProvider.Gemini;
+                    profile.AfterStop = analyze ? AfterStopAction.SaveAndAnalyze : AfterStopAction.SaveOnly;
+                });
+                var restored = new JsonSettingsStore(path);
+                Assert.Equal(original.Current.ActiveProfileId, restored.Current.ActiveProfileId);
+                Assert.Equal(stealth, restored.Current.StealthMode);
+                var fake = new FakeRecording();
+                var sources = new List<AudioSource> { FakeRecording.Source with { ProcessName = "Other" } };
+                var session = new RecordingSession(fake.Start, folder.FullName, restored, () => sources.ToArray());
+                try
+                {
+                    var prompts = 0;
+                    var requests = new List<RecordingTranscript>();
+                    session.SourceRequired += () => prompts++;
+                    session.AnalysisRequested += requests.Add;
+                    await session.ToggleAsync();
+                    Assert.Equal(1, prompts);
+                    Assert.Empty(fake.Started);
+                    Assert.Empty(requests);
+                    sources.Add(FakeRecording.Source);
+                    await session.ToggleAsync();
+                    Assert.Same(FakeRecording.Source, Assert.Single(fake.Started));
+                    Assert.Equal("en", session.Language);
+                    Assert.Equal(analyze, session.AnalyzeAfterStop);
+                    await session.ToggleAsync();
+                    Assert.Equal(analyze ? 1 : 0, requests.Count);
+                    if (analyze) Assert.Equal(FakeRecording.Phrase.ToString(), requests[0].Text);
+                }
+                finally { await session.FinishAsync(); }
+            }
+            finally { folder.Delete(true); }
+        });
+
     [Fact]
     public void VerifyTargetRequiresSamePidNameAndStartTime()
     {

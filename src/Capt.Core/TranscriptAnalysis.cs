@@ -29,12 +29,12 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     public bool FromProfile { get; } = fromProfile;
     internal const int PartSize = 12_000;
     private readonly string _snapshot = transcript;
-    private readonly bool _afterStop = afterStop;
+    internal bool AfterStop { get; } = afterStop;
     private List<string>? _parts;
 
     // A final analysis is a separate opt-in, even when it happens to match a live snapshot.
     internal bool SameRequest(TranscriptAnalysis other) =>
-        _afterStop == other._afterStop && FromProfile == other.FromProfile && Target == other.Target &&
+        AfterStop == other.AfterStop && FromProfile == other.FromProfile && Target == other.Target &&
         Source is AnalysisSource.Transcript a && other.Source is AnalysisSource.Transcript b &&
         a.Recording?.Stem == b.Recording?.Stem && _snapshot == other._snapshot;
     private readonly List<string> _summaries = [];

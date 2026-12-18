@@ -52,7 +52,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _analysis = new RecordingAnalysis(_session, _recording, PrepareAnalysisAnswer);
         _ticker = new TickerPresenter(_session);
         _shortcuts = new GlobalShortcuts(_hotkeys);
-        _recording.Changed += OnRecordingChanged;
         _hotkeys.SetHandler(_shortcuts.Handle);
         _answerLineView = new AnswerLineView(_settings);
         _answerLine = new StealthAnswerLine(_answerLineView, _settings);
@@ -99,9 +98,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_session.IsStealthEnabled) CancelStealthChord();
         else ShowAnswerWindow();
     }
-
-    private void OnRecordingChanged() =>
-        _shortcuts.SetRecording(_recording.Phase == RecordingPhase.Recording);
 
     private bool CanPerform(CaptAction action) => !_quitting && action switch
     {
@@ -270,7 +266,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
         _sourceWindow?.Hide();
         _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
-        OnRecordingChanged();
         if (_session.IsStealthEnabled)
         {
             _workspace?.Hide();
@@ -338,7 +333,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         _session.StopAnalysis();
         _analysis.Dispose();
-        _recording.Changed -= OnRecordingChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _foreground?.Dispose();

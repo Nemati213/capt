@@ -477,23 +477,25 @@ public sealed partial class CaptureSession : ObservableObject
     }
 
     public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target) =>
-        QueueProfileTranscript(transcript, recording, target, afterStop: false);
+        QueueTranscript(transcript, recording, target, fromProfile: true, afterStop: false);
 
     public Task SendFinalTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target,
-                                         Action onStarting) =>
-        QueueProfileTranscript(transcript, recording, target, afterStop: true, onStarting);
+                                         Action onStarting, bool fromProfile = true) =>
+        HasFinalAnalysis(recording) ? Task.CompletedTask :
+            QueueTranscript(transcript, recording, target, fromProfile, afterStop: true, onStarting);
 
-    private Task QueueProfileTranscript(string transcript, RecordingEntry recording, TranscriptTarget target,
-                                        bool afterStop, Action? starting = null)
+    private Task QueueTranscript(string transcript, RecordingEntry recording, TranscriptTarget target,
+                                 bool fromProfile, bool afterStop, Action? starting = null)
     {
         if (string.IsNullOrWhiteSpace(transcript) || !Enum.IsDefined(target.Provider))
             return Task.CompletedTask;
-        var job = new TranscriptAnalysis(transcript, target, recording, fromProfile: true, afterStop);
+        var job = new TranscriptAnalysis(transcript, target, recording, fromProfile, afterStop);
         return EnqueueAnalysis(job, starting);
     }
 
     public void RecordingRemoved(RecordingEntry recording)
     {
+        if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
         if (_batch.RemoveAll(item => item.Recording == recording.Stem) > 0) RaiseResult();
         if (UsesRecording(_retry?.Source, recording)) ForgetRetry();
@@ -585,6 +587,7 @@ public sealed partial class CaptureSession : ObservableObject
             Result = new AnalysisResult(job.Source, provider, job.Model, answer);
             if (job.Source is AnalysisSource.Transcript { Recording: { } recording })
             {
+                if (job is TranscriptAnalysis { AfterStop: true }) _lastFinalStem = recording.Stem;
                 ReportAnalysis("Сохраняю конспект…");
                 try { SavedSummary = await recording.SaveSummaryAsync(answer); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)

@@ -76,7 +76,7 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
             if (Recorder.Error is { } error) throw new IOException("Запись прервалась.", error);
             LiveCompleted = true;
             skipFinal.ThrowIfCancellationRequested();
-            progress.Report("Уточняю расшифровку. До завершения в ИИ можно отправить только исходный текст.");
+            progress.Report("Уточняю расшифровку.");
             _final = await FinalPass.RunAsync(Recorder.Path, live, queue, skipFinal, progress).ConfigureAwait(false);
             return _final is not null;
         }

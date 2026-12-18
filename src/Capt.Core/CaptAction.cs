@@ -68,12 +68,11 @@ public static class CaptActions
         action is CaptAction.ToggleStealth or CaptAction.Quit;
 
     /// <summary>Whether the command may run now. Mirrors the macOS menu validation.</summary>
-    public static bool IsEnabled(this CaptAction action, CaptureSession session, bool liveRecording = false)
+    public static bool IsEnabled(this CaptAction action, CaptureSession session)
     {
         if (session.Activity == CaptureActivity.Selecting) return action == CaptAction.Quit;
         if (session.IsStealthEnabled &&
-            (action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey or CaptAction.Send ||
-             (action == CaptAction.SendTranscript && !liveRecording)))
+            action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey or CaptAction.Send)
             return false;
 
         return action switch

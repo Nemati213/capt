@@ -183,8 +183,95 @@ public sealed class RecordingAnalysisTests
         Assert.Contains("Поздняя фраза", rig.Recording.CurrentTranscript);
         Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
         await rig.Recording.ToggleAsync();
-        await rig.Analysis.SendCurrentAsync();
         Assert.Single(rig.Text.Calls);
+        Assert.True(rig.Recording.CanSend(rig.Capture));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ManualSendAfterStopUsesFinalTextOnce(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, analyze: false);
+        await rig.StartAsync();
+        rig.Fake.Lines = [FakeRecording.Phrase with { Text = "Итоговый текст" }];
+        await rig.Recording.ToggleAsync();
+        Assert.Empty(rig.Text.Calls);
+        Assert.Empty(rig.Screens.Calls);
+        Assert.True(rig.Recording.CanSend(rig.Capture));
+        var first = rig.Analysis.SendCurrentAsync();
+        await rig.Analysis.SendCurrentAsync();
+        await first;
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Equal(rig.Fake.Lines[0].ToString(), Assert.Single(stealth ? rig.Text.Calls : rig.Screens.Calls).Text);
+        Assert.Empty(stealth ? rig.Screens.Calls : rig.Text.Calls);
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        Assert.Equal(1, rig.Presentations);
+    });
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public Task SendDuringStopWaitsForFinalLinesAndCoalescesWithAutoSend(bool stealth, bool auto) =>
+        UiThread.Run(async () =>
+        {
+            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var rig = new Rig(stealth, auto, new FakeRecording { FinalResult = ready });
+            await rig.StartAsync();
+            var stop = rig.Recording.ToggleAsync();
+            Assert.False(rig.Recording.HasTranscript);
+            Assert.Equal(!auto, rig.Recording.CanSend(rig.Capture));
+            await rig.Analysis.SendCurrentAsync();
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Equal(RecordingPhase.Refining, rig.Recording.Phase);
+            Assert.True(rig.Recording.AnalyzeAfterStop);
+            Assert.False(rig.Recording.CanSend(rig.Capture));
+            await rig.Analysis.SendCurrentAsync();
+            Assert.Empty(rig.Text.Calls);
+            Assert.Empty(rig.Screens.Calls);
+            rig.Capture.ToggleStealth();
+            rig.Settings.Current.GeminiModel = "later";
+            rig.Fake.Lines = [FakeRecording.Phrase with { Text = "Получено после нажатия" }];
+            ready.SetResult(true);
+            await stop;
+            await rig.Analysis.CurrentRequest;
+            await rig.Analysis.SendCurrentAsync();
+            var profile = stealth || auto;
+            var call = Assert.Single(profile ? rig.Text.Calls : rig.Screens.Calls);
+            Assert.Equal(rig.Fake.Lines[0].ToString(), call.Text);
+            if (profile) Assert.Equal("text-model", call.Model);
+            Assert.Empty(profile ? rig.Screens.Calls : rig.Text.Calls);
+            Assert.Equal(1, rig.Presentations);
+        });
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("skip")]
+    [InlineData("empty")]
+    [InlineData("error")]
+    [InlineData("quit")]
+    public Task DeferredSendNeverFallsBackSilentlyOnInterruption(string reason) => UiThread.Run(async () =>
+    {
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = new Rig(true, false, new FakeRecording { FinalResult = ready });
+        await rig.StartAsync();
+        var stop = rig.Recording.ToggleAsync();
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        await rig.Analysis.SendCurrentAsync();
+        Assert.True(rig.Recording.AnalyzeAfterStop);
+        if (reason == "cancel") rig.Recording.KeepThisRecordingLocal();
+        if (reason == "skip") await rig.Recording.ExecuteAsync();
+        if (reason == "empty") rig.Fake.Lines = [];
+        if (reason == "quit") await rig.Recording.FinishAsync();
+        if (reason == "error") ready.SetException(new IOException("Уточнение прервано"));
+        else ready.SetResult(true);
+        await stop;
+        await rig.Analysis.CurrentRequest;
+        Assert.Empty(rig.Text.Calls);
+        Assert.Empty(rig.Screens.Calls);
+        Assert.False(rig.Recording.AnalyzeAfterStop);
     });
 
     [Theory]

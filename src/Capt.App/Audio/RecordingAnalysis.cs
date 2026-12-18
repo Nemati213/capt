@@ -35,10 +35,20 @@ internal sealed class RecordingAnalysis : IDisposable
     {
         if (_disposed || !_recording.CanSend(_capture) || _recording.CurrentRecording is not { } entry)
             return Task.CompletedTask;
+        var profile = _capture.IsStealthEnabled ? _recording.ProfileTarget : null;
+        var target = profile ?? _capture.ManualTarget;
+        if (_recording.IsFinishing)
+        {
+            // Freeze the destination now. StopAsync owns the final text, including callbacks still in flight.
+            _recording.RequestAfterStop(target, profile is not null);
+            return Task.CompletedTask;
+        }
         var text = _recording.CurrentTranscript;
+        if (_recording.Phase == RecordingPhase.Idle)
+            return CurrentRequest = _capture.SendFinalTranscriptAsync(text, entry, target, _prepareAnswer, profile is not null);
         _prepareAnswer();
-        return CurrentRequest = _capture.IsStealthEnabled
-            ? _capture.SendProfileTranscriptAsync(text, entry, _recording.RecordingTarget ?? _capture.ManualTarget)
+        return CurrentRequest = profile is not null
+            ? _capture.SendProfileTranscriptAsync(text, entry, profile)
             : _capture.SendTranscriptAsync(text, entry);
     }
 
@@ -46,7 +56,7 @@ internal sealed class RecordingAnalysis : IDisposable
     {
         if (!_disposed)
             CurrentRequest = _capture.SendFinalTranscriptAsync(transcript.Text, transcript.Entry,
-                transcript.Target, _prepareAnswer);
+                transcript.Target, _prepareAnswer, transcript.FromProfile);
     }
 
     public void Dispose()

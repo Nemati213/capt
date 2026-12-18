@@ -11,6 +11,7 @@ public sealed partial class CaptureSession
     public const int MaxWaiting = 8;
     private readonly Queue<PendingAnalysis> _waiting = new();
     private AnalysisRequest? _active;
+    private string? _lastFinalStem;
     private bool _draining;
     private bool _stopping;
     private string? _queueNotice;
@@ -49,6 +50,12 @@ public sealed partial class CaptureSession
         string.Equals(recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase);
 
     public bool CanRemoveRecording(RecordingEntry entry) => !IsSelecting && !UsesRecording(_active?.Source, entry);
+
+    // The shortcut sends a recording's final text once. History still allows explicit reanalysis.
+    public bool HasFinalAnalysis(RecordingEntry entry) =>
+        string.Equals(_lastFinalStem, entry.Stem, StringComparison.OrdinalIgnoreCase) ||
+        (_active is TranscriptAnalysis { AfterStop: true } && UsesRecording(_active.Source, entry)) ||
+        _waiting.Any(item => item.Job is TranscriptAnalysis { AfterStop: true } && UsesRecording(item.Job.Source, entry));
 
     private void RaiseActivity()
     {

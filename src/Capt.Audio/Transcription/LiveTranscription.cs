@@ -73,7 +73,7 @@ public static class FinalPass
         {
             cancellation.ThrowIfCancellationRequested();
             if (start > 0)
-                progress?.Report($"Уточняю расшифровку с {TranscriptLine.Stamp(start)}. Для отправки пока доступен исходный текст.");
+                progress?.Report($"Уточняю расшифровку с {TranscriptLine.Stamp(start)}.");
             var block = await queue.TranscribeFileAsync(samples, language, local, cancellation).ConfigureAwait(false);
             foreach (var line in block)
                 result.Add(line with { Start = start + line.Start, End = start + line.End });

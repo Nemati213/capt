@@ -63,7 +63,7 @@ internal sealed class TrayIcon : IDisposable
         _switchAnswer.Click += (_, _) => outputs.ShowAnswer(switchAnswer: true);
         _cancelItem = new Forms.ToolStripMenuItem("Отменить запрос к ИИ", null, (_, _) => analysis.CancelCurrent());
         _retryItem = new Forms.ToolStripMenuItem("", null, async (_, _) => await analysis.RetryAsync());
-        _keepLocal = new Forms.ToolStripMenuItem("Отключить автоотправку для этой записи", null,
+        _keepLocal = new Forms.ToolStripMenuItem("Отменить отправку после остановки", null,
             (_, _) => recording.KeepThisRecordingLocal());
         _cancelWaiting = new Forms.ToolStripMenuItem("Отменить все ожидающие отправки", null,
             (_, _) => analysis.CancelWaiting());

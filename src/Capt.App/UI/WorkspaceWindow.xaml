@@ -133,7 +133,7 @@
         <DockPanel>
             <DockPanel DockPanel.Dock="Bottom" Margin="20,0,20,12">
                 <Button x:Name="SendTranscriptButton" DockPanel.Dock="Right" Click="OnSendTranscript" Style="{StaticResource AccentButton}"
-                        Content="Отправить в ИИ" ToolTip="Отправить текущий текст (Ctrl+Alt+G). Длинные записи обрабатываются за несколько запросов." />
+                        Content="Отправить в ИИ" ToolTip="Ctrl+Alt+G отправляет готовые фразы во время записи или итоговый текст после уточнения. Длинные записи обрабатываются за несколько запросов." />
                 <Button DockPanel.Dock="Right" Content="Отменить запрос" Click="OnCancelAnalysis" Margin="0,0,8,0"
                         Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
                 <Button DockPanel.Dock="Right" Content="Открыть ответ" Click="OnShowAnswer" Margin="0,0,8,0" />

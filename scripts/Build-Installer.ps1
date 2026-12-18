@@ -1,10 +1,14 @@
 [CmdletBinding()]
-param([version] $Version = '1.0.7', [switch] $SkipIceValidation)
+param([version] $Version, [switch] $SkipIceValidation)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $publish = Join-Path $root 'publish'
 $exe = Join-Path $publish 'Capt.exe'
+$fileVersion = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo
+$publishedVersion = [version]::new($fileVersion.FileMajorPart, $fileVersion.FileMinorPart, $fileVersion.FileBuildPart)
+if (!$Version) { $Version = $publishedVersion }
+if ($Version -ne $publishedVersion) { throw "MSI version $Version differs from Capt.exe $publishedVersion. Publish the matching build first." }
 $icon = Join-Path $root 'src\Capt.App\Assets\Capt.ico'
 $models = Join-Path $publish 'models'
 $source = Join-Path $root 'installer\Capt.wxs'

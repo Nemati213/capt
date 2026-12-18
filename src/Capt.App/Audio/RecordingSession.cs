@@ -94,14 +94,21 @@ internal sealed class RecordingSession
     }
 
     public bool HasTranscript => !_closing && Phase != RecordingPhase.Starting && _text.Length > 0;
+    public async Task<string> MarkTranscriptAsync()
+    {
+        if (Phase != RecordingPhase.Recording || _recording is null || _closing) return "";
+        var slice = await _recording.MarkAsync();
+        return string.Concat(slice.Lines.Select(line => line + Environment.NewLine));
+    }
+
     public bool CanSend(CaptureSession session)
     {
         if (_closing || CurrentRecording is not { } entry || _recordingProfile != _settings.Current.ActiveProfileId ||
             !CaptAction.SendTranscript.IsEnabled(session))
             return false;
         if (IsFinishing) return !AnalyzeAfterStop && _recording?.Error is null;
-        return HasTranscript && (Phase == RecordingPhase.Recording ||
-            (Phase == RecordingPhase.Idle && !session.HasFinalAnalysis(entry)));
+        if (Phase == RecordingPhase.Recording) return _recording?.Error is null;
+        return HasTranscript && Phase == RecordingPhase.Idle && !session.HasFinalAnalysis(entry);
     }
     public bool CanConfigure => !_closing && Phase == RecordingPhase.Idle;
     public bool CanToggle => !_closing && Phase is RecordingPhase.Idle or RecordingPhase.Recording;

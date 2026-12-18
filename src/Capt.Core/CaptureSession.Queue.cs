@@ -94,7 +94,7 @@ public sealed partial class CaptureSession
         }
         if (_active is null && !HasWaiting)
         {
-            _retry = null;
+            if (job is not TranscriptAnalysis { MarkedText: not null }) _retry = null;
             _batch.Clear();
             QueueNotice = null;
         }
@@ -133,6 +133,40 @@ public sealed partial class CaptureSession
             _ = DrainAsync();
     }
 
+    // Reserve the queue position at keypress. Do not fetch a key or call the provider for silence.
+    private async Task<bool> WaitForMarkAsync(TranscriptAnalysis job)
+    {
+        using var cancellation = new CancellationTokenSource();
+        _analysisCancellation = cancellation;
+        _analysisProgress = "Распознаю речь до метки…";
+        RaiseActivity();
+        try
+        {
+            var ready = await job.ResolveMarkAsync(cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (ready)
+            {
+                if (_batch.Count == 0) _retry = null;
+                return true;
+            }
+            QueueNotice = "До метки нет новых фраз.";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            QueueNotice = "Отправка фрагмента отменена.";
+        }
+        catch (Exception error)
+        {
+            QueueNotice = "Фрагмент не отправлен. " + error.GetBaseException().Message;
+        }
+        finally
+        {
+            _analysisCancellation = null;
+            _analysisProgress = null;
+        }
+        return false;
+    }
+
     private async Task DrainAsync()
     {
         _draining = true;
@@ -143,6 +177,8 @@ public sealed partial class CaptureSession
                 _active = item.Job;
                 try
                 {
+                    if (item.Job is TranscriptAnalysis { MarkedText: not null } marked &&
+                        !await WaitForMarkAsync(marked)) continue;
                     await RunAnalysisAsync(item.Job, item.Starting);
                 }
                 catch (Exception error)

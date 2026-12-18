@@ -44,13 +44,11 @@ internal sealed class RecordingAnalysis : IDisposable
             _recording.RequestAfterStop(target, profile is not null);
             return Task.CompletedTask;
         }
-        var text = _recording.CurrentTranscript;
         if (_recording.Phase == RecordingPhase.Idle)
-            return CurrentRequest = _capture.SendFinalTranscriptAsync(text, entry, target, _prepareAnswer, profile is not null);
-        _prepareAnswer();
-        return CurrentRequest = profile is not null
-            ? _capture.SendProfileTranscriptAsync(text, entry, profile)
-            : _capture.SendTranscriptAsync(text, entry);
+            return CurrentRequest = _capture.SendFinalTranscriptAsync(_recording.CurrentTranscript, entry, target,
+                _prepareAnswer, profile is not null);
+        return CurrentRequest = _capture.SendMarkedTranscriptAsync(_recording.MarkTranscriptAsync(), entry, target,
+            _prepareAnswer, profile is not null);
     }
 
     private void Enqueue(RecordingTranscript transcript)

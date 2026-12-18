@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Threading;
 using Capt.App.Audio;
 using Capt.App.UI;
+using Capt.Audio.Transcription;
 using Capt.Core;
 
 namespace Capt.App.Tests;
@@ -205,7 +206,7 @@ public sealed class RecordingAnalysisTests
     });
 
     [Fact]
-    public Task ExplicitLiveSendUsesOnlyReadyPhrasesAndKeepsRecording() => UiThread.Run(async () =>
+    public Task ExplicitLiveSendExcludesLaterAudioAndKeepsRecording() => UiThread.Run(async () =>
     {
         await using var rig = new Rig(stealth: true, analyze: false);
         await rig.StartAsync();
@@ -226,6 +227,57 @@ public sealed class RecordingAnalysisTests
         await rig.Recording.ToggleAsync();
         Assert.Single(rig.Text.Calls);
         Assert.True(rig.Recording.CanSend(rig.Capture));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SendBeforeFirstCallbackReservesItsPlaceAndFreezesTarget(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, false);
+        await rig.StartAsync();
+        var first = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Fake.DelayedMark = () => first.Task;
+        Assert.False(rig.Recording.HasTranscript);
+        Assert.True(rig.Recording.CanSend(rig.Capture));
+        var a = rig.Analysis.SendCurrentAsync();
+        Assert.Contains("до метки", rig.Capture.AnalysisProgress);
+        rig.Settings.Current.GeminiModel = "later";
+        var later = FakeRecording.Phrase with { Start = 1, End = 2, Text = "Следующий вопрос" };
+        rig.Fake.DelayedMark = () => Task.FromResult(new TranscriptSlice(1, 2, [later]));
+        var b = rig.Analysis.SendCurrentAsync();
+        Assert.Equal(1, rig.Capture.WaitingCount);
+        Assert.Equal(0, rig.Presentations);
+        first.SetResult(new(0, 1, [FakeRecording.Phrase]));
+        await Task.WhenAll(a, b).WaitAsync(TimeSpan.FromSeconds(4));
+        var calls = (stealth ? rig.Text : rig.Screens).Calls;
+        Assert.Equal([FakeRecording.Phrase + Environment.NewLine, later + Environment.NewLine], calls.Select(c => c.Text));
+        Assert.Empty((stealth ? rig.Screens : rig.Text).Calls);
+        if (stealth) Assert.Equal("text-model", calls[0].Model);
+        Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
+    });
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("empty")]
+    [InlineData("error")]
+    public Task InterruptedOrEmptyMarkerDoesNotSendOrStopRecording(string reason) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(true, false);
+        await rig.StartAsync();
+        var gate = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Fake.DelayedMark = () => gate.Task;
+        var pending = rig.Analysis.SendCurrentAsync();
+        if (reason == "cancel") rig.Analysis.CancelCurrent();
+        if (reason == "error") gate.SetException(new IOException("ошибка речи"));
+        else gate.SetResult(new(0, 1, reason == "empty" ? [] : [FakeRecording.Phrase]));
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Empty(rig.Text.Calls);
+        Assert.Empty(rig.Screens.Calls);
+        Assert.Equal(0, rig.Presentations);
+        Assert.True(rig.Capture.IsIdle);
+        Assert.NotNull(rig.Capture.QueueNotice);
+        Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
     });
 
     [Theory]

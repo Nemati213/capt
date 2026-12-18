@@ -509,6 +509,16 @@ public sealed partial class CaptureSession : ObservableObject
     public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target) =>
         QueueTranscript(transcript, recording, target, fromProfile: true, afterStop: false);
 
+    public Task SendMarkedTranscriptAsync(Task<string> text, RecordingEntry recording, TranscriptTarget target,
+                                          Action onStarting, bool fromProfile)
+    {
+        if (text.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(text.Result)) return Task.CompletedTask;
+        // A queued marker can be removed before its recognition task finishes.
+        _ = text.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return EnqueueAnalysis(new TranscriptAnalysis("", target, recording, fromProfile) { MarkedText = text }, onStarting);
+    }
+
     public Task SendFinalTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target,
                                          Action onStarting, bool fromProfile = true) =>
         HasFinalAnalysis(recording) ? Task.CompletedTask :

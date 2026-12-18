@@ -72,7 +72,7 @@ public static class CaptActions
     {
         if (session.Activity == CaptureActivity.Selecting) return action == CaptAction.Quit;
         if (session.IsStealthEnabled &&
-            action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey or CaptAction.Send)
+            action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey)
             return false;
 
         return action switch

@@ -118,6 +118,7 @@ public class AnalysisQueueTests
     {
         var rig = new Harness();
         rig.Settings.Current.StealthMode = true;
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var session = rig.Create();
         await session.LoadApiKeyIfNeededAsync();
         var gate = new TaskCompletionSource<string>();

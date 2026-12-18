@@ -10,6 +10,35 @@ public sealed class StealthProfileTests : IDisposable
     public void Dispose() => _folder.Delete(true);
 
     [Fact]
+    public void OldTextOptInSurvivesWithoutEnablingScreenshots()
+    {
+        var id = Guid.NewGuid();
+        File.WriteAllText(SettingsPath, $$"""
+            {"ActiveProfileId":"{{id}}","Profiles":[{"Id":"{{id}}","AfterStop":1,
+              "TranscriptProvider":0,"TemplateId":"lecture"}]}
+            """);
+        var store = new JsonSettingsStore(SettingsPath);
+        var profile = store.Current.ActiveProfile;
+        Assert.Equal(AfterStopAction.SaveAndAnalyze, profile.AfterStop);
+        Assert.False(profile.AutoSendScreenshots);
+        Assert.Equal(5, profile.ScreenshotLimit);
+        store.Update(s =>
+        {
+            s.ActiveProfile.AutoSendScreenshots = true;
+            s.ActiveProfile.ScreenshotLimit = 12;
+        });
+        var restored = new JsonSettingsStore(SettingsPath).Current;
+        Assert.True(restored.ActiveProfile.AutoSendScreenshots);
+        Assert.Equal(12, restored.ActiveProfile.ScreenshotLimit);
+        Assert.Equal(AfterStopAction.SaveAndAnalyze, restored.ActiveProfile.AfterStop);
+        var fresh = restored.AddProfile("Новый");
+        Assert.False(fresh.AutoSendScreenshots);
+        Assert.Equal(AfterStopAction.SaveOnly, fresh.AfterStop);
+        fresh.ScreenshotLimit = int.MaxValue;
+        Assert.Equal(5, fresh.ScreenshotLimit);
+    }
+
+    [Fact]
     public void LegacySettingsMigrateOnceWithoutEnablingTranscriptUpload()
     {
         const string legacy = """

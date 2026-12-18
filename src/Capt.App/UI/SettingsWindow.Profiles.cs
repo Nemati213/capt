@@ -19,6 +19,7 @@ internal partial class SettingsWindow
         ReviewBox.IsChecked = _settings.Current.ReviewProfileOnEntry;
         TextProvider.ItemsSource = Enum.GetValues<ApiProvider>();
         TextTemplate.ItemsSource = _session.TranscriptTemplates;
+        ScreenshotLimitPicker.ItemsSource = Enumerable.Range(1, StealthProfile.MaxScreenshotLimit);
         var targets = new Dictionary<TextDestination, string>
         {
             [TextDestination.Hidden] = "Не показывать",
@@ -53,6 +54,8 @@ internal partial class SettingsWindow
             Profiles.SelectedItem = profile;
             DeleteProfile.IsEnabled = settings.Profiles.Count > 1;
             NewName.Clear();
+            AutoScreenshotsBox.IsChecked = profile.AutoSendScreenshots;
+            ScreenshotLimitPicker.SelectedItem = profile.ScreenshotLimit;
             AnalyzeBox.IsChecked = profile.AfterStop == AfterStopAction.SaveAndAnalyze;
             TextProvider.SelectedItem = profile.TranscriptProvider ?? _session.Provider;
             TextTemplate.SelectedValue = profile.TemplateId ?? _session.SelectedTemplate.Id;
@@ -68,6 +71,7 @@ internal partial class SettingsWindow
     {
         if (!_recording.CanConfigure) return;
         _settings.Update(change);
+        _session.RefreshBufferProfile();
         _recording.LoadProfile();
         RefreshProfile();
     }
@@ -99,6 +103,17 @@ internal partial class SettingsWindow
             settings.Profiles.Remove(current);
             settings.ActiveProfileId = settings.Profiles[0].Id;
         });
+    }
+
+    private void OnScreenshotOptionsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_readingProfile || !_recording.CanConfigure || ScreenshotLimitPicker.SelectedItem is not int limit) return;
+        _settings.Update(settings =>
+        {
+            settings.ActiveProfile.AutoSendScreenshots = AutoScreenshotsBox.IsChecked == true;
+            settings.ActiveProfile.ScreenshotLimit = limit;
+        });
+        _session.RefreshBufferProfile();
     }
 
     private void OnProfileChanged(object sender, RoutedEventArgs e)

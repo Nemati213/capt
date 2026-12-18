@@ -47,6 +47,7 @@ internal sealed class RecordingSession
     public event Action? RecordingFinished;
     public event Action<RecordingEntry>? RecordingRemoved;
     public event Action<RecordingTranscript>? AnalysisRequested;
+    public event Action<BufferedTranscript>? TranscriptBuffered;
     public event Action? SourceRequired;
     // Null replaces the whole text. Ordinary live updates only append the new phrase.
     public event Action<string?>? TranscriptChanged;
@@ -67,6 +68,7 @@ internal sealed class RecordingSession
     public IReadOnlyList<AudioSource> AvailableSources { get; private set; } = [];
     public string Language { get; private set; } = "ru";
     public RecordingEntry? CurrentRecording { get; private set; }
+    private Guid _recordingProfile;
     public string? ActiveWav { get; private set; }
     public string CurrentTranscript => _text.ToString();
     private TranscriptTarget? _recordingTarget;
@@ -94,7 +96,8 @@ internal sealed class RecordingSession
     public bool HasTranscript => !_closing && Phase != RecordingPhase.Starting && _text.Length > 0;
     public bool CanSend(CaptureSession session)
     {
-        if (_closing || CurrentRecording is not { } entry || !CaptAction.SendTranscript.IsEnabled(session))
+        if (_closing || CurrentRecording is not { } entry || _recordingProfile != _settings.Current.ActiveProfileId ||
+            !CaptAction.SendTranscript.IsEnabled(session))
             return false;
         if (IsFinishing) return !AnalyzeAfterStop && _recording?.Error is null;
         return HasTranscript && (Phase == RecordingPhase.Recording ||
@@ -268,6 +271,7 @@ internal sealed class RecordingSession
                     if (generation == _generation) _recognitionError = error.Message;
                 }));
             CurrentRecording = entry;
+            _recordingProfile = _settings.Current.ActiveProfileId;
         }
         catch (Exception error)
         {
@@ -357,6 +361,8 @@ internal sealed class RecordingSession
         _afterStop = null;
         _recording = null;
         ActiveWav = null;
+        if (!_closing && userRequested && completed && request is null && _text.Length > 0)
+            TranscriptBuffered?.Invoke(new(CurrentRecording!, CurrentTranscript));
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);
         if (!_closing) RecordingFinished?.Invoke();

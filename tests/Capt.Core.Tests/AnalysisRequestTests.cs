@@ -13,6 +13,7 @@ public class AnalysisRequestTests
     {
         var rig = new Harness();
         rig.Settings.Current.StealthMode = stealth;
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = stealth;
         rig.Settings.Current.Provider = provider;
         rig.GeminiKeys.Save("gemini-key");
         var client = provider == ApiProvider.Gemini ? rig.GeminiClient : rig.Client;

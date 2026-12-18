@@ -24,6 +24,7 @@ public class StatusButtonWindowTests
     public Task TaskbarStatusInheritsProtectionAtStartup(string backend) => UiThread.Run(async () =>
     {
         var (session, settings, _) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
         using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
         var previous = DisplayAffinity.IsGlobalProtectionEnabled;
         StatusButtonWindow? window = null;
@@ -80,6 +81,7 @@ public class StatusButtonWindowTests
             if (Desktop.HasFullScreenWindow(monitor.Bounds)) return true;
 
             var (session, settings, _) = WindowRenderTests.CreateSession(stealth: true);
+            settings.Current.ActiveProfile.AutoSendScreenshots = true;
             settings.Current.AnswerOutput.StatusItemScrollSpeed = 96;
             using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
             var foreground = GetForegroundWindow();

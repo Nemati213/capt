@@ -12,10 +12,14 @@ public sealed class RecordingAnalysisTests
     {
         public List<(string Text, string? Instruction, string Model, string Key)> Calls { get; } = [];
         public TaskCompletionSource<string>? ScreenshotAnswer { get; set; }
+        public int ImageCalls { get; private set; }
 
         public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model,
-                                         string apiKey, CancellationToken cancellationToken = default) =>
-            ScreenshotAnswer?.Task ?? Task.FromResult("Снимок");
+                                         string apiKey, CancellationToken cancellationToken = default)
+        {
+            ImageCalls++;
+            return ScreenshotAnswer?.Task ?? Task.FromResult("Снимок");
+        }
 
         public Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
                                              CancellationToken cancellationToken = default)
@@ -69,6 +73,41 @@ public sealed class RecordingAnalysisTests
             _folder.Delete(true);
         }
     }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public Task EachAutoSendOptionOnlyConsumesItsOwnSource(bool stealth, bool imageAuto, bool textAuto) =>
+        UiThread.Run(async () =>
+        {
+            await using var rig = new Rig(stealth, textAuto);
+            rig.Settings.Current.ActiveProfile.AutoSendScreenshots = imageAuto;
+            await rig.StartAsync();
+            await rig.Capture.CaptureAsync(false);
+            Assert.Empty(rig.Text.Calls);
+            await rig.Recording.ToggleAsync();
+            await rig.Analysis.CurrentRequest;
+            Assert.Equal(imageAuto ? 1 : 0, rig.Screens.ImageCalls);
+            Assert.Equal(textAuto ? 1 : 0, rig.Text.Calls.Count);
+            Assert.Empty(rig.Screens.Calls);
+            Assert.Equal(imageAuto ? 0 : 1, rig.Capture.Buffer.Screenshots.Count);
+            Assert.Equal(textAuto ? 0 : 1, rig.Capture.Buffer.Transcripts.Count);
+            if (!textAuto)
+            {
+                var buffered = Assert.Single(rig.Capture.Buffer.Transcripts);
+                Assert.Equal(rig.Recording.CurrentTranscript, buffered.Text);
+                Assert.Same(rig.Recording.CurrentRecording, buffered.Recording);
+                await rig.Analysis.SendCurrentAsync();
+                Assert.Empty(rig.Capture.Buffer.Transcripts);
+                Assert.Equal(imageAuto ? 0 : 1, rig.Capture.Buffer.Screenshots.Count);
+            }
+        });
 
     [Theory]
     [InlineData(true, true)]
@@ -126,6 +165,7 @@ public sealed class RecordingAnalysisTests
         await rig.StartAsync();
         await rig.Capture.LoadApiKeyIfNeededAsync();
         rig.Screens.ScreenshotAnswer = new();
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = stealth;
         if (!stealth) await rig.Capture.CaptureAsync(false);
         Task running = stealth ? rig.Capture.CaptureAsync(false) : rig.Capture.SendAsync();
         rig.Analysis.CancelCurrent();
@@ -153,6 +193,7 @@ public sealed class RecordingAnalysisTests
         await rig.Analysis.CurrentRequest;
         var entry = rig.Recording.CurrentRecording!;
         Assert.Equal(entry.Stem, router.Selected!.Recording);
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         await rig.Capture.CaptureAsync(false);
         router.ShowAnswer(true);
         Assert.Equal("ИИ по записи", router.Selected!.Label);
@@ -335,6 +376,7 @@ public sealed class RecordingAnalysisTests
             await Dispatcher.Yield(DispatcherPriority.Background);
             var original = rig.Recording.CurrentTranscript;
             rig.Screens.ScreenshotAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Settings.Current.ActiveProfile.AutoSendScreenshots = stealth;
             if (!stealth) await rig.Capture.CaptureAsync(false);
             Task image = stealth ? rig.Capture.CaptureAsync(false) : rig.Capture.SendAsync();
             var manual = rig.Analysis.SendCurrentAsync();
@@ -381,6 +423,7 @@ public sealed class RecordingAnalysisTests
         await using var rig = new Rig(true, true, new FakeRecording { FinalResult = result });
         await rig.StartAsync();
         rig.Screens.ScreenshotAnswer = new();
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var screenshot = rig.Capture.CaptureAsync(false);
         result.SetResult(false);
         await rig.Recording.ToggleAsync();

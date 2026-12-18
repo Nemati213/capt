@@ -39,12 +39,22 @@ public sealed class TextOutputSettings
 
 public sealed class StealthProfile
 {
+    public const int DefaultScreenshotLimit = 5;
+    public const int MaxScreenshotLimit = 20;
+    private int _screenshotLimit = DefaultScreenshotLimit;
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "Основной";
     // Process names survive relaunches. PID, start time and audio handles belong to the live session.
     public string? ProcessName { get; set; }
     public string Language { get; set; } = "ru";
     public AfterStopAction AfterStop { get; set; } = AfterStopAction.SaveOnly;
+    public bool AutoSendScreenshots { get; set; }
+    public int ScreenshotLimit
+    {
+        get => _screenshotLimit;
+        set => _screenshotLimit = value is >= 1 and <= MaxScreenshotLimit ? value : DefaultScreenshotLimit;
+    }
     public ApiProvider? TranscriptProvider { get; set; }
     public string? TemplateId { get; set; }
     public TextOutputSettings TranscriptOutput { get; set; } = new();

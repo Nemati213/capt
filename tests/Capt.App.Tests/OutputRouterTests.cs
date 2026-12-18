@@ -23,6 +23,7 @@ public class OutputRouterTests
     public Task SharedDestinationCanReturnToLiveAndPreviousAnswer(TextDestination target) => UiThread.Run(async () =>
     {
         var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var fake = new FakeRecording();
         var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
         recording.Configure(FakeRecording.Source, "ru");
@@ -71,6 +72,7 @@ public class OutputRouterTests
     public Task LiveOverlayAndTickerSwitchWithoutSendingAndKeepIndependentStyle() => UiThread.Run(async () =>
     {
         var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var fake = new FakeRecording();
         var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
         recording.Configure(FakeRecording.Source, "ru");

@@ -38,7 +38,8 @@ public sealed partial class CaptureSession
     public bool HasWaiting => WaitingCount != 0;
     public string? WaitingLabel => HasWaiting ? $"В очереди на анализ: {WaitingCount}" : null;
     public string? QueueNotice { get => _queueNotice; private set => Set(ref _queueNotice, value); }
-    public bool CanCapture => !_stopping && _captureActivity is null && (!IsStealthEnabled || WaitingCount < MaxWaiting);
+    public bool CanCapture => !_stopping && _captureActivity is null &&
+        (AutoSendScreenshots ? WaitingCount < MaxWaiting : !ScreenshotBufferFull);
     public bool CanQueueText => !_stopping && !IsSelecting && WaitingCount < MaxWaiting;
 
     private bool ImageSubmitted(Screenshot image) =>
@@ -65,6 +66,8 @@ public sealed partial class CaptureSession
         Raise(nameof(IsCapturing));
         Raise(nameof(IsSending));
         Raise(nameof(CanSend));
+        Raise(nameof(CanDiscardScreenshot));
+        Raise(nameof(CanBrowseScreenshots));
         Raise(nameof(CanCapture));
         Raise(nameof(CanQueueText));
         Raise(nameof(CanChangeProvider));

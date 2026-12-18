@@ -310,6 +310,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         RetryLabel: !_quitting && _session.CanRetryAnalysis ? _session.RetryLabel : null,
         AnalysisProgress: _session.AnalysisProgress,
         QueueNotice: _session.QueueNotice,
+        BufferLabel: _session.BufferLabel,
         CanScrollAnswer: _statusButton.AvailableAnswer is not null,
         IsAnswerScrolling: _statusButton.ScrollingText is not null,
         MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut);

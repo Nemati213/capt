@@ -92,11 +92,16 @@
                                Text="{Binding Screenshot, Converter={StaticResource ScreenshotSize}}" />
                 </Border>
             </DockPanel>
-            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,16,0,0">
-                <TextBlock Style="{StaticResource Glyph}" Text="&#xE946;" FontSize="12"
-                           Foreground="{StaticResource SecondaryTextBrush}" />
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="{Binding Provider, StringFormat='Снимок отправляется в {0} по кнопке «Отправить».'}" />
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Убрать" Click="OnDiscardScreenshot"
+                            Style="{StaticResource LinkButton}" IsEnabled="{Binding CanDiscardScreenshot}"
+                            ToolTip="Убрать выбранный снимок из буфера" />
+                    <Button DockPanel.Dock="Right" Content="Листать" Click="OnBrowseScreenshots" Margin="0,0,8,0"
+                            Style="{StaticResource LinkButton}" IsEnabled="{Binding CanBrowseScreenshots}" />
+                    <TextBlock Style="{StaticResource Caption}" Text="{Binding BufferLabel}" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Caption}" Text="{Binding ScreenshotHint}" />
             </StackPanel>
             <Border CornerRadius="12" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource DividerBrush}"
                     BorderThickness="1">
@@ -114,7 +119,7 @@
                                    HorizontalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
                         <TextBlock Text="Сделайте первый снимок" FontSize="18" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" Margin="0,12,0,0" />
-                        <TextBlock Text="Снимок появится здесь перед отправкой." Margin="0,6,0,0"
+                        <TextBlock Text="Здесь появится предпросмотр снимка." Margin="0,6,0,0"
                                    HorizontalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0"
                                     IsEnabled="{Binding CanCapture}">

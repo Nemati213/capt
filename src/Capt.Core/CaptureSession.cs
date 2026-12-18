@@ -76,6 +76,7 @@ public sealed partial class CaptureSession : ObservableObject
                           TimeSpan? failedStatusDuration = null)
     {
         _settings = settings;
+        _previewProfile = settings.Current.ActiveProfileId;
         _openRouter = openRouter;
         _gemini = gemini;
         _screenCapture = screenCapture;
@@ -133,6 +134,7 @@ public sealed partial class CaptureSession : ObservableObject
         Provider = provider;
         _settings.Update(settings => settings.Provider = provider);
         Raise(nameof(Provider));
+        Raise(nameof(ScreenshotHint));
         Raise(nameof(DefaultModel));
         Raise(nameof(Model));
         await LoadApiKeyIfNeededAsync();
@@ -188,6 +190,8 @@ public sealed partial class CaptureSession : ObservableObject
         {
             if (!Set(ref _screenshot, value)) return;
             Raise(nameof(CanSend));
+            Raise(nameof(CanDiscardScreenshot));
+            Raise(nameof(CanBrowseScreenshots));
             Raise(nameof(ResultStatus));
         }
     }
@@ -261,7 +265,8 @@ public sealed partial class CaptureSession : ObservableObject
     public bool HasKey => ApiKey.Length > 0;
     public string TrimmedDraftKey => DraftApiKey.Trim();
     public bool CanSaveKey => !IsUpdatingKey && TrimmedDraftKey != ApiKey;
-    public bool CanSend => Screenshot is { } image && HasKey && !IsUpdatingKey && _captureActivity is null &&
+    public bool CanSend => Screenshot is { } image && (HasKey || (IsStealthEnabled && !_didLoadKey)) &&
+                           (!IsStealthEnabled || Buffer.Screenshots.Contains(image)) && !IsUpdatingKey && _captureActivity is null &&
                            !_stopping && WaitingCount < MaxWaiting && !ImageSubmitted(image);
     public bool CanToggleStealth => IsIdle && !IsUpdatingKey;
     public bool IsIdle => Activity is null && !HasWaiting;
@@ -368,12 +373,14 @@ public sealed partial class CaptureSession : ObservableObject
     {
         if (!CanCapture) return false;
         var stealth = IsStealthEnabled;
+        var profile = _settings.Current.ActiveProfile;
+        var autoSend = profile.AutoSendScreenshots;
         var concurrent = IsSending || HasWaiting;
         _captureActivity = selectRegion ? CaptureActivity.Selecting : CaptureActivity.Capturing;
         if (stealth && !concurrent)
         {
             CancelErrorReset();
-            StealthStatus = selectRegion ? Core.StealthStatus.Waiting : Core.StealthStatus.Sending;
+            StealthStatus = selectRegion || !autoSend ? Core.StealthStatus.Waiting : Core.StealthStatus.Sending;
         }
         RaiseActivity();
 
@@ -397,12 +404,35 @@ public sealed partial class CaptureSession : ObservableObject
                 RaiseActivity();
             }
 
-            if (stealth && !concurrent) StealthStatus = Core.StealthStatus.Sending;
+            if (stealth && !concurrent && autoSend) StealthStatus = Core.StealthStatus.Sending;
             var image = await _screenCapture.TakeScreenshotAsync(region);
             if (_stopping) return false;
+            if (profile != _settings.Current.ActiveProfile)
+            {
+                QueueNotice = "Профиль сменился во время захвата. Сделайте снимок ещё раз.";
+                if (stealth && !concurrent) StealthStatus = null;
+                return false;
+            }
+            // A capture can outlive a change of consent or a reduction of the limit.
+            var submit = autoSend && profile.AutoSendScreenshots;
+            if (!submit && ScreenshotBufferFull)
+            {
+                QueueNotice = "Буфер заполнен. Новый снимок не сохранён и не отправлен.";
+                if (stealth && !concurrent) StealthStatus = null;
+                return false;
+            }
             Screenshot = image;
-            if (stealth) send = SendScreenshotAsync(image);
-            else if (!concurrent) ResetAnalysis();
+            if (submit) send = SendScreenshotAsync(image);
+            else
+            {
+                if (!concurrent)
+                {
+                    ResetAnalysis();
+                    if (stealth) StealthStatus = null;
+                }
+                Buffer.Add(image);
+                RaiseBuffer();
+            }
         }
         catch (Exception error)
         {
@@ -410,7 +440,7 @@ public sealed partial class CaptureSession : ObservableObject
             if (concurrent) QueueNotice = message;
             else
             {
-                Screenshot = null;
+                Screenshot = Buffer.Screenshots.LastOrDefault();
                 ResetAnalysis();
                 ErrorMessage = message;
                 if (stealth) FinishStealthRequest();
@@ -495,6 +525,7 @@ public sealed partial class CaptureSession : ObservableObject
 
     public void RecordingRemoved(RecordingEntry recording)
     {
+        RemoveBufferedTranscript(recording);
         if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
         if (_batch.RemoveAll(item => item.Recording == recording.Stem) > 0) RaiseResult();
@@ -585,9 +616,14 @@ public sealed partial class CaptureSession : ObservableObject
             cancellation.Token.ThrowIfCancellationRequested();
             _analysisCancellation = null;
             Result = new AnalysisResult(job.Source, provider, job.Model, answer);
+            if (job.Source is AnalysisSource.Screen shot) RemoveBufferedScreenshot(shot.Image);
             if (job.Source is AnalysisSource.Transcript { Recording: { } recording })
             {
-                if (job is TranscriptAnalysis { AfterStop: true }) _lastFinalStem = recording.Stem;
+                if (job is TranscriptAnalysis { AfterStop: true })
+                {
+                    _lastFinalStem = recording.Stem;
+                    RemoveBufferedTranscript(recording);
+                }
                 ReportAnalysis("Сохраняю конспект…");
                 try { SavedSummary = await recording.SaveSummaryAsync(answer); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)

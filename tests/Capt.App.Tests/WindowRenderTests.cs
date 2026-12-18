@@ -482,6 +482,8 @@ public class WindowRenderTests
             var first = settings.Current.ActiveProfile;
             Assert.False(window.DeleteProfile.IsEnabled);
             Assert.False(window.AnalyzeBox.IsChecked);
+            Assert.False(window.AutoScreenshotsBox.IsChecked);
+            Assert.Equal(5, window.ScreenshotLimitPicker.SelectedItem);
             Assert.False(window.ReviewBox.IsChecked);
             window.ReviewBox.IsChecked = true;
             window.ReviewBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
@@ -493,6 +495,12 @@ public class WindowRenderTests
             window.AddProfile.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             var lectures = settings.Current.ActiveProfile;
             Assert.Equal("Лекции", lectures.Name);
+            window.AutoScreenshotsBox.IsChecked = true;
+            window.AutoScreenshotsBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.CheckBox.ClickEvent));
+            window.ScreenshotLimitPicker.SelectedItem = 8;
+            Assert.True(lectures.AutoSendScreenshots);
+            Assert.Equal(8, lectures.ScreenshotLimit);
+            Assert.Equal(AfterStopAction.SaveOnly, lectures.AfterStop);
             window.Picker.Source.SelectedIndex = 0;
             window.Picker.LanguagePicker.SelectedValue = "auto";
             Assert.Same(FakeRecording.Source, panel.Picker.Source.SelectedItem);
@@ -520,10 +528,14 @@ public class WindowRenderTests
             Assert.Equal(ApiProvider.OpenRouter, session.Provider);
             Assert.Equal("default", session.SelectedTemplate.Id);
             window.Profiles.SelectedItem = first;
+            Assert.False(window.AutoScreenshotsBox.IsChecked);
+            Assert.Equal(5, window.ScreenshotLimitPicker.SelectedItem);
             Assert.Null(recording.Source);
             Assert.False(window.AnalyzeBox.IsChecked);
             Assert.Equal("ru", recording.Language);
             window.Profiles.SelectedItem = lectures;
+            Assert.True(window.AutoScreenshotsBox.IsChecked);
+            Assert.Equal(8, window.ScreenshotLimitPicker.SelectedItem);
             Assert.Same(FakeRecording.Source, recording.Source);
             Assert.Equal("lecture", window.TextTemplate.SelectedValue);
             Assert.Equal(TextDestination.Overlay, window.LiveTarget.SelectedValue);

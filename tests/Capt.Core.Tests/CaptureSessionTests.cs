@@ -56,6 +56,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness();
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         harness.Picker.Result = null;
         var session = harness.Create();
 
@@ -70,6 +71,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness();
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var session = harness.Create();
         var statuses = new List<StealthStatus?>();
         session.PropertyChanged += (_, e) =>
@@ -90,6 +92,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness();
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         harness.Client.Respond = () => throw new ProviderException("сбой");
         var session = harness.Create(TimeSpan.FromMilliseconds(50));
 
@@ -106,6 +109,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness();
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         harness.Client.Respond = () => throw new ProviderException("сбой");
         var session = harness.Create(TimeSpan.FromMilliseconds(100));
         await session.CaptureAsync(false);
@@ -122,6 +126,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness { Keys = new FakeKeyStore() };
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var session = harness.Create();
 
         await session.CaptureAsync(false);
@@ -136,6 +141,7 @@ public class CaptureSessionTests
     {
         var harness = new Harness { Keys = new FakeKeyStore { LoadError = new KeyStoreException("нет доступа") } };
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         var session = harness.Create();
 
         await session.CaptureAsync(false);
@@ -196,6 +202,7 @@ public class CaptureSessionTests
         session.ToggleStealth();
 
         Assert.True(session.IsStealthEnabled);
+        Assert.False(session.AutoSendScreenshots);
         Assert.True(harness.Settings.Current.StealthMode);
         Assert.Null(session.StealthStatus);
     }
@@ -252,6 +259,7 @@ public class CaptureSessionTests
         session.SaveSystemPrompt(new SystemPrompt { Name = "Кратко", Text = "Одно слово" });
         Assert.True(CaptAction.ToggleStealth.IsEnabled(session));
         session.ToggleStealth();
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
 
         var reopened = harness.Create();
         Assert.True(reopened.IsStealthEnabled);
@@ -266,6 +274,7 @@ public class CaptureSessionTests
         await reopened.CaptureAsync(false);
         Assert.Equal(2, harness.GeminiClient.Calls.Count);
         reopened.ToggleStealth();
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = false;
         Assert.False(harness.Create().IsStealthEnabled);
         Assert.True(await reopened.CaptureAsync(false));
         Assert.Equal(2, harness.GeminiClient.Calls.Count);
@@ -279,6 +288,7 @@ public class CaptureSessionTests
         var session = harness.Create();
         await session.SelectProviderAsync(ApiProvider.Gemini);
         session.ToggleStealth();
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         await session.CaptureAsync(false);
         Assert.Equal("Сохраните ключ Gemini в настройках Capt.", session.ResultText);
         Assert.Empty(harness.GeminiClient.Calls);

@@ -42,6 +42,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _cancelWaiting;
     private readonly RecordingAnalysis _analysis;
     private readonly Forms.ToolStripMenuItem _queueNotice = new() { Enabled = false };
+    private readonly Forms.ToolStripMenuItem _bufferStatus = new() { Enabled = false };
     private readonly Forms.ToolStripMenuItem _analysisStatus = new() { Enabled = false };
     private readonly RecordingSession _recording;
     private RecordingPhase _phase;
@@ -88,6 +89,7 @@ internal sealed class TrayIcon : IDisposable
             if (action is CaptAction.Settings or CaptAction.ToggleStealth) _menu.Items.Add(new Forms.ToolStripSeparator());
             if (action == CaptAction.Settings) _menu.Items.Add(_guideItem);
             var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
+            if (action == CaptAction.Send) _menu.Items.Add(_bufferStatus);
             _actionItems[action] = item;
             _menu.Items.Add(item);
             if (action == CaptAction.ToggleRecording)
@@ -232,6 +234,7 @@ internal sealed class TrayIcon : IDisposable
         _queueNotice.Visible = state.QueueNotice is not null;
         _queueNotice.Text = state.QueueNotice is null ? "" : "Проблема при обработке очереди";
         _queueNotice.ToolTipText = state.QueueNotice ?? "";
+        _bufferStatus.Text = state.BufferLabel;
         foreach (var (action, item) in _actionItems)
         {
             item.Enabled = state.IsEnabled(action);
@@ -371,6 +374,7 @@ internal sealed record MenuState(
     string? RetryLabel,
     string? AnalysisProgress,
     string? QueueNotice,
+    string BufferLabel,
     bool CanScrollAnswer = false,
     bool IsAnswerScrolling = false,
     string? MenuAnswerShortcut = null);

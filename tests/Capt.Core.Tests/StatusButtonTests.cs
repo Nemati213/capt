@@ -9,6 +9,7 @@ public class StatusButtonTests
     {
         var harness = new Harness();
         harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
         harness.Client.Respond = () => "Первая   строка\nвторая";
         var session = harness.Create();
         var button = new StatusButton(session, harness.Settings, autoStart ?? TimeSpan.FromMinutes(1));

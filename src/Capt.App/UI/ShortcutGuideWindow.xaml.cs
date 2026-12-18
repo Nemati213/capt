@@ -28,6 +28,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
         Section("Съёмка", "",
                 (CaptAction.CaptureRegion.Shortcut(), "Выделить область мышью."),
                 (CaptAction.CaptureScreen.Shortcut(), "Снять основной экран."),
+                (CaptAction.Send.Shortcut(), "Отправить выбранный снимок с вопросом. В Stealth Mode доступно для снимков из буфера."),
                 ("Esc", "Отменить выделение. Также работает правая кнопка мыши."));
         Note($"Если R или S заняты, Capt пробует {P}E или {P}D соответственно. " +
              "Действующие сочетания указаны в меню значка Capt в трее.");
@@ -41,7 +42,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
 
         if (stealth)
         {
-            Note("После съёмки Capt сразу отправляет снимок выбранному провайдеру. Статус виден в значке Capt в трее. " +
+            Note("Автоотправка снимков включается отдельно в профиле. Количество вложений видно в трее. " +
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "",
                     ($"{P}A", "Удерживайте, чтобы видеть строку ответа."),
@@ -64,7 +65,6 @@ internal partial class ShortcutGuideWindow : CaptWindow
         {
             Section("Окна и отправка", "",
                     (CaptAction.ToggleWindow.Shortcut(), "Показать или скрыть основное окно."),
-                    (CaptAction.Send.Shortcut(), "Отправить готовый снимок с текущим вопросом выбранному провайдеру."),
                     (CaptAction.Settings.Shortcut(), "Открыть настройки."),
                     (CaptAction.SaveKey.Shortcut(), "Сохранить ключ выбранного провайдера."),
                     (CaptAction.ToggleStealth.Shortcut(), "Включить Stealth Mode или проверить профиль перед входом."),

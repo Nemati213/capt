@@ -163,6 +163,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         {
             settings.ActiveProfileId = settings.Profiles[0].Id;
             settings.ActiveProfile.AfterStop = AfterStopAction.SaveOnly;
+            settings.ActiveProfile.AutoSendScreenshots = false;
         }
     }
 

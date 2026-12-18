@@ -62,6 +62,8 @@ internal partial class WorkspaceWindow : CaptWindow
     private void OnCaptureRegion(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.CaptureRegion);
     private void OnCaptureScreen(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.CaptureScreen);
     private void OnSend(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.Send);
+    private void OnDiscardScreenshot(object sender, RoutedEventArgs e) => _session.DiscardScreenshot();
+    private void OnBrowseScreenshots(object sender, RoutedEventArgs e) => _session.BrowseScreenshots();
     private void OnSendTranscript(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.SendTranscript);
     private void OnCancelAnalysis(object sender, RoutedEventArgs e) => _session.CancelAnalysis();
 }

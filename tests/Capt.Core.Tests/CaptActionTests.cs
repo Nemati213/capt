@@ -44,6 +44,9 @@ public class CaptActionTests
         await session.CaptureAsync(false);
         session.DraftApiKey = "sk-other";
 
+        Assert.True(CaptAction.Send.IsEnabled(session));
+        await session.SendAsync();
+        Assert.Single(harness.Client.Calls);
         foreach (var action in new[] { CaptAction.ToggleWindow, CaptAction.Settings, CaptAction.SaveKey, CaptAction.Send })
             Assert.False(action.IsEnabled(session), action.ToString());
         foreach (var action in new[] { CaptAction.CaptureRegion, CaptAction.CaptureScreen, CaptAction.ToggleRecording, CaptAction.SendTranscript, CaptAction.ToggleStealth, CaptAction.Quit })

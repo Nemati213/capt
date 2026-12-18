@@ -34,8 +34,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private AnswerWindow? _answerWindow;
     private SettingsWindow? _settingsWindow;
     private RecordingSourceWindow? _sourceWindow;
-    private LiveTranscriptWindow? _liveWindow;
-    private RecordingEntry? _liveShownFor;
+    private readonly OutputRouter _outputs;
+    private readonly AnswerLineView _liveLine;
+    private readonly ProfileDisplay _display;
     private ShortcutGuideWindow? _guide;
     private long _workspaceDeactivatedAt = long.MinValue;
 
@@ -57,6 +58,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine = new StealthAnswerLine(_answerLineView, _settings);
         _answerLine.PinChanged += pinned => _shortcuts.SetAnswerPinned(pinned);
         _statusButton = new StatusButton(_session, _settings);
+        _outputs = new OutputRouter(_session, _recording, _settings);
+        _liveLine = new AnswerLineView(_settings, live: true);
+        _display = new ProfileDisplay(_outputs, _recording, _settings, _statusButton, _answerLine, _liveLine);
     }
 
     public CaptureSession Session => _session;
@@ -66,7 +70,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         DisplayAffinity.SetGlobalProtection(_settings.Current.EnableCaptureProtection);
         _shortcuts.Start(_session.IsStealthEnabled, OnShortcut, PerformStealthEvent);
         _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen,
-            _statusButton.Toggle, _recording, ToggleLiveTranscript, _analysis);
+            _statusButton.Toggle, _recording, _outputs, _analysis);
         // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
         // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
         _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu(), _recording);
@@ -96,33 +100,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         else ShowAnswerWindow();
     }
 
-    private void OnRecordingChanged()
-    {
+    private void OnRecordingChanged() =>
         _shortcuts.SetRecording(_recording.Phase == RecordingPhase.Recording);
-        if (_quitting || !_session.IsStealthEnabled || _recording.Phase == RecordingPhase.Starting)
-        {
-            _liveWindow?.Hide();
-            _liveShownFor = null;
-            return;
-        }
-        if (_recording.Phase != RecordingPhase.Recording || _liveShownFor == _recording.CurrentRecording) return;
-        _liveShownFor = _recording.CurrentRecording;
-        if (_settings.Current.ActiveProfile.TranscriptOutput.Destination == TextDestination.Window)
-            ShowLiveTranscript();
-    }
-
-    private void ShowLiveTranscript()
-    {
-        _liveWindow ??= new LiveTranscriptWindow(_recording, _settings);
-        _liveWindow.Show();
-        WindowPlacement.FitToWorkArea(_liveWindow);
-    }
-
-    private void ToggleLiveTranscript()
-    {
-        if (_liveWindow is { IsVisible: true }) _liveWindow.Hide();
-        else if (_session.IsStealthEnabled && _recording.CurrentRecording is not null) ShowLiveTranscript();
-    }
 
     private bool CanPerform(CaptAction action) => !_quitting && action switch
     {
@@ -247,7 +226,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     /// <summary>The answer the line may show: Stealth Mode, nothing in progress, and an answer is there.</summary>
     private string? ReadyAnswer =>
-        _session is { IsStealthEnabled: true, IsIdle: true, Answer: { Length: > 0 } answer } ? answer : null;
+        _session is { IsStealthEnabled: true, IsIdle: true } ? _outputs.Selected?.Caption ?? _session.Answer : null;
 
     public void ShowShortcutGuide()
     {
@@ -332,9 +311,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         IsStealthEnabled: _session.IsStealthEnabled,
         CanShowGuide: CanShowShortcutGuide,
         CanShowAnswer: CanShowAnswerWindow,
-        CanShowLive: _session.IsStealthEnabled && _recording.CurrentRecording is not null &&
-                     _recording.Phase != RecordingPhase.Starting,
-        IsLiveVisible: _liveWindow is { IsVisible: true },
         CanCancelAnalysis: _session.CanCancelAnalysis,
         RetryLabel: !_quitting && _session.CanRetryAnalysis ? _session.RetryLabel : null,
         AnalysisProgress: _session.AnalysisProgress,
@@ -368,6 +344,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _foreground?.Dispose();
         _foreground = null;
         _answerLine.Dismiss();
+        _display.Dispose();
+        _liveLine.Dispose();
+        _outputs.Dispose();
         _answerLineView.Dispose();
         _recording.SourceRequired -= ShowRecordingSources;
         _statusWindow?.Close();
@@ -378,6 +357,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _hotkeys.Dispose();
         _tray?.Dispose();
         _tray = null;
-        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow, _liveWindow }) window?.Close();
+        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow }) window?.Close();
     }
 }

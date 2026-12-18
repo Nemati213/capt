@@ -33,16 +33,21 @@ public sealed partial class StatusButton : IDisposable
     /// <summary>Raised whenever the button needs to be drawn again.</summary>
     public event Action? Changed;
 
-    public int Width => _settings.Current.AnswerOutput.StatusItemWidth is >= MinWidth and <= MaxWidth and var width
+    private string? _selectedAnswer;
+    public bool IsLive { get; private set; }
+    public TextOutputSettings Style => IsLive ? _settings.Current.ActiveProfile.TranscriptOutput : _settings.Current.AnswerOutput;
+    public event Action? PassFinished;
+
+    public int Width => Style.StatusItemWidth is >= MinWidth and <= MaxWidth and var width
         ? width : DefaultWidth;
 
-    public int OpacityStep => _settings.Current.AnswerOutput.StatusItemOpacityStep is >= 1 and <= OpacitySteps and var step
+    public int OpacityStep => Style.StatusItemOpacityStep is >= 1 and <= OpacitySteps and var step
         ? step : OpacitySteps;
 
     public double Opacity => OpacityStep / (double)OpacitySteps;
 
     /// <summary>Units per second, shared with the ticker window.</summary>
-    public int Speed => _session.TickerSpeed;
+    public int Speed => Style.StatusItemScrollSpeed is >= 12 and <= 96 and int speed ? speed : 42;
 
     public StealthStatus? Status => _session.StealthStatus;
 
@@ -53,16 +58,31 @@ public sealed partial class StatusButton : IDisposable
 
     /// <summary>The answer the button may scroll: Stealth Mode, nothing in progress, no error.</summary>
     public string? AvailableAnswer =>
-        _session is { IsStealthEnabled: true, IsIdle: true } && _session.StealthStatus != Core.StealthStatus.Failed &&
-        !string.IsNullOrWhiteSpace(_session.Answer)
-            ? _session.Answer
-            : null;
+        _session is { IsStealthEnabled: true, IsIdle: true } && (_selectedAnswer is not null || _session.StealthStatus != Core.StealthStatus.Failed)
+            ? _selectedAnswer ?? _session.Answer : null;
+
+    public void SelectAnswer(string? text) => _selectedAnswer = text;
+
+    public void ShowText(string text, bool live)
+    {
+        if (!_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
+        CancelAutoStart();
+        IsLive = live;
+        ScrollingText = Whitespace().Replace(text, " ").Trim();
+        Changed?.Invoke();
+    }
+
+    public void Clear()
+    {
+        CancelAutoStart();
+        Stop();
+    }
 
     public void AdjustWidth(int steps)
     {
         var updated = Math.Clamp(Width + steps * WidthStep, MinWidth, MaxWidth);
         if (updated == Width) return;
-        _settings.Update(settings => settings.AnswerOutput.StatusItemWidth = updated);
+        _settings.Update(_ => Style.StatusItemWidth = updated);
         Changed?.Invoke();
     }
 
@@ -70,12 +90,16 @@ public sealed partial class StatusButton : IDisposable
     {
         var updated = Math.Clamp(OpacityStep + steps, 1, OpacitySteps);
         if (updated == OpacityStep) return;
-        _settings.Update(settings => settings.AnswerOutput.StatusItemOpacityStep = updated);
+        _settings.Update(_ => Style.StatusItemOpacityStep = updated);
         Changed?.Invoke();
     }
 
     /// <summary>Changes the speed; a running pass keeps its position and continues at the new speed.</summary>
-    public void AdjustSpeed(int steps) => _session.TickerSpeed += steps * SpeedStep;
+    public void AdjustSpeed(int steps)
+    {
+        if (IsLive) _settings.Update(_ => Style.StatusItemScrollSpeed = Math.Clamp(Speed + steps * SpeedStep, 12, 96));
+        else _session.TickerSpeed += steps * SpeedStep;
+    }
 
     /// <summary>Starts one pass of the answer, or stops the running one. Cancels the automatic pass.</summary>
     public void Toggle()
@@ -92,19 +116,24 @@ public sealed partial class StatusButton : IDisposable
     }
 
     /// <summary>Called by the view when the text has left the button.</summary>
-    public void Finish() => Stop();
+    public void Finish()
+    {
+        if (ScrollingText is null) return;
+        Stop();
+        PassFinished?.Invoke();
+    }
 
     private void Start()
     {
         if (AvailableAnswer is not { } answer) return;
-        ScrollingText = Whitespace().Replace(answer, " ").Trim();
-        Changed?.Invoke();
+        ShowText(answer, live: false);
     }
 
     private void Stop()
     {
         if (ScrollingText is null) return;
         ScrollingText = null;
+        IsLive = false;
         Changed?.Invoke();
     }
 
@@ -112,15 +141,21 @@ public sealed partial class StatusButton : IDisposable
     {
         if (e.PropertyName is nameof(CaptureSession.IsStealthEnabled) && !_session.IsStealthEnabled)
         {
-            CancelAutoStart();
-            Stop();
+            _selectedAnswer = null;
+            Clear();
         }
         if (e.PropertyName != nameof(CaptureSession.StealthStatus)) return;
         // A status change cancels the pending pass and the running one, and redraws the button.
         CancelAutoStart();
-        ScrollingText = null;
+        var start = _session.StealthStatus == Core.StealthStatus.Ready &&
+                    _settings.Current.AnswerOutput.Destination == TextDestination.Taskbar;
+        if (!IsLive || start)
+        {
+            IsLive = false;
+            ScrollingText = null;
+        }
         Changed?.Invoke();
-        if (_session.StealthStatus == Core.StealthStatus.Ready) _ = AutoStartAsync();
+        if (start) _ = AutoStartAsync();
     }
 
     private async Task AutoStartAsync()

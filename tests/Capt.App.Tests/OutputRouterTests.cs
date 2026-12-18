@@ -1,0 +1,132 @@
+using System.Windows.Threading;
+using Capt.App.Audio;
+using Capt.App.UI;
+using Capt.Core;
+
+namespace Capt.App.Tests;
+
+public class OutputRouterTests
+{
+    private sealed class Line : IAnswerLineView
+    {
+        public string? Text;
+        public double Opacity;
+        public IReadOnlyList<string> Prepare(string answer) => [answer];
+        public void Show(string line, double opacity) => (Text, Opacity) = (line, opacity);
+        public void Hide() => Text = null;
+    }
+
+    [Theory]
+    [InlineData(TextDestination.Window)]
+    [InlineData(TextDestination.Taskbar)]
+    [InlineData(TextDestination.Overlay)]
+    public Task SharedDestinationCanReturnToLiveAndPreviousAnswer(TextDestination target) => UiThread.Run(async () =>
+    {
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
+        recording.Configure(FakeRecording.Source, "ru");
+        using var router = new OutputRouter(session, recording, settings);
+        router.SetDestination(true, target);
+        router.SetDestination(false, target);
+        try
+        {
+            await recording.ToggleAsync();
+            Assert.Equal(target, router.Live);
+            client.Response = Task.FromResult("Первый");
+            await session.CaptureAsync(false);
+            Assert.Equal(TextDestination.Hidden, router.Live);
+            Assert.Equal(target, router.Answer);
+            Assert.Contains("снимку", router.Selected!.Caption);
+            fake.Publish!(FakeRecording.Phrase);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            router.ToggleLive();
+            Assert.Equal(target, router.Live);
+            Assert.Equal(TextDestination.Hidden, router.Answer);
+            Assert.Contains(FakeRecording.Phrase.Text, recording.CurrentTranscript);
+
+            client.Response = Task.FromResult("Второй");
+            await session.CaptureAsync(false);
+            var original = session.Result;
+            Assert.True(router.CanGoBack);
+            router.ShowAnswer(true);
+            Assert.Equal("Первый", router.Selected!.Text);
+            router.ShowAnswer(true);
+            Assert.Equal("Второй", router.Selected!.Text);
+            router.SetDestination(true, TextDestination.Hidden);
+            Assert.Equal(TextDestination.Hidden, router.Live);
+            Assert.Equal(target, router.Answer);
+            Assert.Same(original, session.Result);
+            Assert.Equal(0, fake.Stops);
+            session.ToggleStealth();
+            Assert.False(router.CanGoBack);
+            Assert.Null(router.Selected);
+            Assert.Equal(TextDestination.Hidden, router.Answer);
+            Assert.Equal(RecordingPhase.Recording, recording.Phase);
+        }
+        finally { await recording.FinishAsync(); }
+    });
+
+    [Fact]
+    public Task LiveOverlayAndTickerSwitchWithoutSendingAndKeepIndependentStyle() => UiThread.Run(async () =>
+    {
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
+        recording.Configure(FakeRecording.Source, "ru");
+        var liveStyle = settings.Current.ActiveProfile.TranscriptOutput;
+        liveStyle.Destination = TextDestination.Overlay;
+        liveStyle.TextOpacity = 4;
+        liveStyle.StatusItemOpacityStep = 7;
+        liveStyle.FontSize = 17;
+        liveStyle.Tint = TextTint.Mint;
+        using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
+        using var router = new OutputRouter(session, recording, settings);
+        var live = new Line();
+        var answer = new Line();
+        var line = new StealthAnswerLine(answer, settings);
+        using var display = new ProfileDisplay(router, recording, settings, button, line, live);
+        try
+        {
+            await recording.ToggleAsync();
+            fake.Publish!(FakeRecording.Phrase);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.StartsWith("Речь · ", live.Text);
+            Assert.Equal(0.4, live.Opacity);
+            router.SetDestination(true, TextDestination.Taskbar);
+            Assert.Null(live.Text);
+            Assert.True(button.IsLive);
+            Assert.Equal(0.7, button.Opacity);
+            Assert.Equal(17, button.Style.FontSize);
+            Assert.Contains(FakeRecording.Phrase.Text, button.ScrollingText);
+            fake.Publish(FakeRecording.Phrase with { Text = "Ещё фраза" });
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            button.Finish();
+            Assert.Contains("Ещё фраза", button.ScrollingText);
+            router.SetDestination(false, TextDestination.Overlay);
+            Assert.Null(session.Result);
+            client.Response = Task.FromResult("Пояснение");
+            await session.CaptureAsync(false);
+            Assert.False(button.IsAutoStartPending);
+            Assert.Contains("Пояснение", answer.Text);
+            Assert.True(button.IsLive);
+            Assert.Equal(1, answer.Opacity);
+            router.SetDestination(false, TextDestination.Taskbar);
+            Assert.Null(answer.Text);
+            Assert.False(button.IsLive);
+            Assert.Equal(1, button.Opacity);
+            Assert.Contains("Пояснение", button.ScrollingText);
+            button.Finish();
+            Assert.True(button.IsLive);
+            Assert.Contains("Ещё фраза", button.ScrollingText);
+            router.SetDestination(true, TextDestination.Hidden);
+            Assert.False(button.IsLive);
+            Assert.Equal(0, fake.Stops);
+            session.ToggleStealth();
+            Assert.Null(button.ScrollingText);
+            Assert.Null(live.Text);
+            Assert.Null(answer.Text);
+        }
+        finally { line.Dismiss(); await recording.FinishAsync(); }
+    });
+}

@@ -130,7 +130,7 @@ internal sealed class StatusButtonWindow : Window
         if (_button.ScrollingText != _scrolling)
         {
             _scrolling = _button.ScrollingText;
-            _scrollingWidth = _scrolling is null ? 0 : Format(_scrolling, ScrollingTextSize).WidthIncludingTrailingWhitespace;
+            _scrollingWidth = _scrolling is null ? 0 : Format(_scrolling, _button.Style.Size((int)ScrollingTextSize), true).WidthIncludingTrailingWhitespace;
             _offset = 0;
             _clock.Restart();
             // The text rests for a moment before it starts to move.
@@ -173,14 +173,17 @@ internal sealed class StatusButtonWindow : Window
     {
         base.OnRender(context);
         var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        var viewport = new Rect(StatusButton.TextInset / 2, (bounds.Height - StatusButton.TextHeight) / 2,
-                                Math.Max(0, bounds.Width - StatusButton.TextInset), StatusButton.TextHeight);
+        var height = Math.Min(bounds.Height, Math.Max(StatusButton.TextHeight, _button.Style.Size(12) * 1.5));
+        var viewport = new Rect(StatusButton.TextInset / 2, (bounds.Height - height) / 2,
+                                Math.Max(0, bounds.Width - StatusButton.TextInset), height);
         var opacity = _button.Opacity;
         context.PushClip(new RectangleGeometry(viewport));
         context.PushOpacity(opacity);
         if (_scrolling is { } line)
         {
-            var text = Format(line, ScrollingTextSize);
+            if (_lightTaskbar && _button.Style.Tint != TextTint.Automatic)
+                context.DrawRoundedRectangle(Brushes.Black, null, viewport, 3, 3);
+            var text = Format(line, _button.Style.Size((int)ScrollingTextSize), true);
             context.DrawText(text, new Point(viewport.X - _offset, viewport.Y + (viewport.Height - text.Height) / 2));
         }
         else if ((_button.Status?.Code() ?? _recording?.StatusCode) is { } code)
@@ -205,9 +208,9 @@ internal sealed class StatusButtonWindow : Window
         }
     }
 
-    private FormattedText Format(string text, double size) =>
+    private FormattedText Format(string text, double size, bool scrolling = false) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, size,
-            _lightTaskbar ? Brushes.Black : Brushes.White,
+            OutputStyle.BrushFor(scrolling ? _button.Style.Tint : TextTint.Automatic, _lightTaskbar ? Brushes.Black : Brushes.White),
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     protected override void OnClosed(EventArgs e)

@@ -1,6 +1,7 @@
 using System.Windows;
 using Capt.App.Audio;
 using Capt.App.Platform;
+using Capt.App.UI;
 using Capt.Core;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -28,7 +29,13 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _menuAnswerItem;
     private readonly Forms.ToolStripMenuItem _skipItem = new("Оставить исходную") { Visible = false };
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
+    private readonly OutputRouter _outputs;
     private readonly Forms.ToolStripMenuItem _liveItem;
+    private readonly Forms.ToolStripMenuItem _outputItem = new("Вывод текста");
+    private readonly Forms.ToolStripMenuItem _liveTarget = new("Расшифровка");
+    private readonly Forms.ToolStripMenuItem _answerTarget = new("Ответ ИИ");
+    private readonly Forms.ToolStripMenuItem _showAnswer = new("Показать ответ ИИ");
+    private readonly Forms.ToolStripMenuItem _switchAnswer = new();
     private readonly Forms.ToolStripMenuItem _cancelItem;
     private readonly Forms.ToolStripMenuItem _retryItem;
     private readonly Forms.ToolStripMenuItem _keepLocal;
@@ -40,13 +47,20 @@ internal sealed class TrayIcon : IDisposable
     private RecordingPhase _phase;
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
-                    Action toggleMenuAnswer, RecordingSession recording, Action toggleLive, RecordingAnalysis analysis)
+                    Action toggleMenuAnswer, RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis)
     {
         _state = state;
         _stealth = state().IsStealthEnabled;
         _recording = recording;
         _analysis = analysis;
-        _liveItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleLive());
+        _outputs = outputs;
+        _liveItem = new Forms.ToolStripMenuItem("", null, (_, _) => outputs.ToggleLive());
+        AddDestinations(_liveTarget, true);
+        AddDestinations(_answerTarget, false);
+        _outputItem.DropDownItems.Add(_liveTarget);
+        _outputItem.DropDownItems.Add(_answerTarget);
+        _showAnswer.Click += (_, _) => outputs.ShowAnswer();
+        _switchAnswer.Click += (_, _) => outputs.ShowAnswer(switchAnswer: true);
         _cancelItem = new Forms.ToolStripMenuItem("Отменить запрос к ИИ", null, (_, _) => analysis.CancelCurrent());
         _retryItem = new Forms.ToolStripMenuItem("", null, async (_, _) => await analysis.RetryAsync());
         _keepLocal = new Forms.ToolStripMenuItem("Отключить автоотправку для этой записи", null,
@@ -79,7 +93,10 @@ internal sealed class TrayIcon : IDisposable
             if (action == CaptAction.ToggleRecording)
             {
                 _menu.Items.Add(_keepLocal);
+                _menu.Items.Add(_outputItem);
                 _menu.Items.Add(_liveItem);
+                _menu.Items.Add(_showAnswer);
+                _menu.Items.Add(_switchAnswer);
             }
             if (action == CaptAction.SendTranscript)
             {
@@ -174,14 +191,37 @@ internal sealed class TrayIcon : IDisposable
         Redraw();
     }
 
+    private void AddDestinations(Forms.ToolStripMenuItem menu, bool live)
+    {
+        foreach (var target in Enum.GetValues<TextDestination>())
+        {
+            if (!live && target == TextDestination.Hidden) continue;
+            var title = target switch
+            {
+                TextDestination.Hidden => "Не показывать",
+                TextDestination.Window => "Окно",
+                TextDestination.Overlay => "Строка поверх окон",
+                _ => "Панель задач"
+            };
+            var item = new Forms.ToolStripMenuItem(title, null, (_, _) => _outputs.SetDestination(live, target));
+            menu.DropDownItems.Add(item);
+            menu.DropDownOpening += (_, _) => item.Checked = target == (live
+                ? _outputs.Profile.TranscriptOutput : _outputs.Profile.AnswerOutput).Destination;
+        }
+    }
+
     private void Refresh()
     {
         RefreshRecording();
         var state = _state();
         _guideItem.Enabled = state.CanShowGuide;
         _answerItem.Enabled = state.CanShowAnswer;
-        _liveItem.Visible = state.CanShowLive;
-        _liveItem.Text = state.IsLiveVisible ? "Скрыть расшифровку" : "Показать расшифровку";
+        _outputItem.Visible = state.IsStealthEnabled;
+        _liveItem.Visible = _outputs.CanShowLive;
+        _liveItem.Text = _outputs.Live != TextDestination.Hidden ? "Скрыть расшифровку" : "Показать расшифровку";
+        _showAnswer.Visible = state.IsStealthEnabled && _outputs.Selected is not null;
+        _switchAnswer.Visible = state.IsStealthEnabled && _outputs.CanGoBack;
+        _switchAnswer.Text = _outputs.OnPrevious ? "К последнему ответу" : "К предыдущему ответу";
         _cancelItem.Visible = state.CanCancelAnalysis;
         _retryItem.Visible = state.RetryLabel is not null;
         _retryItem.Text = state.RetryLabel ?? "";
@@ -327,8 +367,6 @@ internal sealed record MenuState(
     bool IsStealthEnabled,
     bool CanShowGuide,
     bool CanShowAnswer,
-    bool CanShowLive,
-    bool IsLiveVisible,
     bool CanCancelAnalysis,
     string? RetryLabel,
     string? AnalysisProgress,

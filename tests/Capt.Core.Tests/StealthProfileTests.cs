@@ -73,6 +73,9 @@ public sealed class StealthProfileTests : IDisposable
             profile.TemplateId = "lecture";
             profile.TranscriptOutput.Destination = TextDestination.Overlay;
             profile.TranscriptOutput.TextOpacity = 4;
+            profile.TranscriptOutput.FontSize = 17;
+            profile.TranscriptOutput.Tint = TextTint.Sky;
+            profile.AnswerOutput.Tint = TextTint.Rose;
             profile.AnswerOutput.Destination = TextDestination.Window;
         });
         AnswerPlacement.Nudge(store, "Slides", ShortcutDirection.Left);
@@ -89,6 +92,10 @@ public sealed class StealthProfileTests : IDisposable
         Assert.Equal("lecture", active.TemplateId);
         Assert.Equal(TextDestination.Overlay, active.TranscriptOutput.Destination);
         Assert.Equal(4, active.TranscriptOutput.TextOpacity);
+        Assert.Equal(17, active.TranscriptOutput.Size(13));
+        Assert.Equal(TextTint.Sky, active.TranscriptOutput.Tint);
+        Assert.Equal(TextTint.Rose, active.AnswerOutput.Tint);
+        Assert.Equal(13, active.AnswerOutput.Size(13));
         Assert.Equal(TextDestination.Window, active.AnswerOutput.Destination);
         Assert.Null(active.AnswerOutput.TextOpacity);
         Assert.Null(active.AnswerOutput.StatusItemWidth);

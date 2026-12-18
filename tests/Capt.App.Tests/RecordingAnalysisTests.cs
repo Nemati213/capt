@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Threading;
 using Capt.App.Audio;
+using Capt.App.UI;
 using Capt.Core;
 
 namespace Capt.App.Tests;
@@ -140,6 +141,26 @@ public sealed class RecordingAnalysisTests
         Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
         Assert.Contains(FakeRecording.Phrase.Text, rig.Recording.CurrentTranscript);
         Assert.Empty(rig.Text.Calls);
+    });
+
+    [Fact]
+    public Task PreviousRecordingAnswerCanBeReadWithoutResendingAndIsForgottenOnRemoval() => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth: true, analyze: true);
+        using var router = new OutputRouter(rig.Capture, rig.Recording, rig.Settings);
+        await rig.StartAsync();
+        await rig.Recording.ToggleAsync();
+        await rig.Analysis.CurrentRequest;
+        var entry = rig.Recording.CurrentRecording!;
+        Assert.Equal(entry.Stem, router.Selected!.Recording);
+        await rig.Capture.CaptureAsync(false);
+        router.ShowAnswer(true);
+        Assert.Equal("ИИ по записи", router.Selected!.Label);
+        Assert.Single(rig.Text.Calls);
+        rig.Recording.ForgetRecording(entry);
+        Assert.False(router.CanGoBack);
+        Assert.Equal("ИИ по снимку", router.Selected!.Label);
+        Assert.Single(rig.Text.Calls);
     });
 
     [Fact]

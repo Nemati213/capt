@@ -136,6 +136,18 @@ public class StealthAnswerTests
     }
 
     [Fact]
+    public async Task AutomaticPlaybackHasTimeForLongerAnswers()
+    {
+        var (line, view, _) = Create(pin: TimeSpan.FromMilliseconds(50), scroll: TimeSpan.FromMilliseconds(40));
+        line.Play("раз два три четыре пять");
+        Assert.Equal("раз", view.Visible);
+        await WaitUntil(() => line.CurrentLine >= 3);
+        Assert.True(line.IsPinned);
+        line.Dismiss();
+        Assert.False(line.IsScrolling);
+    }
+
+    [Fact]
     public void OpacityIsClampedAndSaved()
     {
         var (line, view, settings) = Create();

@@ -298,6 +298,18 @@ public sealed class StealthAnswerLine
         if (IsPinned) _pinDeadline += (long)_pinExtension.TotalMilliseconds;
     }
 
+    /// <summary>Start a new answer at the first line and allow enough time for a complete pass.</summary>
+    public void Play(string answer)
+    {
+        Dismiss();
+        _line = 0;
+        TogglePin(answer);
+        if (!IsPinned) return;
+        _pinDeadline = Math.Max(_pinDeadline, Environment.TickCount64 +
+            (long)(_scrollStep.TotalMilliseconds * (_lines.Count + 1)));
+        StartScrolling();
+    }
+
     public void StartScrolling()
     {
         if (!IsPinned || _scroll is not null || _lines.Count < 2) return;

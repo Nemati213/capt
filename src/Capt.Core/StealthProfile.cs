@@ -1,6 +1,7 @@
 namespace Capt.Core;
 
 public enum TextDestination { Hidden, Window, Overlay, Taskbar }
+public enum TextTint { Automatic, White, Mint, Amber, Sky, Rose }
 public enum AfterStopAction { SaveOnly, SaveAndAnalyze }
 
 public sealed class TextOutputSettings
@@ -13,10 +14,22 @@ public sealed class TextOutputSettings
     public string? Corner { get; set; }
     public Dictionary<string, int[]> AppPositions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int? TextOpacity { get; set; }
+    public TextTint Tint { get; set; }
+    public int? FontSize { get; set; }
+
+    public int Size(int fallback) => FontSize is >= 10 and <= 18 ? FontSize.Value : fallback;
+    public double Alpha(bool taskbar = false) =>
+        ((taskbar ? StatusItemOpacityStep : TextOpacity) is >= 1 and <= 10 and int value ? value : 10) / 10.0;
+
+    public AnswerCorner Placement() =>
+        Enum.TryParse<AnswerCorner>(Corner, true, out var corner) && Enum.IsDefined(corner)
+            ? corner : AnswerCorner.BottomRight;
 
     internal void Normalize(TextDestination fallback)
     {
         if (!Enum.IsDefined(Destination)) Destination = fallback;
+        if (!Enum.IsDefined(Tint)) Tint = TextTint.Automatic;
+        if (FontSize is < 10 or > 18) FontSize = null;
         var positions = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var (app, position) in AppPositions ?? [])
             if (position is { Length: 2 }) positions[app] = position;

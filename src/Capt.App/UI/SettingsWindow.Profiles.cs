@@ -28,6 +28,7 @@ internal partial class SettingsWindow
         };
         LiveTarget.ItemsSource = targets;
         AnswerTarget.ItemsSource = targets.Where(t => t.Key != TextDestination.Hidden).ToArray();
+        IsVisibleChanged += (_, _) => { if (IsVisible) RefreshProfile(); };
         RefreshRecording();
         RefreshProfile();
     }
@@ -58,6 +59,7 @@ internal partial class SettingsWindow
             LiveTarget.SelectedValue = profile.TranscriptOutput.Destination;
             AnswerTarget.SelectedValue = profile.AnswerOutput.Destination;
             HideFullScreenBox.IsChecked = profile.AnswerOutput.HideFullScreen;
+            LoadStyles(profile);
         }
         finally { _readingProfile = false; }
     }
@@ -102,18 +104,34 @@ internal partial class SettingsWindow
     private void OnProfileChanged(object sender, RoutedEventArgs e)
     {
         if (_readingProfile || !_recording.CanConfigure || TextProvider.SelectedItem is not ApiProvider provider ||
-            TextTemplate.SelectedValue is not string templateId || LiveTarget.SelectedValue is not TextDestination live ||
-            AnswerTarget.SelectedValue is not TextDestination answer) return;
+            TextTemplate.SelectedValue is not string templateId) return;
         _settings.Update(settings =>
         {
             var profile = settings.ActiveProfile;
             profile.AfterStop = AnalyzeBox.IsChecked == true ? AfterStopAction.SaveAndAnalyze : AfterStopAction.SaveOnly;
             profile.TranscriptProvider = provider;
             profile.TemplateId = templateId;
+        });
+    }
+
+    private void LoadStyles(StealthProfile profile)
+    {
+        LiveStyle.LoadOutput(_settings, profile.TranscriptOutput, "Речь · Начинаем");
+        AnswerStyle.LoadOutput(_settings, profile.AnswerOutput, "ИИ · Ответ готов");
+    }
+
+    private void OnOutputChanged(object sender, RoutedEventArgs e)
+    {
+        if (_readingProfile || LiveTarget.SelectedValue is not TextDestination live ||
+            AnswerTarget.SelectedValue is not TextDestination answer) return;
+        _settings.Update(settings =>
+        {
+            var profile = settings.ActiveProfile;
             profile.TranscriptOutput.Destination = live;
             profile.AnswerOutput.Destination = answer;
             profile.AnswerOutput.HideFullScreen = HideFullScreenBox.IsChecked == true;
         });
+        LoadStyles(_settings.Current.ActiveProfile);
     }
 
     private void OnReviewChanged(object sender, RoutedEventArgs e) =>

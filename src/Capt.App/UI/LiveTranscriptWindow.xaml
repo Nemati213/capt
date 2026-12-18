@@ -9,7 +9,7 @@
     <DockPanel Margin="14">
         <TextBlock DockPanel.Dock="Top" x:Name="Status" Style="{StaticResource Header}" TextWrapping="Wrap" Margin="0,0,0,10" />
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Caption}"
-                   Text="Закрытие окна не останавливает запись. Снова открыть его можно из трея." />
+                   Text="Переключить текст можно из трея. Закрытие окна не останавливает запись." />
         <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Padding="10"
                  VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
                  AutomationProperties.Name="Готовые фразы" AutomationProperties.LiveSetting="Polite" />

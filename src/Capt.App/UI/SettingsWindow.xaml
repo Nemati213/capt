@@ -157,45 +157,47 @@
             </DockPanel>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="ProfileEditor" Margin="0,0,6,0">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="DeleteProfile" Content="Удалить…" Click="OnDeleteProfile" Margin="8,0,0,0" />
-                    <ComboBox x:Name="Profiles" DisplayMemberPath="Name" AutomationProperties.Name="Активный профиль"
-                              SelectionChanged="OnProfileSelected" />
-                </DockPanel>
-                <DockPanel Margin="0,6,0,10">
-                    <Button DockPanel.Dock="Right" x:Name="AddProfile" Content="Создать профиль" Click="OnAddProfile"
-                            Margin="8,0,0,0" IsEnabled="False" />
-                    <Grid>
-                        <TextBox x:Name="NewName" MaxLength="48" AutomationProperties.Name="Название нового профиля"
-                                 TextChanged="OnNameChanged" />
-                        <TextBlock Margin="7,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                                   Foreground="{StaticResource SecondaryTextBrush}" Text="Название нового профиля"
-                                   Visibility="{Binding Text, ElementName=NewName, Converter={StaticResource CollapsedWhen}}" />
-                    </Grid>
-                </DockPanel>
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="ClearSource" Style="{StaticResource LinkButton}"
-                            Content="Сбросить источник" Click="OnClearSource" />
-                    <TextBlock Style="{StaticResource GroupTitle}" Text="Источник и язык речи" />
-                </DockPanel>
-                <ui:SourcePicker x:Name="Picker" Margin="0,4,0,4" />
-                <TextBlock x:Name="SourceStatus" Style="{StaticResource Caption}" Margin="0,0,0,10" />
-                <TextBlock Style="{StaticResource GroupTitle}" Text="После остановки записи" />
-                <Border Style="{StaticResource Group}" Margin="0,4,0,10" Padding="10">
-                    <StackPanel>
-                        <CheckBox x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
-                                  Click="OnProfileChanged" />
-                        <UniformGrid Columns="2" Margin="0,8,0,0">
-                            <ComboBox x:Name="TextProvider" Margin="0,0,4,0" AutomationProperties.Name="Провайдер для текста"
-                                      SelectionChanged="OnProfileChanged" />
-                            <ComboBox x:Name="TextTemplate" Margin="4,0,0,0" DisplayMemberPath="Title" SelectedValuePath="Id"
-                                      AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
-                        </UniformGrid>
-                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="В обоих режимах автоанализ отправляет весь текст. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует этот же провайдер и инструкцию." />
-                    </StackPanel>
-                </Border>
+            <StackPanel Margin="0,0,6,0">
+                <StackPanel x:Name="ProfileEditor">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="DeleteProfile" Content="Удалить…" Click="OnDeleteProfile" Margin="8,0,0,0" />
+                        <ComboBox x:Name="Profiles" DisplayMemberPath="Name" AutomationProperties.Name="Активный профиль"
+                                  SelectionChanged="OnProfileSelected" />
+                    </DockPanel>
+                    <DockPanel Margin="0,6,0,10">
+                        <Button DockPanel.Dock="Right" x:Name="AddProfile" Content="Создать профиль" Click="OnAddProfile"
+                                Margin="8,0,0,0" IsEnabled="False" />
+                        <Grid>
+                            <TextBox x:Name="NewName" MaxLength="48" AutomationProperties.Name="Название нового профиля"
+                                     TextChanged="OnNameChanged" />
+                            <TextBlock Margin="7,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{StaticResource SecondaryTextBrush}" Text="Название нового профиля"
+                                       Visibility="{Binding Text, ElementName=NewName, Converter={StaticResource CollapsedWhen}}" />
+                        </Grid>
+                    </DockPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="ClearSource" Style="{StaticResource LinkButton}"
+                                Content="Сбросить источник" Click="OnClearSource" />
+                        <TextBlock Style="{StaticResource GroupTitle}" Text="Источник и язык речи" />
+                    </DockPanel>
+                    <ui:SourcePicker x:Name="Picker" Margin="0,4,0,4" />
+                    <TextBlock x:Name="SourceStatus" Style="{StaticResource Caption}" Margin="0,0,0,10" />
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="После остановки записи" />
+                    <Border Style="{StaticResource Group}" Margin="0,4,0,10" Padding="10">
+                        <StackPanel>
+                            <CheckBox x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
+                                      Click="OnProfileChanged" />
+                            <UniformGrid Columns="2" Margin="0,8,0,0">
+                                <ComboBox x:Name="TextProvider" Margin="0,0,4,0" AutomationProperties.Name="Провайдер для текста"
+                                          SelectionChanged="OnProfileChanged" />
+                                <ComboBox x:Name="TextTemplate" Margin="4,0,0,0" DisplayMemberPath="Title" SelectedValuePath="Id"
+                                          AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
+                            </UniformGrid>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                                       Text="В обоих режимах автоанализ отправляет весь текст. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует этот же провайдер и инструкцию." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
                 <Border Style="{StaticResource Group}" Margin="0,4,0,0" Padding="10">
                     <StackPanel>
@@ -205,14 +207,18 @@
                         </UniformGrid>
                         <UniformGrid Columns="2">
                             <ComboBox x:Name="LiveTarget" DisplayMemberPath="Value" SelectedValuePath="Key" Margin="0,4,4,0"
-                                      AutomationProperties.Name="Вывод расшифровки" SelectionChanged="OnProfileChanged" />
+                                      AutomationProperties.Name="Вывод расшифровки" SelectionChanged="OnOutputChanged" />
                             <ComboBox x:Name="AnswerTarget" DisplayMemberPath="Value" SelectedValuePath="Key" Margin="4,4,0,0"
-                                      AutomationProperties.Name="Вывод ответа" SelectionChanged="OnProfileChanged" />
+                                      AutomationProperties.Name="Вывод ответа" SelectionChanged="OnOutputChanged" />
+                        </UniformGrid>
+                        <UniformGrid Columns="2">
+                            <ui:TextStyleEditor x:Name="LiveStyle" Margin="0,0,4,0" />
+                            <ui:TextStyleEditor x:Name="AnswerStyle" Margin="4,0,0,0" />
                         </UniformGrid>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="Для расшифровки в Stealth Mode доступны окно и скрытый режим. Остальные места вывода и настройка показа ответа появятся позже." />
-                        <CheckBox x:Name="HideFullScreenBox" Content="В полноэкранном режиме оставлять только Rdy"
-                                  Click="OnProfileChanged" Margin="0,10,0,0" />
+                                   Text="Если выбрано одно место, новый ответ займёт его первым. Вернуться к расшифровке или предыдущему ответу можно из трея." />
+                        <CheckBox x:Name="HideFullScreenBox" Content="Скрывать строки поверх полноэкранных окон"
+                                  Click="OnOutputChanged" Margin="0,10,0,0" />
                     </StackPanel>
                 </Border>
             </StackPanel>

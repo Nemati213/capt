@@ -17,6 +17,8 @@ internal sealed class AnswerLineWindow : Window
 {
     public const double HorizontalPadding = 6;
     private const double TextSize = 13;
+    private double _size = TextSize;
+    private TextTint _tint;
     private static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal,
                                                 FontStretches.Normal);
 
@@ -53,12 +55,14 @@ internal sealed class AnswerLineWindow : Window
     private IntPtr Handle => new WindowInteropHelper(this).Handle;
 
     /// <summary>Width of <paramref name="text"/> in device-independent units.</summary>
-    public static double Measure(string text, double pixelsPerDip) => Format(text, Brushes.Black, pixelsPerDip).Width;
+    public static double Measure(string text, double pixelsPerDip, double size = TextSize) => Format(text, Brushes.Black, pixelsPerDip, size).Width;
 
-    public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity)
+    public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity, TextOutputSettings? output = null)
     {
+        _tint = output?.Tint ?? TextTint.Automatic;
+        _size = output?.Size(13) ?? TextSize;
         _line = line;
-        _palette = palette;
+        _palette = _tint == TextTint.Automatic ? palette : AnswerPalette.LightOnDark;
         _opacity = opacity;
         AutomationProperties.SetName(this, line);
         if (!IsVisible) Show();
@@ -78,15 +82,17 @@ internal sealed class AnswerLineWindow : Window
             context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(alpha, grey, grey, grey))), null,
                                          bounds, 3, 3);
         var level = _palette.Foreground();
-        var foreground = Frozen(new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * _opacity), level, level, level)));
-        var text = Format(_line, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var foreground = OutputStyle.BrushFor(_tint, Frozen(new SolidColorBrush(Color.FromRgb(level, level, level))));
+        var text = Format(_line, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip, _size);
         text.MaxTextWidth = Math.Max(1, bounds.Width - 2 * HorizontalPadding);
         text.MaxLineCount = 1;
+        context.PushOpacity(_opacity);
         context.DrawText(text, new Point(HorizontalPadding, (bounds.Height - text.Height) / 2));
+        context.Pop();
     }
 
-    private static FormattedText Format(string text, Brush brush, double pixelsPerDip) =>
-        new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, TextSize, brush, pixelsPerDip);
+    private static FormattedText Format(string text, Brush brush, double pixelsPerDip, double size) =>
+        new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, size, brush, pixelsPerDip);
 
     private static T Frozen<T>(T freezable) where T : Freezable
     {
@@ -96,8 +102,9 @@ internal sealed class AnswerLineWindow : Window
 }
 
 /// <summary>Places, colours and lays out the answer line on the display under the pointer.</summary>
-internal sealed class AnswerLineView(ISettingsStore settings) : IAnswerLineView, IDisposable
+internal sealed class AnswerLineView(ISettingsStore settings, bool live = false) : IAnswerLineView, IDisposable
 {
+    private TextOutputSettings Output => live ? settings.Current.ActiveProfile.TranscriptOutput : settings.Current.AnswerOutput;
     private AnswerLineWindow? _window;
     private PixelRect _frame;
     private AnswerPalette _palette;
@@ -107,14 +114,17 @@ internal sealed class AnswerLineView(ISettingsStore settings) : IAnswerLineView,
         if (Monitors.UnderCursor() is not { } monitor) return null;
         if (settings.Current.AnswerOutput.HideFullScreen && Desktop.HasFullScreenWindow(monitor.Bounds)) return null;
         var scale = Desktop.Scale(monitor);
-        var position = AnswerPlacement.PositionFor(settings.Current, Desktop.ForegroundAppId());
+        var position = live ? AnswerPosition.For(Output.Placement())
+                            : AnswerPlacement.PositionFor(settings.Current, Desktop.ForegroundAppId());
         if (AnswerPlacement.Frame(monitor.WorkArea, scale, position) is not { } frame) return null;
 
         // Read the background once per showing; the colours stay until the line is hidden.
         try
         {
-            _palette = AnswerPalettes.FromBgra(GdiScreenCapture.SampleBackground(
-                frame, AnswerPalettes.SampleWidth, AnswerPalettes.SampleHeight));
+            _palette = live || Output.Tint != TextTint.Automatic
+                ? AnswerPalette.LightOnDark
+                : AnswerPalettes.FromBgra(GdiScreenCapture.SampleBackground(
+                    frame, AnswerPalettes.SampleWidth, AnswerPalettes.SampleHeight));
         }
         catch (CaptureException)
         {
@@ -122,13 +132,13 @@ internal sealed class AnswerLineView(ISettingsStore settings) : IAnswerLineView,
         }
         _frame = frame;
         var textWidth = frame.Width / scale - 2 * AnswerLineWindow.HorizontalPadding;
-        return AnswerLines.Wrap(answer, textWidth, text => AnswerLineWindow.Measure(text, scale));
+        return AnswerLines.Wrap(answer, textWidth, text => AnswerLineWindow.Measure(text, scale, Output.Size(13)));
     }
 
     public void Show(string line, double opacity)
     {
         _window ??= new AnswerLineWindow();
-        _window.Present(_frame, _palette, line, opacity);
+        _window.Present(_frame, _palette, line, opacity, Output);
     }
 
     public void Hide() => _window?.Hide();

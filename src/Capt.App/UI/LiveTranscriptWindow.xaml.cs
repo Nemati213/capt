@@ -1,3 +1,6 @@
+using System.Windows;
+using System.Windows.Media;
+using Capt.App.Platform;
 using Capt.App.Audio;
 using Capt.Core;
 
@@ -6,6 +9,52 @@ namespace Capt.App.UI;
 internal partial class LiveTranscriptWindow : CaptWindow
 {
     private readonly RecordingSession _recording;
+
+    private DisplayAnswer? _answer;
+
+    internal void SetContent(DisplayAnswer? answer, TextOutputSettings style)
+    {
+        if (IsVisible && (_answer is null) != (answer is null)) Hide();
+        _answer = answer;
+        Title = "Capt · " + (answer?.Label ?? "Расшифровка");
+        Transcript.FontSize = style.Size(14);
+        if (style.Tint == TextTint.Automatic)
+        {
+            Transcript.ClearValue(ForegroundProperty);
+            Transcript.ClearValue(BackgroundProperty);
+        }
+        else
+        {
+            Transcript.Background = new SolidColorBrush(Color.FromRgb(32, 37, 45));
+        }
+        var foreground = OutputStyle.BrushFor(style.Tint, Transcript.Foreground).Clone();
+        foreground.Opacity = style.Alpha();
+        Transcript.Foreground = foreground;
+        if (answer is not null)
+        {
+            Status.Text = answer.Label;
+            Transcript.Text = answer.Text;
+            Transcript.ScrollToHome();
+        }
+    }
+
+    public void Display(DisplayAnswer? answer, TextOutputSettings style)
+    {
+        SetContent(answer, style);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        WindowPlacement.FitToWorkArea(this);
+        if (Monitors.UnderCursor() is { } monitor)
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (!Native.GetWindowRect(handle, out var rect)) return;
+            var (x, y) = AnswerPosition.For(style.Placement()).Origin(monitor.WorkArea,
+                rect.Right - rect.Left, rect.Bottom - rect.Top);
+            Native.SetWindowPos(handle, IntPtr.Zero, x, y, rect.Right - rect.Left, rect.Bottom - rect.Top,
+                Native.SwpNoActivate | Native.SwpNoZOrder);
+            WindowPlacement.FitToWorkArea(this);
+        }
+    }
 
     public LiveTranscriptWindow(RecordingSession recording, ISettingsStore settings)
     {
@@ -16,6 +65,7 @@ internal partial class LiveTranscriptWindow : CaptWindow
         {
             if (IsVisible)
             {
+                if (_answer is not null) return;
                 recording.TranscriptChanged += UpdateText;
                 recording.Changed += UpdateStatus;
                 UpdateStatus();
@@ -26,11 +76,12 @@ internal partial class LiveTranscriptWindow : CaptWindow
                 recording.TranscriptChanged -= UpdateText;
                 recording.Changed -= UpdateStatus;
                 Transcript.Clear();
+                _answer = null;
             }
         };
     }
 
-    private void UpdateStatus() => Status.Text = _recording.Status;
+    private void UpdateStatus() => Status.Text = "Расшифровка · " + _recording.Status;
 
     private void UpdateText(string? phrase)
     {

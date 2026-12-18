@@ -16,17 +16,15 @@ public sealed record TranscriptTarget(ApiProvider Provider, string Model, string
         var prompts = settings.SystemPrompts;
         var instruction = template.Instruction ?? prompts.Prompts.FirstOrDefault(p => p.Id == prompts.ActiveId)?.Text
             ?? "Кратко изложи основные мысли этой расшифровки.";
-        var model = provider == ApiProvider.Gemini ? settings.GeminiModel : settings.OpenRouterModel;
-        if (string.IsNullOrWhiteSpace(model))
-            model = provider == ApiProvider.Gemini ? ChatCompletionClient.GeminiDefaultModel : ChatCompletionClient.DefaultModel;
-        return new(provider, model.Trim(), instruction);
+        return new(provider, AnalysisRequest.ResolveModel(settings, provider), instruction);
     }
 }
 
 /// <summary>One snapshot. Only completed requests are retained across an explicit retry.</summary>
 internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget target, RecordingEntry? recording, bool fromProfile)
+    : AnalysisRequest(new AnalysisSource.Transcript(recording), target.Provider, target.Model)
 {
-    public RecordingEntry? Recording { get; } = recording;
+    public RecordingEntry? Recording => ((AnalysisSource.Transcript)Source).Recording;
     public TranscriptTarget Target { get; } = target;
     public bool FromProfile { get; } = fromProfile;
     internal const int PartSize = 12_000;
@@ -34,8 +32,8 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     private readonly List<string> _summaries = [];
     private int _round;
 
-    public async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
-                                       CancellationToken cancellation)
+    public override async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
+                                                CancellationToken cancellation)
     {
         var (_, model, instruction) = Target;
         while (_parts.Count > 1)

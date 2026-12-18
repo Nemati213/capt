@@ -175,8 +175,7 @@ public sealed class TranscriptionQueue : IAsyncDisposable
             try
             {
                 if (_stop.IsCancellationRequested) continue;
-                var context = job.Stream.Context;
-                var prompt = context.Length > PromptChars ? context[^PromptChars..] : context;
+                var prompt = PromptChars > 0 ? job.Stream.Context : string.Empty;
                 var result = await _recognizer.RecognizeAsync(job.Phrase.Samples, job.Stream.Language,
                                                               prompt.Length > 0 ? prompt : null, _stop.Token);
                 var latency = Stopwatch.GetElapsedTime(job.Queued);
@@ -221,6 +220,7 @@ public sealed class LiveTranscriber : IAsyncDisposable
     private readonly StreamSegmenter _segmenter;
     private readonly Channel<float[]> _audio = Channel.CreateUnbounded<float[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _segmenting;
+    private Exception? _segmentationFailure;
     private readonly StreamWriter? _file;
     private readonly object _lock = new();
     private readonly StringBuilder _context = new();
@@ -250,7 +250,10 @@ public sealed class LiveTranscriber : IAsyncDisposable
 
     internal string Context { get { lock (_lock) return _context.ToString(); } }
 
-    public void OnSamples(ReadOnlySpan<float> interleaved) => _audio.Writer.TryWrite(interleaved.ToArray());
+    public void OnSamples(ReadOnlySpan<float> interleaved)
+    {
+        if (!_audio.Reader.Completion.IsCompleted) _audio.Writer.TryWrite(interleaved.ToArray());
+    }
 
     /// <summary>Ends the stream: cuts the last phrase and waits until every phrase of this stream is recognized.</summary>
     public async Task CompleteAsync()
@@ -260,6 +263,8 @@ public sealed class LiveTranscriber : IAsyncDisposable
         Task idle;
         lock (_lock) idle = _idle.Task;
         await idle.ConfigureAwait(false);
+        if (_segmentationFailure is not null)
+            throw new IOException("Распознавание прервалось. Расшифровка неполная.", _segmentationFailure);
     }
 
     private async Task SegmentAsync()
@@ -273,8 +278,10 @@ public sealed class LiveTranscriber : IAsyncDisposable
         catch (Exception error)
         {
             // Transcription of this stream stops; the recording and the other streams carry on.
-            Fail(error);
+            _segmentationFailure = error;
+            _audio.Writer.TryComplete();
             while (_audio.Reader.TryRead(out _)) { }
+            Fail(error);
         }
     }
 
@@ -298,9 +305,12 @@ public sealed class LiveTranscriber : IAsyncDisposable
         lock (_lock)
         {
             _lines.Add(line);
-            if (_context.Length > 0) _context.Append(' ');
-            _context.Append(line.Text);
-            if (_context.Length > 2000) _context.Remove(0, _context.Length - 1000);
+            if (_queue.PromptChars > 0)
+            {
+                if (_context.Length > 0) _context.Append(' ');
+                _context.Append(line.Text);
+                if (_context.Length > _queue.PromptChars) _context.Remove(0, _context.Length - _queue.PromptChars);
+            }
             _file?.WriteLine(line.ToString());
         }
         LineRecognized?.Invoke(line);

@@ -110,6 +110,62 @@ public class TranscriptFilterTests
 
 public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    private sealed class BrokenVad : IVoiceDetector
+    {
+        public float Probability(float[] frame) => throw new InvalidOperationException("VAD unavailable");
+        public void Reset() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task FatalDetectorErrorClosesInputAndRejectsAnIncompleteTranscript()
+    {
+        var failed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var queue = new TranscriptionQueue(new FakeRecognizer());
+        await using var live = new LiveTranscriber(queue, new BrokenVad(), 16000, 1, "ru");
+        live.Failed += error => failed.TrySetResult(error);
+        var block = new float[PhraseSegmenter.FrameSize];
+        live.OnSamples(block);
+        var error = await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // The independent WAV recorder can keep calling this until the user stops.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++) live.OnSamples(block);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 65536);
+        var failure = await Assert.ThrowsAsync<IOException>(() => live.CompleteAsync());
+        Assert.Same(error, failure.InnerException);
+        Assert.Empty(live.Lines);
+    }
+
+    [Fact]
+    public async Task LiveStreamRetainsEveryPhraseAndMeasuresQueueLatency()
+    {
+        // One utterance at a time: an accelerated replay must not flood the recorder queue.
+        var count = Environment.GetEnvironmentVariable("CAPT_TEST_NATIVE_WAV") == "1" ? 900 : 12;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        using var delivered = new SemaphoreSlim(0);
+        await using var queue = new TranscriptionQueue(new FakeRecognizer());
+        await using var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        live.LineRecognized += _ => delivered.Release();
+        var speech = Enumerable.Repeat(0.3f, 160).ToArray();
+        var silence = new float[160];
+        var before = process.WorkingSet64;
+        for (var i = 0; i < count; i++)
+        {
+            for (var b = 0; b < 600; b++) live.OnSamples(b < 450 ? speech : silence);
+            Assert.True(await delivered.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        await live.CompleteAsync();
+        var lines = live.Lines;
+        Assert.Equal(Enumerable.Range(1, count).Select(i => $"phrase {i}"), lines.Select(line => line.Text));
+        Assert.InRange(lines[^1].End, count * 6 - 1.6, count * 6 - 1);
+        Assert.Empty(live.Context);
+        Assert.Equal(0, queue.Pending);
+        var ms = lines.Select(line => line.Latency.TotalMilliseconds).Order().ToArray();
+        process.Refresh();
+        output.WriteLine($"Phrases {count}, queue + fake recognizer ms: median {ms[count / 2]:F2}, p95 {ms[(int)Math.Ceiling(count * .95) - 1]:F2}, max {ms[^1]:F2}");
+        output.WriteLine($"Working set before {before}, after {process.WorkingSet64}, peak process {process.PeakWorkingSet64} bytes");
+    }
+
     [Fact]
     public async Task LongRecordingUsesBoundedBlocksAndGlobalTimestamps()
     {
@@ -144,8 +200,10 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
             await using var queue = new TranscriptionQueue(fake);
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             var before = process.WorkingSet64;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var lines = await FinalPass.TranscribeBlocksAsync(path, [(0, 290), (290, 310), (310, seconds)],
                 "ru", queue, CancellationToken.None);
+            output.WriteLine($"Final pass with fake recognizer: {clock.Elapsed.TotalSeconds:F2} s");
             process.Refresh();
             output.WriteLine($"Blocks {sizes.Count}, max {sizes.Max() * sizeof(float)} bytes, working set before {before}, peak process {process.PeakWorkingSet64} bytes");
             Assert.Equal(290 * rate, sizes[0]);

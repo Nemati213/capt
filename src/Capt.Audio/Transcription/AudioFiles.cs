@@ -23,7 +23,7 @@ internal static class AudioFiles
         if (samples.WaveFormat.SampleRate != PhraseSegmenter.SampleRate)
             samples = new WdlResamplingSampleProvider(samples, PhraseSegmenter.SampleRate);
         var count = (long)Math.Ceiling(reader.SampleCount * (double)Rate / reader.WaveFormat.SampleRate);
-        var buffer = new float[Math.Min(count, BlockSize)];
+        float[] buffer = [];
         var first = 0;
         for (long offset = 0; offset < count && first < speech.Count;)
         {

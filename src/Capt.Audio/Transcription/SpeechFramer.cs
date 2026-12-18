@@ -48,10 +48,15 @@ public sealed class SpeechFramer
             for (var i = 0; i < produced; i++) _pending.Add(_resampled[i]);
         }
 
-        var result = new List<float[]>();
         var size = PhraseSegmenter.FrameSize;
         var complete = _pending.Count / size;
-        for (var f = 0; f < complete; f++) result.Add(_pending.GetRange(f * size, size).ToArray());
+        var result = new List<float[]>(complete);
+        for (var f = 0; f < complete; f++)
+        {
+            var frame = new float[size];
+            _pending.CopyTo(f * size, frame, 0, size);
+            result.Add(frame);
+        }
         _pending.RemoveRange(0, complete * size);
         return result;
     }

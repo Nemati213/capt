@@ -63,7 +63,7 @@ internal partial class WorkspaceWindow : CaptWindow
     private void OnCaptureScreen(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.CaptureScreen);
     private void OnSend(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.Send);
     private void OnSendTranscript(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.SendTranscript);
-    private void OnCancelTranscript(object sender, RoutedEventArgs e) => _session.CancelTranscript();
+    private void OnCancelAnalysis(object sender, RoutedEventArgs e) => _session.CancelAnalysis();
 }
 
 internal sealed class Negate : IValueConverter

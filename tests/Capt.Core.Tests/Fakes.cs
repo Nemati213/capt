@@ -21,6 +21,7 @@ internal sealed class FakeKeyStore(string key = "") : IApiKeyStore
 internal sealed class FakeClient : IAnalysisClient
 {
     public Func<string>? Respond { get; set; } = () => "ответ";
+    public Func<CancellationToken, Task<string>>? RespondImage { get; set; }
     public Func<CancellationToken, Task<string>>? RespondText { get; set; }
     public List<(string Prompt, string? System, string Model, string Key)> Calls { get; } = [];
     public List<(string Text, string? System, string Model, string Key)> TranscriptCalls { get; } = [];
@@ -36,7 +37,7 @@ internal sealed class FakeClient : IAnalysisClient
                                      CancellationToken cancellationToken = default)
     {
         Calls.Add((prompt, systemPrompt, model, apiKey));
-        return Task.FromResult(Respond!());
+        return RespondImage?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
     }
 }
 

@@ -10,15 +10,22 @@
             <TextBlock x:Name="Status" Text="{Binding ResultStatus}" Style="{StaticResource Header}"
                        AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
         </DockPanel>
+        <Button DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="0,0,0,4" Click="OnCancelWaiting"
+                Content="{Binding WaitingLabel}" ContentStringFormat="{}{0} · Снять все"
+                ToolTip="Отменить только ожидающие запросы"
+                Visibility="{Binding HasWaiting, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding QueueNotice}" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding QueueNotice}" Foreground="{StaticResource WarningBrush}"
+                   Visibility="{Binding QueueNotice, Converter={StaticResource VisibleWhen}}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryError}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
                    Visibility="{Binding SummaryError, Converter={StaticResource VisibleWhen}}" />
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
-                x:Name="CancelTranscriptButton" Content="Отменить запрос" Click="OnCancelTranscript"
-                Visibility="{Binding CanCancelTranscript, Converter={StaticResource VisibleWhen}}" />
+                x:Name="CancelAnalysisButton" Content="Отменить запрос" Click="OnCancelAnalysis"
+                Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
-                x:Name="RetryTranscriptButton" Content="Повторить запрос" Click="OnRetryTranscript"
-                ToolTip="Продолжить с места остановки. Новые фразы в этот запрос не войдут."
-                Visibility="{Binding CanRetryTranscript, Converter={StaticResource VisibleWhen}}" />
+                x:Name="RetryAnalysisButton" Content="{Binding RetryLabel}" Click="OnRetryAnalysis"
+                ToolTip="Повторить исходный запрос с прежними настройками. Уже обработанные части текста пропускаются."
+                Visibility="{Binding CanRetryAnalysis, Converter={StaticResource VisibleWhen}}" />
         <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}">
             <WrapPanel Margin="0,4,0,0">
                 <Button x:Name="HintButton" Content="Читать по строкам" Click="OnHint" Margin="0,0,4,0"

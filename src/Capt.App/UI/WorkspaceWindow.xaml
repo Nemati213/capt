@@ -25,14 +25,14 @@
                         <TextBlock Text="Настройки" />
                     </StackPanel>
                 </Button>
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnCaptureScreen" IsEnabled="{Binding IsIdle}"
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnCaptureScreen" IsEnabled="{Binding CanCapture}"
                         ToolTip="Снять основной экран. Глобальный хоткей указан в меню Capt.">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE722;" />
                         <TextBlock Text="Снять экран" />
                     </StackPanel>
                 </Button>
-                <Button DockPanel.Dock="Right" Click="OnCaptureRegion" IsEnabled="{Binding IsIdle}"
+                <Button DockPanel.Dock="Right" Click="OnCaptureRegion" IsEnabled="{Binding CanCapture}"
                         ToolTip="Выделить область мышью. Глобальный хоткей указан в меню Capt.">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE7A8;" />
@@ -117,7 +117,7 @@
                         <TextBlock Text="Снимок появится здесь перед отправкой." Margin="0,6,0,0"
                                    HorizontalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0"
-                                    IsEnabled="{Binding IsIdle}">
+                                    IsEnabled="{Binding CanCapture}">
                             <Button Style="{StaticResource AccentButton}" Content="Снять область" MinHeight="36"
                                     Padding="16,6" Click="OnCaptureRegion" />
                             <Button Content="Снять экран" MinHeight="36" Padding="16,6" Margin="8,0,0,0"
@@ -134,8 +134,8 @@
             <DockPanel DockPanel.Dock="Bottom" Margin="20,0,20,12">
                 <Button x:Name="SendTranscriptButton" DockPanel.Dock="Right" Click="OnSendTranscript" Style="{StaticResource AccentButton}"
                         Content="Отправить в ИИ" ToolTip="Отправить текущий текст (Ctrl+Alt+G). Длинные записи обрабатываются за несколько запросов." />
-                <Button DockPanel.Dock="Right" Content="Отменить запрос" Click="OnCancelTranscript" Margin="0,0,8,0"
-                        Visibility="{Binding CanCancelTranscript, Converter={StaticResource VisibleWhen}}" />
+                <Button DockPanel.Dock="Right" Content="Отменить запрос" Click="OnCancelAnalysis" Margin="0,0,8,0"
+                        Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
                 <Button DockPanel.Dock="Right" Content="Открыть ответ" Click="OnShowAnswer" Margin="0,0,8,0" />
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Visibility="{Binding IsIdle, Converter={StaticResource VisibleWhen}}">
                     <TextBlock VerticalAlignment="Center" Text="Формат" Margin="0,0,8,0" />
@@ -145,8 +145,8 @@
                           AutomationProperties.Name="Формат ответа ИИ" ToolTip="«По настройкам» использует активную инструкцию или краткое резюме. Выбор действует и для Ctrl+Alt+G." />
                     <TextBlock VerticalAlignment="Center" Text="{Binding Provider}" Foreground="{StaticResource SecondaryTextBrush}" />
                 </StackPanel>
-                <TextBlock VerticalAlignment="Center" Text="{Binding TranscriptProgress}" TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding TranscriptProgress}" />
+                <TextBlock VerticalAlignment="Center" Text="{Binding AnalysisProgress}" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding AnalysisProgress}" />
             </DockPanel>
             <ui:TranscriptionPanel x:Name="Transcription" />
         </DockPanel>

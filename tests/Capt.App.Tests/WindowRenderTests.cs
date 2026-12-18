@@ -243,8 +243,10 @@ public class WindowRenderTests
         });
     }
 
-    [Fact]
-    public async Task TranscriptProgressCancellationAndRetryInAnswerWindow()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProgressCancellationAndRetryInAnswerWindow(bool screenshot)
     {
         await UiThread.Run(async () =>
         {
@@ -257,21 +259,23 @@ public class WindowRenderTests
             try
             {
                 client.Response = new TaskCompletionSource<string>().Task;
-                var running = session.SendTranscriptAsync(new string('а', 16000));
-                Render(window, "transcript-progress.png");
-                Assert.Equal("Часть 1 из 2…", view.Status.Text);
-                Assert.Equal(Visibility.Visible, view.CancelTranscriptButton.Visibility);
-                view.CancelTranscriptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                if (screenshot) await session.CaptureAsync(false);
+                var running = screenshot ? session.SendAsync() : session.SendTranscriptAsync(new string('а', 16000));
+                var source = screenshot ? "screenshot" : "transcript";
+                Render(window, $"{source}-progress.png");
+                Assert.Equal(screenshot ? "Ожидаем ответ OpenRouter…" : "Часть 1 из 2…", view.Status.Text);
+                Assert.Equal(Visibility.Visible, view.CancelAnalysisButton.Visibility);
+                view.CancelAnalysisButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 await running.WaitAsync(TimeSpan.FromSeconds(5));
-                Render(window, "transcript-cancelled.png");
+                Render(window, $"{source}-cancelled.png");
                 Assert.Equal("Запрос отменён", view.Status.Text);
-                Assert.Equal(Visibility.Visible, view.RetryTranscriptButton.Visibility);
-                Assert.Equal(Visibility.Collapsed, view.CancelTranscriptButton.Visibility);
+                Assert.Equal(Visibility.Visible, view.RetryAnalysisButton.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.CancelAnalysisButton.Visibility);
                 client.Response = Task.FromResult("Конспект");
-                view.RetryTranscriptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                view.RetryAnalysisButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 window.UpdateLayout();
                 Assert.Equal("Конспект", view.Body.Text);
-                Assert.Equal(Visibility.Collapsed, view.RetryTranscriptButton.Visibility);
+                Assert.Equal(Visibility.Collapsed, view.RetryAnalysisButton.Visibility);
             }
             finally { window.Close(); }
             return true;
@@ -634,7 +638,7 @@ public class WindowRenderTests
                                          CancellationToken cancellationToken = default) =>
             Fail
                 ? Task.FromException<string>(new ProviderException("OpenRouter отклонил ключ. Проверьте его в настройках Capt."))
-                : Response ?? Task.FromResult("На снимке окно редактора кода с ошибкой компиляции в строке 42. " +
+                : Response?.WaitAsync(cancellationToken) ?? Task.FromResult("На снимке окно редактора кода с ошибкой компиляции в строке 42. " +
                                   "Компилятор не находит идентификатор, потому что переменная объявлена ниже.");
     }
 

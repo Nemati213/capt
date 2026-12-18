@@ -30,9 +30,11 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
     private readonly Forms.ToolStripMenuItem _liveItem;
     private readonly Forms.ToolStripMenuItem _cancelItem;
+    private readonly Forms.ToolStripMenuItem _retryItem;
     private readonly Forms.ToolStripMenuItem _keepLocal;
     private readonly Forms.ToolStripMenuItem _cancelWaiting;
     private readonly RecordingAnalysis _analysis;
+    private readonly Forms.ToolStripMenuItem _queueNotice = new() { Enabled = false };
     private readonly Forms.ToolStripMenuItem _analysisStatus = new() { Enabled = false };
     private readonly RecordingSession _recording;
     private RecordingPhase _phase;
@@ -45,7 +47,8 @@ internal sealed class TrayIcon : IDisposable
         _recording = recording;
         _analysis = analysis;
         _liveItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleLive());
-        _cancelItem = new Forms.ToolStripMenuItem("Отменить анализ текста", null, (_, _) => analysis.CancelCurrent());
+        _cancelItem = new Forms.ToolStripMenuItem("Отменить запрос к ИИ", null, (_, _) => analysis.CancelCurrent());
+        _retryItem = new Forms.ToolStripMenuItem("", null, async (_, _) => await analysis.RetryAsync());
         _keepLocal = new Forms.ToolStripMenuItem("Отключить автоотправку для этой записи", null,
             (_, _) => recording.KeepThisRecordingLocal());
         _cancelWaiting = new Forms.ToolStripMenuItem("Отменить все ожидающие отправки", null,
@@ -81,7 +84,9 @@ internal sealed class TrayIcon : IDisposable
             if (action == CaptAction.SendTranscript)
             {
                 _menu.Items.Add(_analysisStatus);
+                _menu.Items.Add(_queueNotice);
                 _menu.Items.Add(_cancelItem);
+                _menu.Items.Add(_retryItem);
                 _menu.Items.Add(_cancelWaiting);
             }
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
@@ -177,11 +182,16 @@ internal sealed class TrayIcon : IDisposable
         _answerItem.Enabled = state.CanShowAnswer;
         _liveItem.Visible = state.CanShowLive;
         _liveItem.Text = state.IsLiveVisible ? "Скрыть расшифровку" : "Показать расшифровку";
-        _cancelItem.Visible = state.CanCancelTranscript;
+        _cancelItem.Visible = state.CanCancelAnalysis;
+        _retryItem.Visible = state.RetryLabel is not null;
+        _retryItem.Text = state.RetryLabel ?? "";
         _cancelWaiting.Visible = _analysis.WaitingCount > 0;
-        _analysisStatus.Visible = state.TranscriptProgress is not null || _analysis.WaitingCount > 0;
-        _analysisStatus.Text = _analysis.WaitingCount == 0 ? state.TranscriptProgress ?? ""
-            : $"В очереди на анализ записей: {_analysis.WaitingCount}";
+        _analysisStatus.Visible = state.AnalysisProgress is not null || _analysis.WaitingCount > 0;
+        _analysisStatus.Text = _analysis.WaitingCount == 0 ? state.AnalysisProgress ?? ""
+            : $"{state.AnalysisProgress} · В очереди: {_analysis.WaitingCount}";
+        _queueNotice.Visible = state.QueueNotice is not null;
+        _queueNotice.Text = state.QueueNotice is null ? "" : "Проблема при обработке очереди";
+        _queueNotice.ToolTipText = state.QueueNotice ?? "";
         foreach (var (action, item) in _actionItems)
         {
             item.Enabled = state.IsEnabled(action);
@@ -319,8 +329,10 @@ internal sealed record MenuState(
     bool CanShowAnswer,
     bool CanShowLive,
     bool IsLiveVisible,
-    bool CanCancelTranscript,
-    string? TranscriptProgress,
+    bool CanCancelAnalysis,
+    string? RetryLabel,
+    string? AnalysisProgress,
+    string? QueueNotice,
     bool CanScrollAnswer = false,
     bool IsAnswerScrolling = false,
     string? MenuAnswerShortcut = null);

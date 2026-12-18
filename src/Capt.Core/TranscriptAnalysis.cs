@@ -21,20 +21,29 @@ public sealed record TranscriptTarget(ApiProvider Provider, string Model, string
 }
 
 /// <summary>One snapshot. Only completed requests are retained across an explicit retry.</summary>
-internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget target, RecordingEntry? recording, bool fromProfile)
+internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget target, RecordingEntry? recording, bool fromProfile,
+                                        bool afterStop = false)
     : AnalysisRequest(new AnalysisSource.Transcript(recording), target.Provider, target.Model)
 {
-    public RecordingEntry? Recording => ((AnalysisSource.Transcript)Source).Recording;
     public TranscriptTarget Target { get; } = target;
     public bool FromProfile { get; } = fromProfile;
     internal const int PartSize = 12_000;
-    private List<string> _parts = Split(transcript);
+    private readonly string _snapshot = transcript;
+    private readonly bool _afterStop = afterStop;
+    private List<string>? _parts;
+
+    // A final analysis is a separate opt-in, even when it happens to match a live snapshot.
+    internal bool SameRequest(TranscriptAnalysis other) =>
+        _afterStop == other._afterStop && FromProfile == other.FromProfile && Target == other.Target &&
+        Source is AnalysisSource.Transcript a && other.Source is AnalysisSource.Transcript b &&
+        a.Recording?.Stem == b.Recording?.Stem && _snapshot == other._snapshot;
     private readonly List<string> _summaries = [];
     private int _round;
 
     public override async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
                                                 CancellationToken cancellation)
     {
+        _parts ??= Split(_snapshot);
         var (_, model, instruction) = Target;
         while (_parts.Count > 1)
         {

@@ -46,7 +46,7 @@
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,0,12">
                 <Button DockPanel.Dock="Right" Content="В корзину" Foreground="{StaticResource ErrorBrush}"
-                        Click="OnDelete" Margin="8,0,0,0" IsEnabled="{Binding IsIdle}" />
+                        x:Name="DeleteRecording" Click="OnDelete" Margin="8,0,0,0" />
                 <Button DockPanel.Dock="Right" Content="Папка" Click="OnFolder" Margin="8,0,0,0" />
                 <ComboBox x:Name="Versions" DisplayMemberPath="Label" SelectionChanged="OnVersion"
                           AutomationProperties.Name="Текст записи" />

@@ -78,9 +78,9 @@ public static class CaptActions
 
         return action switch
         {
-            CaptAction.CaptureRegion or CaptAction.CaptureScreen => session.Activity is null,
+            CaptAction.CaptureRegion or CaptAction.CaptureScreen => session.CanCapture,
             CaptAction.Send => session.CanSend,
-            CaptAction.SendTranscript => session.IsIdle && !session.IsUpdatingKey,
+            CaptAction.SendTranscript => session.CanQueueText,
             CaptAction.SaveKey => session.CanSaveKey,
             CaptAction.ToggleStealth => session.CanToggleStealth,
             _ => true

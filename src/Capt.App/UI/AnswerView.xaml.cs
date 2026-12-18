@@ -40,9 +40,12 @@ internal partial class AnswerView : UserControl
 
     private void OnTicker(object sender, RoutedEventArgs e) => Ticker.Open();
 
-    private void OnCancelTranscript(object sender, RoutedEventArgs e) =>
-        ((CaptureSession)DataContext).CancelTranscript();
+    private void OnCancelWaiting(object sender, RoutedEventArgs e) =>
+        ((CaptureSession)DataContext).CancelWaiting();
 
-    private async void OnRetryTranscript(object sender, RoutedEventArgs e) =>
-        await ((CaptureSession)DataContext).RetryTranscriptAsync();
+    private void OnCancelAnalysis(object sender, RoutedEventArgs e) =>
+        ((CaptureSession)DataContext).CancelAnalysis();
+
+    private async void OnRetryAnalysis(object sender, RoutedEventArgs e) =>
+        await ((CaptureSession)DataContext).RetryAnalysisAsync();
 }

@@ -36,7 +36,7 @@ public sealed record ProviderConnection(IApiKeyStore Keys, IAnalysisClient Clien
 /// State of the capture, key and answer. All members are used from the UI thread;
 /// awaited work resumes there through the UI synchronization context.
 /// </summary>
-public sealed class CaptureSession : ObservableObject
+public sealed partial class CaptureSession : ObservableObject
 {
     public static readonly TimeSpan FailedStatusDuration = TimeSpan.FromSeconds(5);
 
@@ -55,17 +55,17 @@ public sealed class CaptureSession : ObservableObject
     private bool _isUpdatingKey;
     private string? _keyStoreError;
     private Screenshot? _screenshot;
-    private string? _answer;
-    private CaptureActivity? _activity;
+    private AnalysisResult? _result;
+    private CaptureActivity? _captureActivity;
     private string? _errorMessage;
     private bool _isStealthEnabled;
     private StealthStatus? _stealthStatus;
     private bool _didLoadKey;
     private CancellationTokenSource? _errorReset;
-    private CancellationTokenSource? _transcriptCancellation;
-    private TranscriptAnalysis? _retryTranscript;
-    private string? _transcriptProgress;
-    private bool _transcriptCancelled;
+    private CancellationTokenSource? _analysisCancellation;
+    private AnalysisRequest? _retry;
+    private string? _analysisProgress;
+    private bool _analysisCancelled;
     private string? _savedSummary;
     private string? _summaryError;
     public string? SavedSummary { get => _savedSummary; private set => Set(ref _savedSummary, value); }
@@ -112,8 +112,7 @@ public sealed class CaptureSession : ObservableObject
             Raise(nameof(TickerSpeed));
         }
     }
-    public string DefaultModel => Provider == ApiProvider.Gemini
-        ? ChatCompletionClient.GeminiDefaultModel : ChatCompletionClient.DefaultModel;
+    public string DefaultModel => AnalysisRequest.DefaultModel(Provider);
 
     public bool CanChangeProvider => IsIdle && !IsUpdatingKey && !IsStealthEnabled;
 
@@ -121,13 +120,16 @@ public sealed class CaptureSession : ObservableObject
     {
         if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
         if (Provider == provider || !CanChangeProvider) return;
-        ForgetTranscript();
+        // A profile request keeps its own provider even when the user edits screenshot settings.
+        if (_retry is not TranscriptAnalysis { FromProfile: true })
+        {
+            if (Result?.Source is AnalysisSource.Transcript) ForgetRetry();
+            else ResetAnalysis();
+        }
         ApiKey = "";
         DraftApiKey = "";
         _didLoadKey = false;
         KeyStoreError = null;
-        ErrorMessage = null;
-        Answer = null;
         Provider = provider;
         _settings.Update(settings => settings.Provider = provider);
         Raise(nameof(Provider));
@@ -142,7 +144,7 @@ public sealed class CaptureSession : ObservableObject
         set
         {
             if (value == Model) return;
-            ForgetTranscript();
+            DiscardManualRetry();
             _settings.Update(settings =>
             {
                 if (Provider == ApiProvider.Gemini) settings.GeminiModel = value;
@@ -190,31 +192,20 @@ public sealed class CaptureSession : ObservableObject
         }
     }
 
-    public string? Answer
-    {
-        get => _answer;
-        private set
-        {
-            if (Set(ref _answer, value)) RaiseResult();
-        }
-    }
+    public string? Answer => Result?.Text;
 
-    public CaptureActivity? Activity
+    public AnalysisResult? Result
     {
-        get => _activity;
+        get => _result;
         private set
         {
-            if (!Set(ref _activity, value)) return;
-            Raise(nameof(CanSend));
-            Raise(nameof(CanToggleStealth));
-            Raise(nameof(IsIdle));
-            Raise(nameof(CanChangeProvider));
-            Raise(nameof(IsSelecting));
-            Raise(nameof(IsCapturing));
-            Raise(nameof(IsSending));
+            if (!Set(ref _result, value)) return;
+            Raise(nameof(Answer));
             RaiseResult();
         }
     }
+
+    public CaptureActivity? Activity => _captureActivity ?? (IsSending ? CaptureActivity.Sending : null);
 
     public string? ErrorMessage
     {
@@ -229,24 +220,27 @@ public sealed class CaptureSession : ObservableObject
     {
         CaptureActivity.Selecting => "Выбор области…",
         CaptureActivity.Capturing => "Захват снимка…",
-        CaptureActivity.Sending => _transcriptProgress ?? $"Ожидаем ответ {Provider}…",
-        _ when _transcriptCancelled => "Запрос отменён",
+        CaptureActivity.Sending => _analysisProgress ?? "Отправка…",
+        _ when !IsStealthEnabled && _batch.Count > 1 => $"Обработано запросов: {_batch.Count}",
+        _ when _analysisCancelled => "Запрос отменён",
         _ when ErrorMessage is not null => "Ошибка",
         _ when Answer is not null && SavedSummary is not null => "Конспект сохранён в истории",
+        _ when Result?.Source is AnalysisSource.Screen shot && shot.Image != Screenshot => "Ответ по предыдущему снимку",
         _ when Answer is not null => "Ответ готов",
         _ when Screenshot is not null => "Снимок готов к отправке",
         _ => "Ожидание снимка"
     };
 
-    public string ResultText => IsIdle ? ErrorMessage ?? Answer ?? "" : "";
+    public string ResultText => !IsIdle ? "" : BatchText ?? ErrorMessage ?? Answer ?? "";
 
     private void RaiseResult()
     {
         Raise(nameof(ResultStatus));
         Raise(nameof(ResultText));
-        Raise(nameof(CanCancelTranscript));
-        Raise(nameof(CanRetryTranscript));
-        Raise(nameof(TranscriptProgress));
+        Raise(nameof(CanCancelAnalysis));
+        Raise(nameof(CanRetryAnalysis));
+        Raise(nameof(AnalysisProgress));
+        Raise(nameof(RetryLabel));
     }
 
     public bool IsStealthEnabled
@@ -267,15 +261,22 @@ public sealed class CaptureSession : ObservableObject
     public bool HasKey => ApiKey.Length > 0;
     public string TrimmedDraftKey => DraftApiKey.Trim();
     public bool CanSaveKey => !IsUpdatingKey && TrimmedDraftKey != ApiKey;
-    public bool CanSend => Screenshot is not null && HasKey && !IsUpdatingKey && Activity is null;
+    public bool CanSend => Screenshot is { } image && HasKey && !IsUpdatingKey && _captureActivity is null &&
+                           !_stopping && WaitingCount < MaxWaiting && !ImageSubmitted(image);
     public bool CanToggleStealth => IsIdle && !IsUpdatingKey;
-    public bool IsIdle => Activity is null;
+    public bool IsIdle => Activity is null && !HasWaiting;
     public bool IsSelecting => Activity == CaptureActivity.Selecting;
     public bool IsCapturing => Activity == CaptureActivity.Capturing;
-    public bool IsSending => Activity == CaptureActivity.Sending;
-    public bool CanCancelTranscript => _transcriptCancellation is { IsCancellationRequested: false };
-    public bool CanRetryTranscript => _retryTranscript is not null && CaptAction.SendTranscript.IsEnabled(this);
-    public string? TranscriptProgress => _transcriptProgress;
+    public bool IsSending => _active is not null;
+    public bool CanCancelAnalysis => _analysisCancellation is { IsCancellationRequested: false };
+    public bool CanRetryAnalysis => !_stopping && _retry is not null && IsIdle && !IsUpdatingKey;
+    public string? AnalysisProgress => _analysisProgress;
+    public string? RetryLabel => _retry switch
+    {
+        ScreenshotAnalysis image => $"Повторить анализ снимка · {image.Provider}",
+        TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
+        _ => null
+    };
 
     public IReadOnlyList<SystemPrompt> SystemPrompts => _settings.Current.SystemPrompts.Prompts;
 
@@ -309,7 +310,7 @@ public sealed class CaptureSession : ObservableObject
     {
         var old = ActiveSystemPrompt?.Text;
         _settings.Update(settings => change(settings.SystemPrompts));
-        if (SelectedTemplate.Instruction is null && old != ActiveSystemPrompt?.Text) ForgetTranscript();
+        if (SelectedTemplate.Instruction is null && old != ActiveSystemPrompt?.Text) DiscardManualRetry();
         Raise(nameof(SystemPrompts));
         Raise(nameof(ActiveSystemPrompt));
     }
@@ -317,7 +318,6 @@ public sealed class CaptureSession : ObservableObject
     public void ToggleStealth()
     {
         if (!CanToggleStealth) return;
-        ForgetTranscript();
         IsStealthEnabled = !IsStealthEnabled;
         _settings.Update(settings => settings.StealthMode = IsStealthEnabled);
         CancelErrorReset();
@@ -359,67 +359,71 @@ public sealed class CaptureSession : ObservableObject
         finally
         {
             IsUpdatingKey = false;
+            StartWaiting();
         }
     }
 
     /// <summary>Captures the screen or a region. Returns whether to present the workspace afterwards.</summary>
     public async Task<bool> CaptureAsync(bool selectRegion)
     {
-        if (Activity is not null) return false;
-        ForgetTranscript();
+        if (!CanCapture) return false;
         var stealth = IsStealthEnabled;
-        if (stealth)
+        var concurrent = IsSending || HasWaiting;
+        _captureActivity = selectRegion ? CaptureActivity.Selecting : CaptureActivity.Capturing;
+        if (stealth && !concurrent)
         {
             CancelErrorReset();
             StealthStatus = selectRegion ? Core.StealthStatus.Waiting : Core.StealthStatus.Sending;
         }
-        Activity = selectRegion ? CaptureActivity.Selecting : CaptureActivity.Capturing;
+        RaiseActivity();
 
+        Task? send = null;
         try
         {
             CaptureRegion? region = null;
             if (selectRegion)
             {
-                // Stealth Mode always selects without dimming, a frame or a hint, whatever the provider.
-                var selection = await _regionPicker.SelectAsync(stealth, dragging =>
+                region = await _regionPicker.SelectAsync(stealth, dragging =>
                 {
-                    if (stealth) StealthStatus = dragging ? Core.StealthStatus.Dragging : Core.StealthStatus.Waiting;
+                    if (stealth && !concurrent)
+                        StealthStatus = dragging ? Core.StealthStatus.Dragging : Core.StealthStatus.Waiting;
                 });
-                if (selection is null)
+                if (region is null || _stopping)
                 {
-                    if (stealth) StealthStatus = null;
+                    if (stealth && !concurrent) StealthStatus = null;
                     return false;
                 }
-                region = selection;
-                Activity = CaptureActivity.Capturing;
+                _captureActivity = CaptureActivity.Capturing;
+                RaiseActivity();
             }
 
-            if (stealth) StealthStatus = Core.StealthStatus.Sending;
-            ErrorMessage = null;
+            if (stealth && !concurrent) StealthStatus = Core.StealthStatus.Sending;
             var image = await _screenCapture.TakeScreenshotAsync(region);
+            if (_stopping) return false;
             Screenshot = image;
-            Answer = null;
-
-            if (stealth)
-            {
-                await LoadApiKeyIfNeededAsync();
-                if (HasKey) await RequestAnswerAsync(image);
-                else ErrorMessage = KeyStoreError ?? $"Сохраните ключ {Provider} в настройках Capt.";
-            }
+            if (stealth) send = SendScreenshotAsync(image);
+            else if (!concurrent) ResetAnalysis();
         }
         catch (Exception error)
         {
-            Screenshot = null;
-            Answer = null;
-            ErrorMessage = $"Не удалось сделать снимок. {error.Message}";
+            var message = $"Не удалось сделать снимок. {error.Message}";
+            if (concurrent) QueueNotice = message;
+            else
+            {
+                Screenshot = null;
+                ResetAnalysis();
+                ErrorMessage = message;
+                if (stealth) FinishStealthRequest();
+            }
         }
         finally
         {
-            Activity = null;
+            _captureActivity = null;
+            StartWaiting();
+            RaiseActivity();
         }
-
-        if (stealth) FinishStealthRequest();
-        return !stealth;
+        if (send is not null) await send;
+        return !stealth && !_stopping;
     }
 
     private void FinishStealthRequest()
@@ -433,20 +437,12 @@ public sealed class CaptureSession : ObservableObject
         }
     }
 
-    public async Task SendAsync()
-    {
-        if (!CanSend || Screenshot is not { } screenshot) return;
-        ForgetTranscript();
-        ErrorMessage = null;
-        try
-        {
-            await RequestAnswerAsync(screenshot);
-        }
-        finally
-        {
-            Activity = null;
-        }
-    }
+    public Task SendAsync() => CanSend && Screenshot is { } image
+        ? SendScreenshotAsync(image) : Task.CompletedTask;
+
+    private Task SendScreenshotAsync(Screenshot image) =>
+        EnqueueAnalysis(new ScreenshotAnalysis(image, Provider, AnalysisRequest.ResolveModel(_settings.Current, Provider),
+                                                 Prompt, ActiveSystemPrompt?.Text));
 
     public IReadOnlyList<TranscriptTemplate> TranscriptTemplates => TranscriptTemplate.All;
 
@@ -458,90 +454,116 @@ public sealed class CaptureSession : ObservableObject
         {
             if (value is null || value == SelectedTemplate || !TranscriptTemplates.Contains(value) || !IsIdle) return;
             _settings.Update(settings => settings.TranscriptTemplateId = value.Id);
-            ForgetTranscript();
+            DiscardManualRetry();
             Raise();
         }
     }
 
     public TranscriptTarget ManualTarget => TranscriptTarget.Create(_settings.Current, Provider, SelectedTemplate);
-    private string ModelId => string.IsNullOrWhiteSpace(Model) ? DefaultModel : Model.Trim();
 
     public Task SendTranscriptAsync(string transcript, RecordingEntry? recording = null)
     {
         if (!CaptAction.SendTranscript.IsEnabled(this)) return Task.CompletedTask;
-        ForgetTranscript();
         if (string.IsNullOrWhiteSpace(transcript))
         {
-            Answer = null;
-            ErrorMessage = "Пока нет распознанных фраз.";
+            if (IsIdle)
+            {
+                ResetAnalysis();
+                ErrorMessage = "Пока нет распознанных фраз.";
+            }
             return Task.CompletedTask;
         }
-        return RunTranscriptAsync(new TranscriptAnalysis(transcript, ManualTarget, recording, fromProfile: false));
+        return EnqueueAnalysis(new TranscriptAnalysis(transcript, ManualTarget, recording, fromProfile: false));
     }
 
-    public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target)
+    public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target) =>
+        QueueProfileTranscript(transcript, recording, target, afterStop: false);
+
+    public Task SendFinalTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target,
+                                         Action onStarting) =>
+        QueueProfileTranscript(transcript, recording, target, afterStop: true, onStarting);
+
+    private Task QueueProfileTranscript(string transcript, RecordingEntry recording, TranscriptTarget target,
+                                        bool afterStop, Action? starting = null)
     {
-        if (!IsIdle || IsUpdatingKey || string.IsNullOrWhiteSpace(transcript) || !Enum.IsDefined(target.Provider))
+        if (string.IsNullOrWhiteSpace(transcript) || !Enum.IsDefined(target.Provider))
             return Task.CompletedTask;
-        ForgetTranscript();
-        return RunTranscriptAsync(new TranscriptAnalysis(transcript, target, recording, fromProfile: true));
+        var job = new TranscriptAnalysis(transcript, target, recording, fromProfile: true, afterStop);
+        return EnqueueAnalysis(job, starting);
     }
 
     public void RecordingRemoved(RecordingEntry recording)
     {
-        if (_retryTranscript?.Recording?.Stem == recording.Stem ||
-            SavedSummary?.StartsWith(recording.Stem + ".summary-", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            ForgetTranscript();
-            Answer = null;
-            ErrorMessage = null;
-        }
+        RemoveWaiting(recording);
+        if (_batch.RemoveAll(item => item.Recording == recording.Stem) > 0) RaiseResult();
+        if (UsesRecording(_retry?.Source, recording)) ForgetRetry();
+        if (UsesRecording(Result?.Source, recording))
+            ResetAnalysis(keepRetry: true);
     }
 
-    public Task RetryTranscriptAsync() =>
-        CanRetryTranscript && _retryTranscript is { } retry ? RunTranscriptAsync(retry) : Task.CompletedTask;
+    public Task RetryAnalysisAsync() =>
+        CanRetryAnalysis && _retry is { } retry ? EnqueueAnalysis(retry) : Task.CompletedTask;
 
-    public void CancelTranscript()
+    public void CancelAnalysis()
     {
-        if (!CanCancelTranscript) return;
-        _transcriptCancellation!.Cancel();
-        if (_transcriptCancellation is not null) ReportTranscript("Отменяю запрос…");
+        if (_analysisCancellation is not { IsCancellationRequested: false } cancellation) return;
+        cancellation.Cancel();
+        if (_analysisCancellation == cancellation) ReportAnalysis("Отменяю запрос…");
     }
 
-    private void ReportTranscript(string message)
+    private void ReportAnalysis(string message)
     {
-        _transcriptProgress = message;
+        _analysisProgress = message;
         RaiseResult();
     }
 
-    private void ForgetTranscript()
+    private void DiscardManualRetry()
     {
+        if (_retry is TranscriptAnalysis { FromProfile: false }) ForgetRetry();
+    }
+
+    private void ForgetRetry()
+    {
+        _retry = null;
+        QueueNotice = null;
+        if (IsIdle && Result is null) ResetAnalysis();
+        else RaiseResult();
+    }
+
+    private void ResetAnalysis(bool keepRetry = false)
+    {
+        if (!keepRetry)
+        {
+            _retry = null;
+            _batch.Clear();
+            QueueNotice = null;
+        }
+        _analysisCancelled = false;
         SavedSummary = null;
         SummaryError = null;
-        _retryTranscript = null;
-        _transcriptCancelled = false;
+        Result = null;
+        ErrorMessage = null;
         RaiseResult();
     }
 
-    private async Task RunTranscriptAsync(TranscriptAnalysis job)
+    private async Task RunAnalysisAsync(AnalysisRequest job, Action? starting)
     {
         using var cancellation = new CancellationTokenSource();
-        _transcriptCancellation = cancellation;
-        _retryTranscript = null;
-        _transcriptCancelled = false;
-        var provider = job.Target.Provider;
+        var provider = job.Provider;
         var connection = ConnectionFor(provider);
-        _transcriptProgress = $"Ожидаем ответ {provider}…";
+        _analysisCancellation = cancellation;
+        _analysisProgress = $"Ожидаем ответ {provider}…";
         if (IsStealthEnabled)
         {
             CancelErrorReset();
             StealthStatus = Core.StealthStatus.Sending;
         }
-        Activity = CaptureActivity.Sending;
-        Answer = null;
-        ErrorMessage = null;
+        ResetAnalysis(keepRetry: true);
+        RaiseActivity();
         try
         {
+            starting?.Invoke();
+            cancellation.Token.ThrowIfCancellationRequested();
             string key;
             if (provider == Provider)
             {
@@ -557,13 +579,13 @@ public sealed class CaptureSession : ObservableObject
             if (string.IsNullOrWhiteSpace(key))
                 throw new ProviderException((provider == Provider ? KeyStoreError : null) ??
                     $"Сохраните ключ {provider} в настройках Capt.");
-            var answer = await job.RunAsync(connection.Client, key, ReportTranscript, cancellation.Token);
+            var answer = await job.RunAsync(connection.Client, key, ReportAnalysis, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            Answer = answer;
-            if (job.Recording is { } recording)
+            _analysisCancellation = null;
+            Result = new AnalysisResult(job.Source, provider, job.Model, answer);
+            if (job.Source is AnalysisSource.Transcript { Recording: { } recording })
             {
-                _transcriptCancellation = null;
-                ReportTranscript("Сохраняю конспект…");
+                ReportAnalysis("Сохраняю конспект…");
                 try { SavedSummary = await recording.SaveSummaryAsync(answer); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
@@ -572,9 +594,9 @@ public sealed class CaptureSession : ObservableObject
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (Exception) when (cancellation.IsCancellationRequested)
         {
-            _transcriptCancelled = true;
+            _analysisCancelled = true;
         }
         catch (Exception error)
         {
@@ -582,30 +604,18 @@ public sealed class CaptureSession : ObservableObject
         }
         finally
         {
-            if (Answer is null && (job.FromProfile || job.Target == ManualTarget))
-                _retryTranscript = job;
-            _transcriptProgress = null;
-            _transcriptCancellation = null;
-            Activity = null;
+            RememberOutcome(job);
+            if (!_stopping && Result is null && (job is not TranscriptAnalysis { FromProfile: false } manual ||
+                                   manual.Target == ManualTarget))
+                _retry = job;
+            if (HasWaiting && (Result is null || SummaryError is not null))
+            {
+                var source = job is ScreenshotAnalysis ? "Снимок" : "Расшифровка";
+                QueueNotice = $"{source} · {provider} · {ErrorMessage ?? SummaryError ?? "Запрос отменён"}";
+            }
+            _analysisProgress = null;
+            _analysisCancellation = null;
             if (IsStealthEnabled) FinishStealthRequest();
-        }
-    }
-
-    private Task RequestAnswerAsync(Screenshot screenshot) =>
-        RequestAnswerAsync(model => Connection.Client.AnalyzeAsync(screenshot.Jpeg, Prompt, ActiveSystemPrompt?.Text, model, ApiKey));
-
-    private async Task RequestAnswerAsync(Func<string, Task<string>> request)
-    {
-        Activity = CaptureActivity.Sending;
-        Answer = null;
-        ErrorMessage = null;
-        try
-        {
-            Answer = await request(ModelId);
-        }
-        catch (Exception error)
-        {
-            ErrorMessage = error.Message;
         }
     }
 
@@ -642,6 +652,6 @@ public sealed class CaptureSession : ObservableObject
         Raise(nameof(TrimmedDraftKey));
         Raise(nameof(CanSaveKey));
         Raise(nameof(CanSend));
-        Raise(nameof(CanRetryTranscript));
+        Raise(nameof(CanRetryAnalysis));
     }
 }

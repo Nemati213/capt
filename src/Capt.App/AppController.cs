@@ -48,7 +48,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         var gemini = new ProviderConnection(new CredentialKeyStore(CredentialKeyStore.GeminiTarget),
                                             new ChatCompletionClient(ApiProvider.Gemini));
         _session = new CaptureSession(_settings, openRouter, gemini, new GdiScreenCapture(), new RegionPicker());
-        _analysis = new RecordingAnalysis(_session, _recording, PrepareTranscriptAnswer);
+        _analysis = new RecordingAnalysis(_session, _recording, PrepareAnalysisAnswer);
         _ticker = new TickerPresenter(_session);
         _shortcuts = new GlobalShortcuts(_hotkeys);
         _recording.Changed += OnRecordingChanged;
@@ -90,7 +90,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine.Dismiss();
     }
 
-    private void PrepareTranscriptAnswer()
+    private void PrepareAnalysisAnswer()
     {
         if (_session.IsStealthEnabled) CancelStealthChord();
         else ShowAnswerWindow();
@@ -335,8 +335,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
         CanShowLive: _session.IsStealthEnabled && _recording.CurrentRecording is not null &&
                      _recording.Phase != RecordingPhase.Starting,
         IsLiveVisible: _liveWindow is { IsVisible: true },
-        CanCancelTranscript: _session.CanCancelTranscript,
-        TranscriptProgress: _session.TranscriptProgress,
+        CanCancelAnalysis: _session.CanCancelAnalysis,
+        RetryLabel: !_quitting && _session.CanRetryAnalysis ? _session.RetryLabel : null,
+        AnalysisProgress: _session.AnalysisProgress,
+        QueueNotice: _session.QueueNotice,
         CanScrollAnswer: _statusButton.AvailableAnswer is not null,
         IsAnswerScrolling: _statusButton.ScrollingText is not null,
         MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut);
@@ -349,7 +351,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _quitting = true;
         _sourceWindow?.Hide();
         _analysis.Dispose();
-        _session.CancelTranscript();
+        _session.StopAnalysis();
         await _recording.FinishAsync();
         CaptWindow.IsQuitting = true;
         Dispose();
@@ -358,6 +360,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     public void Dispose()
     {
+        _session.StopAnalysis();
         _analysis.Dispose();
         _recording.Changed -= OnRecordingChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;

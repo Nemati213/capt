@@ -1,0 +1,153 @@
+namespace Capt.Core;
+
+// Session mutations and continuations run on the UI thread. Only the provider is serialized.
+public sealed partial class CaptureSession
+{
+    private sealed record PendingAnalysis(AnalysisRequest Job, Action? Starting)
+    {
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public const int MaxWaiting = 8;
+    private readonly Queue<PendingAnalysis> _waiting = new();
+    private AnalysisRequest? _active;
+    private bool _draining;
+    private bool _stopping;
+    private string? _queueNotice;
+
+    // The regular answer view would otherwise immediately overwrite each completed response.
+    // Keep only text from the current batch, with no image data or credentials.
+    private sealed record Outcome(string? Recording, string Body);
+    private readonly List<Outcome> _batch = [];
+
+    private string? BatchText => !IsStealthEnabled && _batch.Count > 0
+        ? string.Join("\n\n", _batch.Select(item => item.Body)) : null;
+
+    private void RememberOutcome(AnalysisRequest job)
+    {
+        if (IsStealthEnabled || (_batch.Count == 0 && !HasWaiting)) return;
+        var recording = (job.Source as AnalysisSource.Transcript)?.Recording;
+        var source = job is ScreenshotAnalysis ? "Снимок" : "Расшифровка";
+        var text = ErrorMessage ?? Answer ?? "Запрос отменён";
+        if (_batch.Count == MaxWaiting + 1) _batch.RemoveAt(0);
+        _batch.Add(new(recording?.Stem, $"{source} · {job.Provider}\n{text}"));
+    }
+
+    public int WaitingCount => _waiting.Count;
+    public bool HasWaiting => WaitingCount != 0;
+    public string? WaitingLabel => HasWaiting ? $"В очереди на анализ: {WaitingCount}" : null;
+    public string? QueueNotice { get => _queueNotice; private set => Set(ref _queueNotice, value); }
+    public bool CanCapture => !_stopping && _captureActivity is null && (!IsStealthEnabled || WaitingCount < MaxWaiting);
+    public bool CanQueueText => !_stopping && !IsSelecting && WaitingCount < MaxWaiting;
+
+    private bool ImageSubmitted(Screenshot image) =>
+        _active?.Source is AnalysisSource.Screen current && current.Image == image ||
+        _waiting.Any(item => item.Job.Source is AnalysisSource.Screen screen && screen.Image == image);
+
+    private static bool UsesRecording(AnalysisSource? source, RecordingEntry entry) =>
+        source is AnalysisSource.Transcript { Recording: { } recording } &&
+        string.Equals(recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase);
+
+    public bool CanRemoveRecording(RecordingEntry entry) => !IsSelecting && !UsesRecording(_active?.Source, entry);
+
+    private void RaiseActivity()
+    {
+        Raise(nameof(Activity));
+        Raise(nameof(IsIdle));
+        Raise(nameof(IsSelecting));
+        Raise(nameof(IsCapturing));
+        Raise(nameof(IsSending));
+        Raise(nameof(CanSend));
+        Raise(nameof(CanCapture));
+        Raise(nameof(CanQueueText));
+        Raise(nameof(CanChangeProvider));
+        Raise(nameof(CanToggleStealth));
+        Raise(nameof(WaitingCount));
+        Raise(nameof(HasWaiting));
+        Raise(nameof(WaitingLabel));
+        RaiseResult();
+    }
+
+    private Task EnqueueAnalysis(AnalysisRequest job, Action? starting = null)
+    {
+        if (_stopping) return Task.CompletedTask;
+        if (job is TranscriptAnalysis text &&
+            ((_active is TranscriptAnalysis current && current.SameRequest(text)) ||
+             _waiting.Any(item => item.Job is TranscriptAnalysis pending && pending.SameRequest(text))))
+            return Task.CompletedTask;
+        if (_waiting.Count >= MaxWaiting)
+        {
+            QueueNotice = job is ScreenshotAnalysis
+                ? "Очередь заполнена. Снимок не отправлен."
+                : "Очередь заполнена. Текст не отправлен. Его можно отправить из истории.";
+            return Task.CompletedTask;
+        }
+        if (_active is null && !HasWaiting)
+        {
+            _retry = null;
+            _batch.Clear();
+            QueueNotice = null;
+        }
+        var item = new PendingAnalysis(job, starting);
+        _waiting.Enqueue(item);
+        if (_draining || IsUpdatingKey || _captureActivity is not null) RaiseActivity();
+        else StartWaiting();
+        return item.Completion.Task;
+    }
+
+    public void CancelWaiting() => RemoveWaiting(null);
+
+    private void RemoveWaiting(RecordingEntry? entry)
+    {
+        if (!HasWaiting) return;
+        var count = _waiting.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var item = _waiting.Dequeue();
+            if (entry is null || UsesRecording(item.Job.Source, entry)) item.Completion.TrySetResult();
+            else _waiting.Enqueue(item);
+        }
+        RaiseActivity();
+    }
+
+    public void StopAnalysis()
+    {
+        _stopping = true;
+        CancelWaiting();
+        CancelAnalysis();
+    }
+
+    private void StartWaiting()
+    {
+        if (!_draining && HasWaiting && !IsUpdatingKey && _captureActivity is null && !_stopping)
+            _ = DrainAsync();
+    }
+
+    private async Task DrainAsync()
+    {
+        _draining = true;
+        try
+        {
+            while (!_stopping && !IsUpdatingKey && _captureActivity is null && _waiting.TryDequeue(out var item))
+            {
+                _active = item.Job;
+                try
+                {
+                    await RunAnalysisAsync(item.Job, item.Starting);
+                }
+                catch (Exception error)
+                {
+                    // Provider failures are handled by RunAnalysisAsync. Surface unexpected presentation errors.
+                    item.Completion.TrySetException(error);
+                }
+                finally
+                {
+                    _active = null;
+                    RaiseActivity();
+                    item.Completion.TrySetResult();
+                }
+            }
+        }
+        finally { _draining = false; }
+    }
+}

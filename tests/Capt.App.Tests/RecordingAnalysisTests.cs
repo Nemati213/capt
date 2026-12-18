@@ -109,10 +109,38 @@ public sealed class RecordingAnalysisTests
             Assert.Equal("text-model", call.Model);
             Assert.Contains("формулы", call.Instruction);
             Assert.Equal("Ответ по записи", rig.Capture.Answer);
+            var source = Assert.IsType<AnalysisSource.Transcript>(rig.Capture.Result!.Source);
+            Assert.Same(rig.Recording.CurrentRecording, source.Recording);
             Assert.Equal(stealth ? StealthStatus.Ready : (StealthStatus?)null, rig.Capture.StealthStatus);
             Assert.StartsWith(rig.Recording.CurrentRecording!.Stem + ".summary-", rig.Capture.SavedSummary);
             Assert.Contains("Ответ по записи", File.ReadAllText(rig.Capture.SavedSummary!));
         });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TrayCanCancelAndRetryScreenshotWhileRecording(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, analyze: false);
+        await rig.StartAsync();
+        await rig.Capture.LoadApiKeyIfNeededAsync();
+        rig.Screens.ScreenshotAnswer = new();
+        if (!stealth) await rig.Capture.CaptureAsync(false);
+        Task running = stealth ? rig.Capture.CaptureAsync(false) : rig.Capture.SendAsync();
+        rig.Analysis.CancelCurrent();
+        rig.Fake.Publish!(FakeRecording.Phrase);
+        rig.Screens.ScreenshotAnswer.SetResult("Запоздалый ответ");
+        await running;
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Assert.Null(rig.Capture.Result);
+        Assert.True(rig.Capture.CanRetryAnalysis);
+        rig.Screens.ScreenshotAnswer = null;
+        await rig.Analysis.RetryAsync();
+        Assert.Equal("Снимок", rig.Capture.Answer);
+        Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
+        Assert.Contains(FakeRecording.Phrase.Text, rig.Recording.CurrentTranscript);
+        Assert.Empty(rig.Text.Calls);
+    });
 
     [Fact]
     public Task ExplicitLiveSendUsesOnlyReadyPhrasesAndKeepsRecording() => UiThread.Run(async () =>
@@ -183,6 +211,56 @@ public sealed class RecordingAnalysisTests
         Assert.Empty(rig.Text.Calls);
         Assert.Empty(rig.Screens.Calls);
     });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task ScreenshotInterruptionPreservesQueuedSnapshotAndLaterPhrases(bool stealth, bool cancel) =>
+        UiThread.Run(async () =>
+        {
+            await using var rig = new Rig(stealth, analyze: true);
+            await rig.StartAsync();
+            await rig.Capture.LoadApiKeyIfNeededAsync();
+            rig.Fake.Publish!(FakeRecording.Phrase);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            var original = rig.Recording.CurrentTranscript;
+            rig.Screens.ScreenshotAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!stealth) await rig.Capture.CaptureAsync(false);
+            Task image = stealth ? rig.Capture.CaptureAsync(false) : rig.Capture.SendAsync();
+            var manual = rig.Analysis.SendCurrentAsync();
+            await rig.Analysis.SendCurrentAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            var later = FakeRecording.Phrase with { Start = 2, End = 3, Text = "После снимка" };
+            rig.Fake.Publish(later);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Equal(1, rig.Capture.WaitingCount);
+            Assert.Empty(rig.Text.Calls);
+            Assert.Empty(rig.Screens.Calls);
+            if (cancel)
+            {
+                rig.Analysis.CancelCurrent();
+                rig.Screens.ScreenshotAnswer.SetResult("Запоздалый результат");
+            }
+            else rig.Screens.ScreenshotAnswer.SetException(new ProviderException("Нет сети"));
+            await Task.WhenAll(image, manual).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(original, Assert.Single(stealth ? rig.Text.Calls : rig.Screens.Calls).Text);
+            Assert.Contains(cancel ? "отменён" : "Нет сети", rig.Capture.QueueNotice);
+            Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
+            Assert.Equal(0, rig.Fake.Stops);
+            Assert.Contains(later.Text, rig.Recording.CurrentTranscript);
+            var last = later with { Start = 4, End = 5, Text = "Последняя фраза" };
+            rig.Fake.Publish(last);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Contains(last.Text, rig.Recording.CurrentTranscript);
+            rig.Fake.Lines = [FakeRecording.Phrase, later, last];
+            await rig.Recording.ToggleAsync();
+            await rig.Analysis.CurrentRequest.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, rig.Fake.Stops);
+            Assert.Equal(string.Join(Environment.NewLine, rig.Fake.Lines), rig.Text.Calls.Last().Text);
+            Assert.Equal(2, rig.Text.Calls.Count + rig.Screens.Calls.Count);
+            Assert.True(rig.Capture.IsIdle);
+        });
 
     [Theory]
     [InlineData("send")]

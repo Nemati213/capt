@@ -119,6 +119,7 @@ internal partial class HistoryPanel : UserControl
 
     private void UpdateActions()
     {
+        DeleteRecording.IsEnabled = Entry is { } entry && Session.CanRemoveRecording(entry);
         Export.IsEnabled = !string.IsNullOrWhiteSpace(_text);
         FormatRow.Visibility = Document is { IsSummary: false } ? Visibility.Visible : Visibility.Collapsed;
         Analyze.IsEnabled = Export.IsEnabled && Document is { IsSummary: false } &&
@@ -171,7 +172,7 @@ internal partial class HistoryPanel : UserControl
 
     private void OnDelete(object sender, RoutedEventArgs e)
     {
-        if (Entry is not { } entry || !Session.IsIdle) return;
+        if (Entry is not { } entry || !Session.CanRemoveRecording(entry)) return;
         try
         {
             var files = entry.FilesForRemoval();
@@ -180,7 +181,7 @@ internal partial class HistoryPanel : UserControl
                 $"Переместить запись от {entry.Title} в корзину?\n\n" +
                 string.Join("\n", files.Select(Path.GetFileName)), "Удаление записи",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (choice != MessageBoxResult.Yes || !Session.IsIdle || entry != Entry) return;
+            if (choice != MessageBoxResult.Yes || !Session.CanRemoveRecording(entry) || entry != Entry) return;
             if (!files.SequenceEqual(entry.FilesForRemoval()))
                 throw new IOException("Состав записи изменился. Обновите список.");
             foreach (var path in files)

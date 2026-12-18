@@ -96,7 +96,7 @@ public sealed class RecordingHistoryTests : IDisposable
         Assert.Single(entry.Documents());
         Create("Capt/2026-12-16_12-21-10_500_999.txt", "вторая запись");
         harness.Client.Respond = () => "ответ первой записи";
-        await session.RetryTranscriptAsync();
+        await session.RetryAnalysisAsync();
         Assert.Equal(session.SavedSummary, Assert.Single(entry.Documents().Where(d => d.IsSummary)).Path);
         Assert.Single(List().First().Documents());
         Assert.Equal("ответ первой записи", session.Answer);
@@ -116,7 +116,7 @@ public sealed class RecordingHistoryTests : IDisposable
         await session.SendTranscriptAsync("пример", entry);
         Assert.Equal("результат", session.ResultText);
         Assert.NotNull(session.SummaryError);
-        Assert.False(session.CanRetryTranscript);
+        Assert.False(session.CanRetryAnalysis);
         Assert.Null(session.SavedSummary);
         Assert.Single(harness.Client.TranscriptCalls);
         Assert.Empty(Directory.GetFiles(entry.Folder));
@@ -131,10 +131,10 @@ public sealed class RecordingHistoryTests : IDisposable
         var session = rig.Create();
         rig.Client.Respond = () => throw new ProviderException("лимит");
         await session.SendTranscriptAsync("список вопросов", entry);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         session.RecordingRemoved(entry);
-        await session.RetryTranscriptAsync();
-        Assert.False(session.CanRetryTranscript);
+        await session.RetryAnalysisAsync();
+        Assert.False(session.CanRetryAnalysis);
         Assert.Single(rig.Client.TranscriptCalls);
     }
 

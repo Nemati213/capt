@@ -42,16 +42,16 @@ public class TranscriptAnalysisTests
         var target = new TranscriptTarget(ApiProvider.Gemini, "lecture-model", "Моя инструкция");
         rig.GeminiClient.Respond = () => throw new ProviderException("ошибка");
         await session.SendProfileTranscriptAsync("Фраза", TestRecording(), target);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         rig.GeminiClient.Respond = () => "готово";
-        await session.RetryTranscriptAsync();
+        await session.RetryAnalysisAsync();
         Assert.Equal(2, rig.GeminiClient.TranscriptCalls.Count);
         Assert.All(rig.GeminiClient.TranscriptCalls, c =>
             Assert.Equal(("Фраза", "Моя инструкция", "lecture-model", "gemini-key"), c));
         Assert.Empty(rig.Client.TranscriptCalls);
         Assert.Equal("готово", session.Answer);
         Assert.NotNull(session.SummaryError);
-        Assert.False(session.CanRetryTranscript);
+        Assert.False(session.CanRetryAnalysis);
     }
 
     [Theory]
@@ -67,12 +67,12 @@ public class TranscriptAnalysisTests
             $"[{TimeSpan.FromSeconds(i * 5):hh\\:mm\\:ss}] Фраза {i}. Обсуждаем графы и паросочетания в двудольных графах."));
         var request = session.SendTranscriptAsync(transcript);
         await http.SecondPartStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        session.CancelTranscript();
+        session.CancelAnalysis();
         await request.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(http.WasCancelled);
         Assert.Equal(2, http.Bodies.Count);
-        Assert.True(session.CanRetryTranscript);
-        await session.RetryTranscriptAsync();
+        Assert.True(session.CanRetryAnalysis);
+        await session.RetryAnalysisAsync();
         Assert.Equal("конспект", session.Answer);
         Assert.Equal(http.Bodies[1], http.Bodies[2]);
         http.Bodies.RemoveAt(1); // The interrupted request is the only one repeated.
@@ -138,7 +138,7 @@ public class TranscriptAnalysisTests
         var progress = new List<string>();
         session.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(session.TranscriptProgress) && session.TranscriptProgress is { } stage)
+            if (e.PropertyName == nameof(session.AnalysisProgress) && session.AnalysisProgress is { } stage)
                 progress.Add(stage);
         };
         client.Respond = () => client.TranscriptCalls.Count switch
@@ -146,13 +146,13 @@ public class TranscriptAnalysisTests
             1 => "начало", 2 => throw new ProviderException("лимит"), 3 => "конец", _ => "итог"
         };
         await session.SendTranscriptAsync(First + Second);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         Assert.Null(session.Answer);
         Assert.Contains("лимит", session.ResultText);
-        await session.RetryTranscriptAsync();
+        await session.RetryAnalysisAsync();
         Assert.Equal("итог", session.Answer);
-        Assert.False(session.CanRetryTranscript);
-        Assert.Null(session.TranscriptProgress);
+        Assert.False(session.CanRetryAnalysis);
+        Assert.Null(session.AnalysisProgress);
         Assert.Equal([First, Second, Second, "начало\n\nконец"], client.TranscriptCalls.Select(c => c.Text));
         Assert.All(client.TranscriptCalls, c =>
         {
@@ -177,17 +177,21 @@ public class TranscriptAnalysisTests
             return "не должно появиться";
         };
         var running = session.SendTranscriptAsync(First + Second);
-        Assert.True(session.CanCancelTranscript);
-        await session.SendTranscriptAsync("другой текст");
-        session.CancelTranscript();
+        Assert.True(session.CanCancelAnalysis);
+        var waiting = session.SendTranscriptAsync("другой текст");
+        Assert.Equal(1, session.WaitingCount);
+        session.CancelWaiting();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(session.CanCancelAnalysis);
+        session.CancelAnalysis();
         await running.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Single(rig.Client.TranscriptCalls);
         Assert.Equal("Запрос отменён", session.ResultStatus);
         Assert.Null(session.ErrorMessage);
         Assert.True(session.IsIdle);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         rig.Client.RespondText = null;
-        await session.RetryTranscriptAsync();
+        await session.RetryAnalysisAsync();
         Assert.Equal(4, rig.Client.TranscriptCalls.Count);
         Assert.Equal("ответ", session.ResultText);
     }
@@ -201,13 +205,13 @@ public class TranscriptAnalysisTests
         var pending = new TaskCompletionSource<string>();
         rig.Client.RespondText = _ => pending.Task;
         var running = session.SendTranscriptAsync("в процессе");
-        session.CancelTranscript();
+        session.CancelAnalysis();
         pending.SetResult("устаревший ответ");
         await running;
         Assert.Null(session.Answer);
         rig.Client.RespondText = null;
         await session.SendTranscriptAsync("чистовой текст");
-        await session.RetryTranscriptAsync();
+        await session.RetryAnalysisAsync();
         Assert.Equal(["в процессе", "чистовой текст"], rig.Client.TranscriptCalls.Select(c => c.Text));
     }
 
@@ -219,9 +223,9 @@ public class TranscriptAnalysisTests
         session.SelectedTemplate = session.TranscriptTemplates.Single(t => t.Id == "meeting");
         rig.Client.Respond = () => throw new ProviderException("ошибка");
         await session.SendTranscriptAsync(First + Second);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         session.SelectedTemplate = session.TranscriptTemplates.Single(t => t.Id == "lecture");
-        Assert.False(session.CanRetryTranscript);
+        Assert.False(session.CanRetryAnalysis);
         rig.Client.Respond = () => "готово";
         await session.SendTranscriptAsync(First + Second);
         Assert.Equal(4, rig.Client.TranscriptCalls.Count);
@@ -235,10 +239,10 @@ public class TranscriptAnalysisTests
         var session = rig.Create();
         rig.Client.Respond = () => throw new ProviderException("ошибка");
         await session.SendTranscriptAsync(First);
-        Assert.True(session.CanRetryTranscript);
+        Assert.True(session.CanRetryAnalysis);
         await session.SelectProviderAsync(ApiProvider.Gemini);
-        Assert.False(session.CanRetryTranscript);
-        await session.RetryTranscriptAsync();
+        Assert.False(session.CanRetryAnalysis);
+        await session.RetryAnalysisAsync();
         Assert.Empty(rig.GeminiClient.TranscriptCalls);
     }
 
@@ -254,8 +258,8 @@ public class TranscriptAnalysisTests
             8 => throw new ProviderException("ошибка сети"), _ => "готово"
         };
         await session.SendTranscriptAsync(new string('а', 5 * Limit));
-        Assert.True(session.CanRetryTranscript);
-        await session.RetryTranscriptAsync();
+        Assert.True(session.CanRetryAnalysis);
+        await session.RetryAnalysisAsync();
         Assert.Equal("готово", session.ResultText);
         Assert.Equal(9, rig.Client.TranscriptCalls.Count);
         Assert.All(rig.Client.TranscriptCalls, c => Assert.InRange(c.Text.Length, 1, Limit));

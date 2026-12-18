@@ -224,7 +224,7 @@ public sealed class LiveTranscriber : IAsyncDisposable
     private readonly StreamWriter? _file;
     private readonly object _lock = new();
     private readonly StringBuilder _context = new();
-    private readonly List<TranscriptLine> _lines = [];
+    private readonly TranscriptTimeline _timeline = new();
     private int _inFlight;
     private TaskCompletionSource _idle = NewIdle(completed: true);
 
@@ -246,7 +246,7 @@ public sealed class LiveTranscriber : IAsyncDisposable
     public event Action<TranscriptLine>? LineRecognized;
     public event Action<Exception>? Failed;
 
-    public IReadOnlyList<TranscriptLine> Lines { get { lock (_lock) return _lines.ToList(); } }
+    public IReadOnlyList<TranscriptLine> Lines { get { lock (_lock) return _timeline.Snapshot(); } }
 
     internal string Context { get { lock (_lock) return _context.ToString(); } }
 
@@ -301,10 +301,10 @@ public sealed class LiveTranscriber : IAsyncDisposable
 
     internal void Deliver(TranscriptLine line)
     {
-        if (line.Text.Length == 0) return;
+        if (string.IsNullOrWhiteSpace(line.Text)) return;
         lock (_lock)
         {
-            _lines.Add(line);
+            _timeline.Add(line);
             if (_queue.PromptChars > 0)
             {
                 if (_context.Length > 0) _context.Append(' ');

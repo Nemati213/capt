@@ -12,7 +12,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
     private readonly string? _imageInstruction;
     private string _text = "";
     private TranscriptAnalysis? _transcript;
-    internal Task<string>? Pending { get; private set; }
+    internal Task<SpeechFragment>? Pending { get; private set; }
     internal bool IsFinal { get; }
     internal Guid ProfileId { get; }
     internal IReadOnlyList<Screenshot> Images => _images;
@@ -20,7 +20,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
     internal BufferedTranscript? Fragment { get; private set; }
 
     internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedTranscript[] saved,
-        RecordingEntry? recording, Task<string>? pending, bool isFinal, TranscriptTarget target,
+        RecordingEntry? recording, Task<SpeechFragment>? pending, bool isFinal, TranscriptTarget target,
         TranscriptTarget imageTarget, string question, string? imageInstruction)
         : base(Describe(images, saved, recording), target.Provider, target.Model)
     {
@@ -34,7 +34,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
         _imageInstruction = imageInstruction;
         IsFinal = isFinal;
         Pending = pending;
-        if (pending is null) Prepare("");
+        if (pending is null) Prepare(new(""));
         else
             // Observe a later recognition failure even if the user removes the queued request.
             _ = pending.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
@@ -55,19 +55,19 @@ internal sealed class BufferAnalysis : AnalysisRequest
 
     internal async Task<bool> ResolveMarkAsync(CancellationToken cancellation)
     {
-        var text = await Pending!.WaitAsync(cancellation);
+        var fragment = await Pending!.WaitAsync(cancellation);
         cancellation.ThrowIfCancellationRequested();
         Pending = null;
-        return Prepare(text);
+        return Prepare(fragment);
     }
 
-    private bool Prepare(string fragment)
+    private bool Prepare(SpeechFragment fragment)
     {
         var parts = _saved.Select(t => t.Text).ToList();
-        if (!string.IsNullOrWhiteSpace(fragment))
+        if (!string.IsNullOrWhiteSpace(fragment.Text))
         {
-            parts.Add(fragment);
-            if (_recording is not null) Fragment = new(_recording, fragment, IsFinal);
+            parts.Add(fragment.Text);
+            if (_recording is not null) Fragment = new(_recording, fragment.Text, IsFinal, fragment.Interval);
         }
         else if (_recording is not null) Source = Describe(_images, _saved, null);
         _text = string.Join(Environment.NewLine + Environment.NewLine, parts);

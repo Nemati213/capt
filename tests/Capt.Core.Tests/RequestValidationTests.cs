@@ -119,13 +119,14 @@ public class RequestValidationTests
         session.Model = "test/text";
         await session.CaptureAsync(false);
         var image = session.Screenshot;
-        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult("до метки"));
+        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult(new SpeechFragment("до метки", new(0, 3.25))));
         Assert.Equal(0, http.Posts);
         Assert.False(session.CanRetryAnalysis);
         Assert.Same(image, Assert.Single(session.Buffer.Screenshots));
         Assert.False(Assert.Single(session.Buffer.Transcripts).IsFinal);
+        Assert.Equal(new SpeechInterval(0, 3.25), session.Buffer.Transcripts[0].Interval);
         session.Model = "test/vision";
-        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult("следом"));
+        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult(new SpeechFragment("следом", new(3.25, 4))));
         Assert.Equal(1, http.Posts);
         Assert.False(session.HasFinalAnalysis(entry));
         Assert.False(session.HasAttachments);
@@ -147,7 +148,7 @@ public class RequestValidationTests
             "2026-12-19_12-00-00_001_123.wav"));
         session.Model = "test/text";
         await session.CaptureAsync(false);
-        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult("до метки"));
+        await session.FlushAsync(session.ManualTarget, () => { }, entry, Task.FromResult(new SpeechFragment("до метки", new(0, 3.25))));
         await session.SendFinalTranscriptAsync("после метки", entry, session.ManualTarget, () => { });
         Assert.True(session.HasFinalAnalysis(entry));
         Assert.Single(session.Buffer.Screenshots);
@@ -185,10 +186,10 @@ public class RequestValidationTests
         var savedTarget = session.ManualTarget;
         session.AllowTranscriptSplitting = true;
         Assert.True(rig.Create().AllowTranscriptSplitting);
-        await session.FlushAsync(savedTarget, () => { }, pending: Task.FromResult(text));
+        await session.FlushAsync(savedTarget, () => { }, pending: Task.FromResult(new SpeechFragment(text)));
         Assert.Equal(text, Assert.Single(rig.Client.TranscriptCalls).Text);
         await session.CaptureAsync(false);
-        await session.FlushAsync(session.ManualTarget, () => { }, pending: Task.FromResult(text));
+        await session.FlushAsync(session.ManualTarget, () => { }, pending: Task.FromResult(new SpeechFragment(text)));
         Assert.Equal(text, Assert.Single(rig.Client.Calls).Prompt);
         Assert.Single(rig.Client.TranscriptCalls);
     }

@@ -34,6 +34,10 @@ public sealed partial class CaptureSession
     }
 
     public int WaitingCount => _waiting.Count;
+    public SpeechInterval? ActiveSpeechInterval => (_active as BufferAnalysis)?.Fragment?.Interval;
+    public string? ActiveBufferLabel => _active is BufferAnalysis job
+        ? $"Снимки {job.Images.Count} · Тексты {job.Saved.Count + (job.Fragment is null ? 0 : 1)}"
+        : null;
     public bool HasWaiting => WaitingCount != 0;
     public string? WaitingLabel => HasWaiting ? $"В очереди на анализ: {WaitingCount}" : null;
     public string? QueueNotice { get => _queueNotice; private set => Set(ref _queueNotice, value); }
@@ -92,6 +96,8 @@ public sealed partial class CaptureSession
         Raise(nameof(CanChangeProvider));
         Raise(nameof(CanToggleStealth));
         Raise(nameof(WaitingCount));
+        Raise(nameof(ActiveSpeechInterval));
+        Raise(nameof(ActiveBufferLabel));
         Raise(nameof(HasWaiting));
         Raise(nameof(WaitingLabel));
         RaiseResult();

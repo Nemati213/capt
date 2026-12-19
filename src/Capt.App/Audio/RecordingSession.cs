@@ -73,6 +73,10 @@ internal sealed class RecordingSession
     public string CurrentTranscript => _text.ToString();
     private string? _remaining;
     public string RemainingTranscript => _remaining ?? CurrentTranscript;
+    private SpeechInterval? _savedInterval;
+    public SpeechInterval? CurrentInterval => _recording is { } live
+        ? new(live.LastBoundary, live.Recorded.TotalSeconds) : null;
+    public SpeechFragment RemainingFragment => new(RemainingTranscript, _savedInterval);
     private TranscriptTarget? _recordingTarget;
     private (TranscriptTarget Target, bool FromProfile)? _afterStop;
     public bool AnalyzeAfterStop => _afterStop.HasValue;
@@ -80,9 +84,9 @@ internal sealed class RecordingSession
 
     public TranscriptTarget? ProfileTarget => _recordingTarget ?? TranscriptTarget.FromProfile(_settings.Current);
 
-    private TaskCompletionSource<string>? _manualFinal;
+    private TaskCompletionSource<SpeechFragment>? _manualFinal;
 
-    public Task<string> RequestAfterStop(TranscriptTarget target, bool fromProfile)
+    public Task<SpeechFragment> RequestAfterStop(TranscriptTarget target, bool fromProfile)
     {
         if (_closing || !IsFinishing || AnalyzeAfterStop) throw new InvalidOperationException();
         _manualFinal = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,11 +106,11 @@ internal sealed class RecordingSession
     }
 
     public bool HasTranscript => !_closing && Phase != RecordingPhase.Starting && _text.Length > 0;
-    public async Task<string> MarkTranscriptAsync()
+    public async Task<SpeechFragment> MarkTranscriptAsync()
     {
-        if (Phase != RecordingPhase.Recording || _recording is null || _closing) return "";
+        if (Phase != RecordingPhase.Recording || _recording is null || _closing) return new("");
         var slice = await _recording.MarkAsync();
-        return string.Concat(slice.Lines.Select(line => line + Environment.NewLine));
+        return new(string.Concat(slice.Lines.Select(line => line + Environment.NewLine)), new(slice.Start, slice.End));
     }
 
     public bool CanSend(CaptureSession session) => !_closing && session.CanQueueText &&
@@ -290,6 +294,7 @@ internal sealed class RecordingSession
                     if (generation == _generation) _recognitionError = error.Message;
                 }));
             CurrentRecording = entry;
+            _savedInterval = null;
             _remaining = null;
             _recordingProfile = _settings.Current.ActiveProfileId;
         }
@@ -369,6 +374,7 @@ internal sealed class RecordingSession
         ++_generation;
         // The last UI callbacks can still be queued. Lines is authoritative after the writer and final pass finish.
         var lines = recording.Lines;
+        _savedInterval = new(recording.LastBoundary, recording.Recorded.TotalSeconds);
         _text = new StringBuilder(string.Join(Environment.NewLine, TranscriptSlice.Remaining(lines, 0)));
         _remaining = recording.LastBoundary > 0
             ? string.Join(Environment.NewLine, TranscriptSlice.Remaining(lines, recording.LastBoundary)) : null;
@@ -387,13 +393,13 @@ internal sealed class RecordingSession
         _recording = null;
         ActiveWav = null;
         if (!_closing && userRequested && completed && request is null && _text.Length > 0 && _remaining != "")
-            TranscriptBuffered?.Invoke(new(CurrentRecording!, RemainingTranscript));
+            TranscriptBuffered?.Invoke(new(CurrentRecording!, RemainingTranscript, Interval: _savedInterval));
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);
         if (!_closing) RecordingFinished?.Invoke();
         if (manual is not null)
         {
-            if (completed && userRequested && !_closing) manual.TrySetResult(RemainingTranscript);
+            if (completed && userRequested && !_closing) manual.TrySetResult(RemainingFragment);
             else manual.TrySetCanceled();
         }
         else if (!_closing && request is not null) AnalysisRequested?.Invoke(request);

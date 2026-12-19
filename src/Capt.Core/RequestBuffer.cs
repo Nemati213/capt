@@ -1,6 +1,9 @@
 namespace Capt.Core;
 
-public sealed record BufferedTranscript(RecordingEntry Recording, string Text, bool IsFinal = true);
+public readonly record struct SpeechInterval(double Start, double End);
+public sealed record SpeechFragment(string Text, SpeechInterval? Interval = null);
+public sealed record BufferedTranscript(RecordingEntry Recording, string Text, bool IsFinal = true,
+    SpeechInterval? Interval = null);
 
 /// <summary>Manual attachments only. Contents are never serialized with profile settings.</summary>
 public sealed class RequestBuffer
@@ -52,14 +55,14 @@ public sealed partial class CaptureSession
         Buffer.Transcripts.Any(t => !t.IsFinal || !HasFinalAnalysis(t.Recording));
 
     public Task FlushAsync(TranscriptTarget target, Action onStarting, RecordingEntry? entry = null,
-                          Task<string>? pending = null, bool final = false)
+                          Task<SpeechFragment>? pending = null, bool final = false)
     {
         if (!CanQueueText) return Task.CompletedTask;
         var buffer = Buffer;
         var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
         var texts = buffer.Transcripts.Where(t => !t.IsFinal || !HasFinalAnalysis(t.Recording)).ToArray();
         if (images.Length == 0 && texts.Length == 0 &&
-            (pending is null || pending.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(pending.Result)))
+            (pending is null || pending.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(pending.Result.Text)))
             return Task.CompletedTask;
         var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, entry, pending, final,
             target, ManualTarget, Prompt, ActiveSystemPrompt?.Text);

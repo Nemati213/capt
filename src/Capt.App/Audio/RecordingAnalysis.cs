@@ -53,7 +53,7 @@ internal sealed class RecordingAnalysis : IDisposable
                 return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer);
             // A failed automatic send may have left the saved recording outside the manual buffer.
             return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry,
-                Task.FromResult(_recording.RemainingTranscript), final: true);
+                Task.FromResult(_recording.RemainingFragment), final: true);
         }
         return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry, _recording.MarkTranscriptAsync());
     }

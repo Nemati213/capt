@@ -357,6 +357,7 @@ public sealed class RecordingAnalysisTests
         Assert.Single(rig.Text.Calls);
         Assert.True(rig.Recording.CanSend(rig.Capture));
         Assert.Equal(later.ToString(), rig.Recording.RemainingTranscript);
+        Assert.Equal(new SpeechInterval(1, 2), Assert.Single(rig.Capture.Buffer.Transcripts).Interval);
     });
 
     [Theory]

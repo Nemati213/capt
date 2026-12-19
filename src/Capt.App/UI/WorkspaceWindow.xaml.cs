@@ -22,6 +22,7 @@ internal partial class WorkspaceWindow : CaptWindow
         Result.Ticker = ticker;
         _recording = recording;
         Transcription.Attach(recording);
+        Attachments.Attach(session, recording, commands, settings);
         History.Live = recording;
         History.OpenAnswer = commands.ShowAnswerWindow;
         DataContext = session;

@@ -1,0 +1,115 @@
+<UserControl x:Class="Capt.App.UI.BufferPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:Capt.App.UI"
+             x:ClassModifier="internal" Loaded="OnLoaded" Unloaded="OnUnloaded">
+    <UserControl.Resources>
+        <ui:JpegImageConverter x:Key="Thumbnail" DecodeSize="144" />
+    </UserControl.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" Padding="18,12"
+                BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="Send" Content="Отправить буфер" Click="OnSend"
+                        ToolTip="Ctrl+Alt+G · Отправить вложения и новые фразы до нажатия"
+                        Style="{StaticResource AccentButton}" Margin="8,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Открыть ответ" Click="OnAnswer" Margin="8,0,0,0" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="Progress" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    <TextBlock x:Name="ProgressDetail" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource SecondaryTextBrush}"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" Padding="18,14" BorderBrush="{StaticResource DividerBrush}"
+                BorderThickness="0,0,0,1" Background="{StaticResource CardBrush}">
+            <DockPanel>
+                <Button x:Name="Clear" DockPanel.Dock="Right" Content="Очистить буфер" Click="OnClear" LostKeyboardFocus="OnClearLostFocus"
+                        ToolTip="Убрать свободные вложения этого профиля. Запросы в очереди и история сохранятся."
+                        VerticalAlignment="Center" Margin="16,0,0,0" />
+                <StackPanel>
+                    <TextBlock x:Name="Profile" FontWeight="SemiBold" FontSize="17" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding BufferLabel}" Style="{StaticResource Caption}" Margin="0,3,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border x:Name="RecordingBar" DockPanel.Dock="Top" Padding="18,9" Background="#EBF4FE"
+                Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="Exclude" DockPanel.Dock="Right" Content="Не добавлять" Click="OnExclude"
+                        ToolTip="Сохранить расшифровку только в истории" Margin="8,0,0,0" />
+                <TextBlock x:Name="RecordingInfo" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="272" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,1,0"
+                    Background="{StaticResource PanelBrush}" Padding="10">
+                <ListBox x:Name="Items" BorderThickness="0" Background="Transparent" SelectionChanged="OnSelected"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Вложения буфера">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,9" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Border Width="62" Height="42" Margin="0,0,10,0" CornerRadius="3"
+                                        Background="{StaticResource CardBrush}">
+                                    <Grid>
+                                        <Image Source="{Binding Image, Converter={StaticResource Thumbnail}}" Stretch="Uniform" />
+                                        <TextBlock Text="&#xE8A5;" FontFamily="{StaticResource IconFont}" FontSize="20"
+                                                   Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="{Binding Transcript, Converter={StaticResource VisibleWhen}}" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Detail}" Margin="0,3,0,0" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+            <Border Grid.ColumnSpan="2" x:Name="Empty" Background="{StaticResource CardBrush}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                    <TextBlock Text="&#xE723;" FontFamily="{StaticResource IconFont}" FontSize="30" HorizontalAlignment="Center"
+                               Foreground="{StaticResource SecondaryTextBrush}" />
+                    <TextBlock Text="Буфер пуст" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center" Margin="0,12,0,6" />
+                    <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
+                               Text="Здесь появятся снимки и расшифровки с выключенной автоотправкой. Во время записи Ctrl+Alt+G добавит к запросу новые фразы." />
+                </StackPanel>
+            </Border>
+            <DockPanel Grid.Column="1" x:Name="Details" Margin="18,14,18,12" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <Button DockPanel.Dock="Right" x:Name="Remove" Content="Убрать" Click="OnRemove"
+                            ToolTip="Убрать выбранное вложение из буфера" Margin="8,0,0,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="Title" Style="{StaticResource Header}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="Description" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" x:Name="Hint" Style="{StaticResource Caption}" Margin="0,9,0,0" />
+                <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource DividerBrush}"
+                        BorderThickness="1" CornerRadius="6" Padding="10">
+                    <Grid>
+                        <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="{Binding SelectedItem.Image, ElementName=Items, Converter={StaticResource JpegImage}}"
+                               AutomationProperties.Name="Предпросмотр вложения" />
+                        <TextBox x:Name="TextPreview" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Текст вложения" />
+                    </Grid>
+                </Border>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -156,6 +156,9 @@
             <ui:TranscriptionPanel x:Name="Transcription" />
         </DockPanel>
     </TabItem>
+    <TabItem x:Name="BufferTab" Header="Буфер">
+        <ui:BufferPanel x:Name="Attachments" />
+    </TabItem>
     <TabItem x:Name="HistoryTab" Header="История">
         <ui:HistoryPanel x:Name="History" />
     </TabItem>

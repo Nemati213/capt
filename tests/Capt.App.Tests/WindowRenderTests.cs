@@ -225,6 +225,126 @@ public class WindowRenderTests
         Path.Combine(Path.GetTempPath(), "capt-window-renders");
 
     [Fact]
+    public Task BufferTabPreviewsRemovesAndClearsAtMinimumWidth() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession();
+        using var ticker = new TickerPresenter(session);
+        var recording = new RecordingSession(settings: settings);
+        var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording) { Width = 820, Height = 560 };
+        try
+        {
+            await session.CaptureAsync(false);
+            await session.CaptureAsync(false);
+            var entry = RecordingEntry.FromCapt(Path.Combine(Path.GetTempPath(), "2026-12-19_12-20-10_123_5555.wav"));
+            session.BufferTranscript(new(entry, "Как найти кратчайший путь в графе?", Interval: new(65, 182.3)));
+            window.BufferTab.IsSelected = true;
+            var panel = window.Attachments;
+            Render(window, "buffer-images.png");
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Equal(3, panel.Items.Items.Count);
+            Assert.NotNull(panel.Preview.Source);
+            Assert.True(panel.Send.IsEnabled);
+            panel.Items.SelectedIndex = 2;
+            Render(window, "buffer-text.png");
+            Assert.Contains("00:01:05 – 00:03:02", panel.Description.Text);
+            Assert.Contains("кратчайший путь", panel.TextPreview.Text);
+            panel.Remove.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Empty(session.Buffer.Transcripts);
+            Assert.Equal(2, panel.Items.Items.Count);
+            panel.Clear.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.True(session.HasAttachments);
+            panel.Clear.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Render(window, "buffer-empty.png");
+            Assert.False(session.HasAttachments);
+            Assert.Null(panel.Preview.Source);
+            Assert.False(panel.Send.IsEnabled);
+            Assert.Equal(Visibility.Visible, panel.Empty.Visibility);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task BufferTabTracksRecognitionQueueAndAnswerSeparatelyFromNewAttachments() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, client) = CreateSession();
+        using var ticker = new TickerPresenter(session);
+        var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, new RecordingSession(settings: settings));
+        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mark = new TaskCompletionSource<SpeechFragment>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            window.BufferTab.IsSelected = true;
+            Render(window, "buffer-ready.png");
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            var panel = window.Attachments;
+            client.Response = answer.Task;
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = session.FlushAsync(session.ManualTarget, () => started.SetResult(), pending: mark.Task);
+            Assert.Contains("до метки", panel.Progress.Text);
+            await session.CaptureAsync(false);
+            var second = session.FlushAsync(session.ManualTarget, () => { });
+            Assert.Contains("очереди", panel.ProgressDetail.Text);
+            await session.CaptureAsync(false);
+            mark.SetResult(new("Фрагмент"));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("Ожидаем ответ", panel.Progress.Text);
+            Assert.Single(panel.Items.Items.Cast<object>());
+            answer.SetResult("готово");
+            await Task.WhenAll(first, second);
+            Assert.Equal("Ответ готов", panel.Progress.Text);
+            Assert.True(panel.Send.IsEnabled);
+            Assert.Single(session.Buffer.Screenshots);
+        }
+        finally
+        {
+            mark.TrySetCanceled();
+            answer.TrySetCanceled();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task BufferTabShowsPendingRecognitionAndExcludesItBeforeCompletion() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession();
+        using var ticker = new TickerPresenter(session);
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeRecording { FinalResult = gate };
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
+        using var analysis = new RecordingAnalysis(session, recording, () => { });
+        var window = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording);
+        try
+        {
+            window.BufferTab.IsSelected = true;
+            var panel = window.Attachments;
+            recording.Configure(FakeRecording.Source, "ru");
+            await recording.ToggleAsync();
+            var stop = recording.ToggleAsync();
+            Render(window, "buffer-pending.png");
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Contains("Распознаю", panel.RecordingInfo.Text);
+            Assert.Equal(Visibility.Visible, panel.Exclude.Visibility);
+            panel.Exclude.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Equal(Visibility.Collapsed, panel.Exclude.Visibility);
+            gate.SetResult(true);
+            await stop;
+            Assert.False(panel.Send.IsEnabled);
+            Assert.Empty(panel.Items.Items);
+            Assert.True(recording.HasTranscript);
+        }
+        finally
+        {
+            gate.TrySetResult(true);
+            await recording.FinishAsync();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public async Task WorkspaceStates()
     {
         await UiThread.Run(async () =>

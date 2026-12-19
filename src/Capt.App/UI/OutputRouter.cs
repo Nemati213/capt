@@ -8,10 +8,14 @@ namespace Capt.App.UI;
 internal sealed record DisplayAnswer(string Label, string Text, string? Recording)
 {
     public string Caption => $"{Label} · {Text}";
+    private string[] Related { get; init; } = [];
+    public bool Includes(string stem) => Recording == stem || Related.Contains(stem);
 
     public static DisplayAnswer From(AnalysisResult result) => result.Source switch
     {
         AnalysisSource.Transcript source => new("ИИ по записи", result.Text, source.Recording?.Stem),
+        AnalysisSource.Attachments group => new("ИИ по вложениям", result.Text, group.Recordings.LastOrDefault()?.Stem)
+            { Related = group.Recordings.Select(r => r.Stem).ToArray() },
         _ => new("ИИ по снимку", result.Text, null)
     };
 }
@@ -128,9 +132,9 @@ internal sealed class OutputRouter : IDisposable
 
     private void Remove(RecordingEntry entry)
     {
-        if (_previous?.Recording == entry.Stem) _previous = null;
-        if (_latest?.Recording == entry.Stem) { _latest = _previous; _previous = null; }
-        if (Selected?.Recording != entry.Stem) return;
+        if (_previous?.Includes(entry.Stem) == true) _previous = null;
+        if (_latest?.Includes(entry.Stem) == true) { _latest = _previous; _previous = null; }
+        if (Selected?.Includes(entry.Stem) != true) return;
         Selected = _latest;
         Changed?.Invoke(false);
     }

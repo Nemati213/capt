@@ -14,6 +14,14 @@ public sealed class RecordingAnalysisTests
         public List<(string Text, string? Instruction, string Model, string Key)> Calls { get; } = [];
         public TaskCompletionSource<string>? ScreenshotAnswer { get; set; }
         public int ImageCalls { get; private set; }
+        public List<(Screenshot[] Images, string Text, string Model)> Groups { get; } = [];
+
+        public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+            string model, string apiKey, CancellationToken cancellationToken)
+        {
+            Groups.Add((images.ToArray(), prompt, model));
+            return Task.FromResult("Ответ по вложениям");
+        }
 
         public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model,
                                          string apiKey, CancellationToken cancellationToken = default)
@@ -106,9 +114,128 @@ public sealed class RecordingAnalysisTests
                 Assert.Same(rig.Recording.CurrentRecording, buffered.Recording);
                 await rig.Analysis.SendCurrentAsync();
                 Assert.Empty(rig.Capture.Buffer.Transcripts);
-                Assert.Equal(imageAuto ? 0 : 1, rig.Capture.Buffer.Screenshots.Count);
+                Assert.Empty(rig.Capture.Buffer.Screenshots);
+                var manual = stealth ? rig.Text : rig.Screens;
+                if (imageAuto) Assert.Single(manual.Calls);
+                else Assert.Contains(buffered.Text, Assert.Single(manual.Groups).Text);
             }
         });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FlushWithoutRecordingTakesAllImagesExactlyOnce(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, false);
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        await rig.Capture.CaptureAsync(false);
+        await rig.Capture.CaptureAsync(false);
+        var images = rig.Capture.Buffer.Screenshots.ToArray();
+        rig.Capture.Prompt = "Сравни";
+        Assert.True(rig.Recording.CanSend(rig.Capture));
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Analysis.SendCurrentAsync();
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        var group = Assert.Single(rig.Screens.Groups);
+        Assert.Equal(images, group.Images);
+        Assert.Equal("Сравни", group.Text);
+        Assert.Empty(rig.Text.Groups);
+        Assert.Null(rig.Capture.Screenshot);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task EachMarkerImmediatelyDetachesItsOwnBufferAndPreservesOrder(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, false);
+        await rig.StartAsync();
+        var gate = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Fake.DelayedMark = () => gate.Task;
+        rig.Capture.Prompt = "Первый";
+        await rig.Capture.CaptureAsync(false);
+        var firstImage = rig.Capture.Screenshot;
+        var first = rig.Analysis.SendCurrentAsync();
+        Assert.Empty(rig.Capture.Buffer.Screenshots);
+        rig.Capture.Prompt = "Второй";
+        await rig.Capture.CaptureAsync(false);
+        var nextImage = rig.Capture.Screenshot;
+        var later = FakeRecording.Phrase with { Start = 1, End = 2, Text = "Следующая часть" };
+        rig.Fake.DelayedMark = () => Task.FromResult(new TranscriptSlice(1, 2, [later]));
+        var next = rig.Analysis.SendCurrentAsync();
+        await rig.Capture.CaptureAsync(false);
+        var remaining = rig.Capture.Screenshot;
+        var calls = (stealth ? rig.Text : rig.Screens).Groups;
+        Assert.Empty(calls);
+        gate.SetResult(new(0, 1, [FakeRecording.Phrase]));
+        await Task.WhenAll(first, next).WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.Equal(2, calls.Count);
+        Assert.Same(firstImage, Assert.Single(calls[0].Images));
+        Assert.Same(nextImage, Assert.Single(calls[1].Images));
+        Assert.StartsWith("Первый", calls[0].Text);
+        Assert.DoesNotContain(later.Text, calls[0].Text);
+        Assert.StartsWith("Второй", calls[1].Text);
+        Assert.Contains(later.Text, calls[1].Text);
+        Assert.DoesNotContain(FakeRecording.Phrase.Text, calls[1].Text);
+        Assert.Same(remaining, Assert.Single(rig.Capture.Buffer.Screenshots));
+    });
+
+    [Fact]
+    public Task SilenceLeavesAnImageOnlyFlushOnItsConfiguredProvider() => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(true, false);
+        await rig.StartAsync();
+        await rig.Capture.CaptureAsync(false);
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Single(rig.Screens.Groups);
+        Assert.Empty(rig.Text.Groups);
+        Assert.Empty(rig.Text.Calls);
+        Assert.Empty(rig.Capture.Buffer.Screenshots);
+    });
+
+    [Fact]
+    public Task TwoSavedRecordingsAreSentInOrderWithoutDuplicatingTheLastOne() => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(false, false);
+        await rig.StartAsync();
+        await rig.Recording.ToggleAsync();
+        await Task.Delay(20);
+        await rig.StartAsync();
+        var second = FakeRecording.Phrase with { Text = "Вторая запись" };
+        rig.Fake.Lines = [second];
+        await rig.Recording.ToggleAsync();
+        Assert.Equal(2, rig.Capture.Buffer.Transcripts.Count);
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Equal(FakeRecording.Phrase + Environment.NewLine + Environment.NewLine + second,
+            Assert.Single(rig.Screens.Calls).Text);
+        Assert.Empty(rig.Capture.Buffer.Transcripts);
+    });
+
+    [Fact]
+    public Task SendDuringRefinementKeepsOnlyImagesFromBeforeTheKeypress() => UiThread.Run(async () =>
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = new Rig(true, false, new FakeRecording { FinalResult = gate });
+        await rig.StartAsync();
+        await rig.Capture.CaptureAsync(false);
+        var before = rig.Capture.Screenshot;
+        var stop = rig.Recording.ToggleAsync();
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Capture.CaptureAsync(false);
+        var after = rig.Capture.Screenshot;
+        Assert.Empty(rig.Text.Groups);
+        gate.SetResult(true);
+        await stop;
+        await rig.Analysis.CurrentRequest;
+        var group = Assert.Single(rig.Text.Groups);
+        Assert.Same(before, Assert.Single(group.Images));
+        Assert.Contains(FakeRecording.Phrase.Text, group.Text);
+        Assert.Same(after, Assert.Single(rig.Capture.Buffer.Screenshots));
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Same(after, Assert.Single(Assert.Single(rig.Screens.Groups).Images));
+        Assert.Single(rig.Text.Groups);
+    });
 
     [Theory]
     [InlineData(true, true)]

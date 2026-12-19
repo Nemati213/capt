@@ -80,16 +80,22 @@ internal sealed class RecordingSession
 
     public TranscriptTarget? ProfileTarget => _recordingTarget ?? TranscriptTarget.FromProfile(_settings.Current);
 
-    public void RequestAfterStop(TranscriptTarget target, bool fromProfile)
+    private TaskCompletionSource<string>? _manualFinal;
+
+    public Task<string> RequestAfterStop(TranscriptTarget target, bool fromProfile)
     {
-        if (_closing || !IsFinishing || AnalyzeAfterStop) return;
+        if (_closing || !IsFinishing || AnalyzeAfterStop) throw new InvalidOperationException();
+        _manualFinal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _afterStop = (target, fromProfile);
         Changed?.Invoke();
+        return _manualFinal.Task;
     }
 
     public void KeepThisRecordingLocal()
     {
         if (!AnalyzeAfterStop) return;
+        _manualFinal?.TrySetCanceled();
+        _manualFinal = null;
         _afterStop = null;
         if (Phase == RecordingPhase.Recording) UpdateStatus();
         else Changed?.Invoke();
@@ -103,7 +109,10 @@ internal sealed class RecordingSession
         return string.Concat(slice.Lines.Select(line => line + Environment.NewLine));
     }
 
-    public bool CanSend(CaptureSession session)
+    public bool CanSend(CaptureSession session) => !_closing && session.CanQueueText &&
+        (session.HasAttachments || CanSendRecording(session));
+
+    public bool CanSendRecording(CaptureSession session)
     {
         if (_closing || CurrentRecording is not { } entry || _recordingProfile != _settings.Current.ActiveProfileId ||
             !CaptAction.SendTranscript.IsEnabled(session))
@@ -371,6 +380,8 @@ internal sealed class RecordingSession
             else if (_remaining == "") status += " После последней метки новых фраз нет.";
             else request = new(CurrentRecording!, RemainingTranscript, send.Target, send.FromProfile);
         }
+        var manual = _manualFinal;
+        _manualFinal = null;
         _recordingTarget = null;
         _afterStop = null;
         _recording = null;
@@ -380,7 +391,12 @@ internal sealed class RecordingSession
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);
         if (!_closing) RecordingFinished?.Invoke();
-        if (!_closing && request is not null) AnalysisRequested?.Invoke(request);
+        if (manual is not null)
+        {
+            if (completed && userRequested && !_closing) manual.TrySetResult(RemainingTranscript);
+            else manual.TrySetCanceled();
+        }
+        else if (!_closing && request is not null) AnalysisRequested?.Invoke(request);
     }
 
     public async Task FinishAsync()

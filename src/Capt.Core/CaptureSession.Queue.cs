@@ -18,7 +18,7 @@ public sealed partial class CaptureSession
 
     // The regular answer view would otherwise immediately overwrite each completed response.
     // Keep only text from the current batch, with no image data or credentials.
-    private sealed record Outcome(string? Recording, string Body);
+    private sealed record Outcome(string[] Recordings, string Body);
     private readonly List<Outcome> _batch = [];
 
     private string? BatchText => !IsStealthEnabled && _batch.Count > 0
@@ -27,11 +27,10 @@ public sealed partial class CaptureSession
     private void RememberOutcome(AnalysisRequest job)
     {
         if (IsStealthEnabled || (_batch.Count == 0 && !HasWaiting)) return;
-        var recording = (job.Source as AnalysisSource.Transcript)?.Recording;
-        var source = job is ScreenshotAnalysis ? "Снимок" : "Расшифровка";
+        var source = SourceTitle(job.Source);
         var text = ErrorMessage ?? Answer ?? "Запрос отменён";
         if (_batch.Count == MaxWaiting + 1) _batch.RemoveAt(0);
-        _batch.Add(new(recording?.Stem, $"{source} · {job.Provider}\n{text}"));
+        _batch.Add(new(Recordings(job.Source).Select(r => r.Stem).ToArray(), $"{source} · {job.Provider}\n{text}"));
     }
 
     public int WaitingCount => _waiting.Count;
@@ -46,17 +45,36 @@ public sealed partial class CaptureSession
         _active?.Source is AnalysisSource.Screen current && current.Image == image ||
         _waiting.Any(item => item.Job.Source is AnalysisSource.Screen screen && screen.Image == image);
 
+    private static string SourceTitle(AnalysisSource source) => source switch
+    {
+        AnalysisSource.Screen => "Снимок",
+        AnalysisSource.Attachments => "Вложения",
+        _ => "Расшифровка"
+    };
+
+    private static IReadOnlyList<RecordingEntry> Recordings(AnalysisSource? source) => source switch
+    {
+        AnalysisSource.Transcript { Recording: { } single } => [single],
+        AnalysisSource.Attachments group => group.Recordings,
+        _ => []
+    };
+
     private static bool UsesRecording(AnalysisSource? source, RecordingEntry entry) =>
-        source is AnalysisSource.Transcript { Recording: { } recording } &&
-        string.Equals(recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase);
+        Recordings(source).Any(r => string.Equals(r.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IncludesFinal(AnalysisRequest? job, RecordingEntry entry) => job switch
+    {
+        BufferAnalysis buffer => buffer.IncludesFinal(entry),
+        TranscriptAnalysis { AfterStop: true } => UsesRecording(job.Source, entry),
+        _ => false
+    };
 
     public bool CanRemoveRecording(RecordingEntry entry) => !IsSelecting && !UsesRecording(_active?.Source, entry);
 
     // The shortcut sends a recording's final text once. History still allows explicit reanalysis.
     public bool HasFinalAnalysis(RecordingEntry entry) =>
         string.Equals(_lastFinalStem, entry.Stem, StringComparison.OrdinalIgnoreCase) ||
-        (_active is TranscriptAnalysis { AfterStop: true } && UsesRecording(_active.Source, entry)) ||
-        _waiting.Any(item => item.Job is TranscriptAnalysis { AfterStop: true } && UsesRecording(item.Job.Source, entry));
+        IncludesFinal(_active, entry) || _waiting.Any(item => IncludesFinal(item.Job, entry));
 
     private void RaiseActivity()
     {
@@ -66,6 +84,7 @@ public sealed partial class CaptureSession
         Raise(nameof(IsCapturing));
         Raise(nameof(IsSending));
         Raise(nameof(CanSend));
+        Raise(nameof(HasAttachments));
         Raise(nameof(CanDiscardScreenshot));
         Raise(nameof(CanBrowseScreenshots));
         Raise(nameof(CanCapture));
@@ -94,7 +113,7 @@ public sealed partial class CaptureSession
         }
         if (_active is null && !HasWaiting)
         {
-            if (job is not TranscriptAnalysis { MarkedText: not null }) _retry = null;
+            if (job is not BufferAnalysis { Pending: not null }) _retry = null;
             _batch.Clear();
             QueueNotice = null;
         }
@@ -114,8 +133,12 @@ public sealed partial class CaptureSession
         for (var i = 0; i < count; i++)
         {
             var item = _waiting.Dequeue();
-            if (entry is null || UsesRecording(item.Job.Source, entry)) item.Completion.TrySetResult();
-            else _waiting.Enqueue(item);
+            if (entry is not null && !UsesRecording(item.Job.Source, entry)) _waiting.Enqueue(item);
+            else
+            {
+                if (item.Job is BufferAnalysis buffer) RestoreAttachments(buffer, entry);
+                item.Completion.TrySetResult();
+            }
         }
         RaiseActivity();
     }
@@ -134,7 +157,7 @@ public sealed partial class CaptureSession
     }
 
     // Reserve the queue position at keypress. Do not fetch a key or call the provider for silence.
-    private async Task<bool> WaitForMarkAsync(TranscriptAnalysis job)
+    private async Task<bool> WaitForMarkAsync(BufferAnalysis job)
     {
         using var cancellation = new CancellationTokenSource();
         _analysisCancellation = cancellation;
@@ -151,7 +174,7 @@ public sealed partial class CaptureSession
             }
             QueueNotice = "До метки нет новых фраз.";
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             QueueNotice = "Отправка фрагмента отменена.";
         }
@@ -164,6 +187,7 @@ public sealed partial class CaptureSession
             _analysisCancellation = null;
             _analysisProgress = null;
         }
+        RestoreAttachments(job);
         return false;
     }
 
@@ -177,7 +201,7 @@ public sealed partial class CaptureSession
                 _active = item.Job;
                 try
                 {
-                    if (item.Job is TranscriptAnalysis { MarkedText: not null } marked &&
+                    if (item.Job is BufferAnalysis { Pending: not null } marked &&
                         !await WaitForMarkAsync(marked)) continue;
                     await RunAnalysisAsync(item.Job, item.Starting);
                 }

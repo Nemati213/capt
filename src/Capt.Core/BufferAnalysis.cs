@@ -1,0 +1,90 @@
+namespace Capt.Core;
+
+/// <summary>One manual send. The only unfinished input is the audio cut made at keypress.</summary>
+internal sealed class BufferAnalysis : AnalysisRequest
+{
+    private readonly Screenshot[] _images;
+    private readonly BufferedTranscript[] _saved;
+    private readonly RecordingEntry? _recording;
+    private readonly TranscriptTarget _target;
+    private readonly TranscriptTarget _imageTarget;
+    private readonly string _question;
+    private readonly string? _imageInstruction;
+    private string _text = "";
+    private TranscriptAnalysis? _transcript;
+    internal Task<string>? Pending { get; private set; }
+    internal bool IsFinal { get; }
+    internal Guid ProfileId { get; }
+    internal IReadOnlyList<Screenshot> Images => _images;
+    internal IReadOnlyList<BufferedTranscript> Saved => _saved;
+
+    internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedTranscript[] saved,
+        RecordingEntry? recording, Task<string>? pending, bool isFinal, TranscriptTarget target,
+        TranscriptTarget imageTarget, string question, string? imageInstruction)
+        : base(Describe(images, saved, recording), target.Provider, target.Model)
+    {
+        ProfileId = profileId;
+        _images = images;
+        _saved = saved;
+        _recording = recording;
+        _target = target;
+        _imageTarget = imageTarget;
+        _question = question;
+        _imageInstruction = imageInstruction;
+        IsFinal = isFinal;
+        Pending = pending;
+        if (pending is null) Prepare("");
+        else
+            // Observe a later recognition failure even if the user removes the queued request.
+            _ = pending.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private static AnalysisSource Describe(Screenshot[] images, BufferedTranscript[] saved, RecordingEntry? entry)
+    {
+        var records = saved.Select(t => t.Recording).ToList();
+        if (entry is not null) records.Add(entry);
+        if (records.Count == 0 && images.Length == 1) return new AnalysisSource.Screen(images[0]);
+        if (records.Count == 1 && images.Length == 0) return new AnalysisSource.Transcript(records[0]);
+        return new AnalysisSource.Attachments(images.Length, records.AsReadOnly());
+    }
+
+    internal bool IncludesFinal(RecordingEntry entry) =>
+        (IsFinal && _recording?.Stem == entry.Stem) || _saved.Any(t => t.Recording.Stem == entry.Stem);
+
+    internal async Task<bool> ResolveMarkAsync(CancellationToken cancellation)
+    {
+        var text = await Pending!.WaitAsync(cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        Pending = null;
+        return Prepare(text);
+    }
+
+    private bool Prepare(string fragment)
+    {
+        var parts = _saved.Select(t => t.Text).ToList();
+        if (!string.IsNullOrWhiteSpace(fragment)) parts.Add(fragment);
+        else if (_recording is not null) Source = Describe(_images, _saved, null);
+        _text = string.Join(Environment.NewLine + Environment.NewLine, parts);
+        if (parts.Count == 0)
+        {
+            // A silent marker must not redirect an image-only request to the speech provider.
+            Provider = _imageTarget.Provider;
+            Model = _imageTarget.Model;
+        }
+        if (Source is AnalysisSource.Transcript single)
+            _transcript = new TranscriptAnalysis(_text, _target, single.Recording, fromProfile: false);
+        return _images.Length > 0 || parts.Count > 0;
+    }
+
+    public override Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
+                                          CancellationToken cancellation)
+    {
+        if (_transcript is not null) return _transcript.RunAsync(client, key, report, cancellation);
+        if (_images.Length == 0) return client.AnalyzeTextAsync(_text, _target.Instruction, Model, key, cancellation);
+        var prompt = string.Join(Environment.NewLine + Environment.NewLine,
+            new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return client.AnalyzeImagesAsync(_images, prompt, _text.Length == 0 ? _imageInstruction : _target.Instruction,
+            Model, key, cancellation);
+    }
+}

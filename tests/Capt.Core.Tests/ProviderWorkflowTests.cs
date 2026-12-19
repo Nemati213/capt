@@ -117,8 +117,29 @@ public class ProviderWorkflowTests
         Assert.Equal("Готово", session.ResultText);
     }
 
+    [Theory]
+    [InlineData(ApiProvider.Gemini)]
+    [InlineData(ApiProvider.OpenRouter)]
+    public async Task MultipleScreensAndTextUseOneUserMessage(ApiProvider provider)
+    {
+        var transport = new TestTransport();
+        var client = new ChatCompletionClient(transport, provider);
+        await client.AnalyzeImagesAsync([new([1], 1, 1), new([2], 1, 1)], "вопрос", "инструкция",
+            "model", "key", CancellationToken.None);
+        Assert.Equal(1, transport.Requests);
+        using var json = System.Text.Json.JsonDocument.Parse(transport.Payload!);
+        var messages = json.RootElement.GetProperty("messages");
+        Assert.Equal(2, messages.GetArrayLength());
+        var parts = messages[1].GetProperty("content");
+        Assert.Equal(3, parts.GetArrayLength());
+        Assert.Equal("вопрос", parts[0].GetProperty("text").GetString());
+        Assert.EndsWith(",AQ==", parts[1].GetProperty("image_url").GetProperty("url").GetString());
+        Assert.EndsWith(",Ag==", parts[2].GetProperty("image_url").GetProperty("url").GetString());
+    }
+
     private sealed class TestTransport : HttpMessageHandler
     {
+        public string? Payload { get; private set; }
         public int Requests { get; private set; }
         public string? Token { get; private set; }
         public string? Host { get; private set; }
@@ -132,6 +153,7 @@ public class ProviderWorkflowTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Requests++;
+            Payload = request.Content?.ReadAsStringAsync(token).GetAwaiter().GetResult();
             Host = request.RequestUri?.Host;
             Token = request.Headers.Authorization?.Parameter;
             return Reply();

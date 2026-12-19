@@ -29,7 +29,7 @@ public static class CaptActions
         CaptAction.CaptureScreen => "Снять экран",
         CaptAction.Send => "Отправить снимок",
         CaptAction.ToggleRecording => "Начать или остановить запись",
-        CaptAction.SendTranscript => "Отправить расшифровку в ИИ",
+        CaptAction.SendTranscript => "Отправить буфер и новые фразы в ИИ",
         CaptAction.Settings => "Настройки…",
         CaptAction.SaveKey => "Применить изменения ключа",
         CaptAction.ToggleStealth => "Stealth Mode",

@@ -279,6 +279,7 @@ public sealed partial class CaptureSession : ObservableObject
     public string? RetryLabel => _retry switch
     {
         ScreenshotAnalysis image => $"Повторить анализ снимка · {image.Provider}",
+        BufferAnalysis buffer => $"Повторить запрос · {buffer.Provider}",
         TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
         _ => null
     };
@@ -509,16 +510,6 @@ public sealed partial class CaptureSession : ObservableObject
     public Task SendProfileTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target) =>
         QueueTranscript(transcript, recording, target, fromProfile: true, afterStop: false);
 
-    public Task SendMarkedTranscriptAsync(Task<string> text, RecordingEntry recording, TranscriptTarget target,
-                                          Action onStarting, bool fromProfile)
-    {
-        if (text.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(text.Result)) return Task.CompletedTask;
-        // A queued marker can be removed before its recognition task finishes.
-        _ = text.ContinueWith(t => _ = t.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return EnqueueAnalysis(new TranscriptAnalysis("", target, recording, fromProfile) { MarkedText = text }, onStarting);
-    }
-
     public Task SendFinalTranscriptAsync(string transcript, RecordingEntry recording, TranscriptTarget target,
                                          Action onStarting, bool fromProfile = true) =>
         HasFinalAnalysis(recording) ? Task.CompletedTask :
@@ -538,7 +529,7 @@ public sealed partial class CaptureSession : ObservableObject
         RemoveBufferedTranscript(recording);
         if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
-        if (_batch.RemoveAll(item => item.Recording == recording.Stem) > 0) RaiseResult();
+        if (_batch.RemoveAll(item => item.Recordings.Contains(recording.Stem)) > 0) RaiseResult();
         if (UsesRecording(_retry?.Source, recording)) ForgetRetry();
         if (UsesRecording(Result?.Source, recording))
             ResetAnalysis(keepRetry: true);
@@ -627,13 +618,18 @@ public sealed partial class CaptureSession : ObservableObject
             _analysisCancellation = null;
             Result = new AnalysisResult(job.Source, provider, job.Model, answer);
             if (job.Source is AnalysisSource.Screen shot) RemoveBufferedScreenshot(shot.Image);
-            if (job.Source is AnalysisSource.Transcript { Recording: { } recording })
+            var recordings = Recordings(job.Source);
+            foreach (var entry in recordings)
             {
-                if (job is TranscriptAnalysis { AfterStop: true })
+                if (IncludesFinal(job, entry))
                 {
-                    _lastFinalStem = recording.Stem;
-                    RemoveBufferedTranscript(recording);
+                    _lastFinalStem = entry.Stem;
+                    RemoveBufferedTranscript(entry);
                 }
+            }
+            // A combined answer belongs to the newest included recording. Save it only once.
+            if (recordings.LastOrDefault() is { } recording)
+            {
                 ReportAnalysis("Сохраняю конспект…");
                 try { SavedSummary = await recording.SaveSummaryAsync(answer); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -659,7 +655,7 @@ public sealed partial class CaptureSession : ObservableObject
                 _retry = job;
             if (HasWaiting && (Result is null || SummaryError is not null))
             {
-                var source = job is ScreenshotAnalysis ? "Снимок" : "Расшифровка";
+                var source = SourceTitle(job.Source);
                 QueueNotice = $"{source} · {provider} · {ErrorMessage ?? SummaryError ?? "Запрос отменён"}";
             }
             _analysisProgress = null;

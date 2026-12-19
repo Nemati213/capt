@@ -28,21 +28,12 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     public TranscriptTarget Target { get; } = target;
     public bool FromProfile { get; } = fromProfile;
     internal const int PartSize = 12_000;
-    private string _snapshot = transcript;
-    internal Task<string>? MarkedText { get; set; }
-
-    internal async Task<bool> ResolveMarkAsync(CancellationToken cancellation)
-    {
-        _snapshot = await MarkedText!.WaitAsync(cancellation);
-        MarkedText = null;
-        return !string.IsNullOrWhiteSpace(_snapshot);
-    }
+    private readonly string _snapshot = transcript;
     internal bool AfterStop { get; } = afterStop;
     private List<string>? _parts;
 
     // A final analysis is a separate opt-in, even when it happens to match a live snapshot.
     internal bool SameRequest(TranscriptAnalysis other) =>
-        MarkedText is null && other.MarkedText is null &&
         AfterStop == other.AfterStop && FromProfile == other.FromProfile && Target == other.Target &&
         Source is AnalysisSource.Transcript a && other.Source is AnalysisSource.Transcript b &&
         a.Recording?.Stem == b.Recording?.Stem && _snapshot == other._snapshot;

@@ -34,21 +34,28 @@ internal sealed class RecordingAnalysis : IDisposable
 
     public Task SendCurrentAsync()
     {
-        if (_disposed || !_recording.CanSend(_capture) || _recording.CurrentRecording is not { } entry)
+        if (_disposed || !_recording.CanSend(_capture))
             return Task.CompletedTask;
         var profile = _capture.IsStealthEnabled ? _recording.ProfileTarget : null;
         var target = profile ?? _capture.ManualTarget;
+        if (!_recording.CanSendRecording(_capture) || _recording.CurrentRecording is not { } entry)
+            return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer);
         if (_recording.IsFinishing)
         {
-            // Freeze the destination now. StopAsync owns the final text, including callbacks still in flight.
-            _recording.RequestAfterStop(target, profile is not null);
+            // Reserve the queue slot and detach the current images now, before refinement completes.
+            var pending = _recording.RequestAfterStop(target, profile is not null);
+            CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry, pending, final: true);
             return Task.CompletedTask;
         }
         if (_recording.Phase == RecordingPhase.Idle)
-            return CurrentRequest = _capture.SendFinalTranscriptAsync(_recording.RemainingTranscript, entry, target,
-                _prepareAnswer, profile is not null);
-        return CurrentRequest = _capture.SendMarkedTranscriptAsync(_recording.MarkTranscriptAsync(), entry, target,
-            _prepareAnswer, profile is not null);
+        {
+            if (_capture.HasAttachments)
+                return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer);
+            // A failed automatic send may have left the saved recording outside the manual buffer.
+            return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry,
+                Task.FromResult(_recording.RemainingTranscript), final: true);
+        }
+        return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry, _recording.MarkTranscriptAsync());
     }
 
     private void Enqueue(RecordingTranscript transcript)

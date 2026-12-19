@@ -19,6 +19,11 @@ public sealed class RequestBuffer
     internal void Add(Screenshot image) => _images.Add(image);
     internal void Add(BufferedTranscript text) => _texts.Add(text);
     internal bool Remove(Screenshot image) => _images.Remove(image);
+    internal void Restore(BufferAnalysis request, RecordingEntry? removed)
+    {
+        _images.InsertRange(0, request.Images.Where(image => !_images.Contains(image)));
+        _texts.InsertRange(0, request.Saved.Where(t => t.Recording.Stem != removed?.Stem && !_texts.Contains(t)));
+    }
     internal bool Remove(RecordingEntry entry) => _texts.RemoveAll(t =>
         string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)) > 0;
 }
@@ -39,13 +44,45 @@ public sealed partial class CaptureSession
     }
 
     public bool AutoSendScreenshots => _settings.Current.ActiveProfile.AutoSendScreenshots;
+    public bool HasAttachments => Buffer.Screenshots.Any(s => !ImageSubmitted(s)) ||
+        Buffer.Transcripts.Any(t => !HasFinalAnalysis(t.Recording));
+
+    public Task FlushAsync(TranscriptTarget target, Action onStarting, RecordingEntry? entry = null,
+                          Task<string>? pending = null, bool final = false)
+    {
+        if (!CanQueueText) return Task.CompletedTask;
+        var buffer = Buffer;
+        var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
+        var texts = buffer.Transcripts.Where(t => !HasFinalAnalysis(t.Recording)).ToArray();
+        if (images.Length == 0 && texts.Length == 0 &&
+            (pending is null || pending.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(pending.Result)))
+            return Task.CompletedTask;
+        var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, entry, pending, final,
+            target, ManualTarget, Prompt, ActiveSystemPrompt?.Text);
+        // Transfer ownership synchronously, before any provider or UI callback can start a new capture.
+        foreach (var image in images) buffer.Remove(image);
+        foreach (var text in texts) buffer.Remove(text.Recording);
+        var task = EnqueueAnalysis(job, onStarting);
+        if (Screenshot is { } preview && images.Contains(preview)) Screenshot = buffer.Screenshots.LastOrDefault();
+        RaiseBuffer();
+        return task;
+    }
+
+    private void RestoreAttachments(BufferAnalysis request, RecordingEntry? removed = null)
+    {
+        if (_stopping || !_buffers.TryGetValue(request.ProfileId, out var buffer)) return;
+        buffer.Restore(request, removed);
+        if (_settings.Current.ActiveProfileId != request.ProfileId) return;
+        Screenshot ??= buffer.Screenshots.LastOrDefault();
+        RaiseBuffer();
+    }
     public bool ScreenshotBufferFull => Buffer.Screenshots.Count >= _settings.Current.ActiveProfile.ScreenshotLimit;
     public string BufferLabel => $"Снимки {Buffer.Screenshots.Count}/{_settings.Current.ActiveProfile.ScreenshotLimit}" +
         $" · Тексты {Buffer.Transcripts.Count}" +
         (!AutoSendScreenshots && ScreenshotBufferFull ? " · Лимит снимков исчерпан" : "");
     public string ScreenshotHint => AutoSendScreenshots
         ? $"Новые снимки сразу отправляются в {Provider}."
-        : $"Ctrl+Alt+Enter отправит только выбранный снимок в {Provider}.";
+        : $"Ctrl+Alt+Enter — выбранный снимок в {Provider}. Ctrl+Alt+G — весь буфер и новые фразы.";
 
     public bool CanDiscardScreenshot => Screenshot is { } image && Buffer.Screenshots.Contains(image) &&
         !ImageSubmitted(image) && _captureActivity is null;
@@ -78,6 +115,7 @@ public sealed partial class CaptureSession
 
     private void RaiseBuffer()
     {
+        Raise(nameof(HasAttachments));
         Raise(nameof(Buffer));
         Raise(nameof(BufferLabel));
         Raise(nameof(ScreenshotBufferFull));

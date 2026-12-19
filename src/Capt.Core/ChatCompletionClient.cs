@@ -15,6 +15,11 @@ public interface IImageAnalysisClient
 
 public interface IAnalysisClient : IImageAnalysisClient
 {
+    Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+        string model, string apiKey, CancellationToken cancellationToken) =>
+        images.Count == 1 ? AnalyzeAsync(images[0].Jpeg, prompt, systemPrompt, model, apiKey, cancellationToken)
+            : throw new ProviderException("Клиент не поддерживает несколько снимков в одном запросе.");
+
     Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
                                   CancellationToken cancellationToken = default);
 }
@@ -58,6 +63,15 @@ public sealed class ChatCompletionClient : IAnalysisClient
         return await SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+        string model, string apiKey, CancellationToken cancellationToken)
+    {
+        if (images.Count == 0) throw new ArgumentException("Нет снимков.", nameof(images));
+        using var request = await Task.Run(() => BuildImages(images.Select(i => i.Jpeg), prompt, systemPrompt,
+            model, apiKey, _provider), cancellationToken).ConfigureAwait(false);
+        return await SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<string> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         int status;
@@ -80,13 +94,18 @@ public sealed class ChatCompletionClient : IAnalysisClient
     }
 
     internal static HttpRequestMessage BuildRequest(byte[] jpeg, string prompt, string? systemPrompt, string model,
-                                                    string apiKey, ApiProvider provider = ApiProvider.OpenRouter)
+                                                    string apiKey, ApiProvider provider = ApiProvider.OpenRouter) =>
+        BuildImages([jpeg], prompt, systemPrompt, model, apiKey, provider);
+
+    private static HttpRequestMessage BuildImages(IEnumerable<byte[]> images, string prompt, string? systemPrompt,
+                                                   string model, string apiKey, ApiProvider provider)
     {
         var question = prompt.Trim();
         var userText = question.Length == 0 && systemPrompt is null ? DescribeFallback : question;
         var parts = new List<Part>();
         if (userText.Length > 0) parts.Add(new Part("text", userText, null));
-        parts.Add(new Part("image_url", null, new ImageUrl("data:image/jpeg;base64," + Convert.ToBase64String(jpeg))));
+        foreach (var jpeg in images)
+            parts.Add(new Part("image_url", null, new ImageUrl("data:image/jpeg;base64," + Convert.ToBase64String(jpeg))));
         return BuildRequest(parts, systemPrompt, model, apiKey, provider);
     }
 

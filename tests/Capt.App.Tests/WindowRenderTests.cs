@@ -258,9 +258,10 @@ public class WindowRenderTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ProgressCancellationAndRetryInAnswerWindow(bool screenshot)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ProgressCancellationAndRetryInAnswerWindow(bool screenshot, bool allowSplitting)
     {
         await UiThread.Run(async () =>
         {
@@ -273,11 +274,12 @@ public class WindowRenderTests
             try
             {
                 client.Response = new TaskCompletionSource<string>().Task;
+                session.AllowTranscriptSplitting = allowSplitting;
                 if (screenshot) await session.CaptureAsync(false);
                 var running = screenshot ? session.SendAsync() : session.SendTranscriptAsync(new string('а', 16000));
-                var source = screenshot ? "screenshot" : "transcript";
+                var source = screenshot ? "screenshot" : allowSplitting ? "transcript-parts" : "transcript";
                 Render(window, $"{source}-progress.png");
-                Assert.Equal(screenshot ? "Ожидаем ответ OpenRouter…" : "Часть 1 из 2…", view.Status.Text);
+                Assert.Equal(allowSplitting ? "Часть 1 из 2…" : "Ожидаем ответ OpenRouter…", view.Status.Text);
                 Assert.Equal(Visibility.Visible, view.CancelAnalysisButton.Visibility);
                 view.CancelAnalysisButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 await running.WaitAsync(TimeSpan.FromSeconds(5));
@@ -584,6 +586,11 @@ public class WindowRenderTests
             var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings));
             await session.LoadApiKeyIfNeededAsync();
             Render(window, "settings.png");
+            Assert.False(window.AllowSplittingBox.IsChecked);
+            window.AllowSplittingBox.IsChecked = true;
+            Assert.True(settings.Current.AllowTranscriptSplitting);
+            window.AllowSplittingBox.IsChecked = false;
+            Assert.False(settings.Current.AllowTranscriptSplitting);
             Assert.Equal("Сохранить ключ", window.SaveKeyButton.Content);
 
             window.KeyBox.Password = "";

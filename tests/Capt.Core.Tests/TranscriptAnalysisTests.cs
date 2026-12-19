@@ -61,7 +61,7 @@ public class TranscriptAnalysisTests
     {
         using var http = new LectureHandler();
         ProviderConnection Connection(ApiProvider p) => new(new FakeKeyStore($"test-{p}"), new ChatCompletionClient(http, p));
-        var session = new CaptureSession(new MemorySettingsStore(new AppSettings { Provider = provider }),
+        var session = new CaptureSession(new MemorySettingsStore(new AppSettings { Provider = provider, AllowTranscriptSplitting = true }),
             Connection(ApiProvider.OpenRouter), Connection(ApiProvider.Gemini), new FakeCapture(), new FakePicker());
         var transcript = string.Join("\r\n", Enumerable.Range(0, 1080).Select(i =>
             $"[{TimeSpan.FromSeconds(i * 5):hh\\:mm\\:ss}] Фраза {i}. Обсуждаем графы и паросочетания в двудольных графах."));
@@ -129,6 +129,7 @@ public class TranscriptAnalysisTests
     public async Task ResumesAtFailedPartAndUsesOnlyNotesForFinalRequest(ApiProvider provider)
     {
         var rig = new Harness();
+        rig.Settings.Current.AllowTranscriptSplitting = true;
         rig.Settings.Current.Provider = provider;
         rig.GeminiKeys.Save("gemini-key");
         var client = provider == ApiProvider.Gemini ? rig.GeminiClient : rig.Client;
@@ -169,6 +170,7 @@ public class TranscriptAnalysisTests
     public async Task CancelStopsFurtherCallsAndAllowsExplicitRetry()
     {
         var rig = new Harness();
+        rig.Settings.Current.AllowTranscriptSplitting = true;
         var session = rig.Create();
         await session.LoadApiKeyIfNeededAsync();
         rig.Client.RespondText = async token =>
@@ -219,6 +221,7 @@ public class TranscriptAnalysisTests
     public async Task TemplateChangeDiscardsTheOldRetryAndAppliesToAllParts()
     {
         var rig = new Harness();
+        rig.Settings.Current.AllowTranscriptSplitting = true;
         var session = rig.Create();
         session.SelectedTemplate = session.TranscriptTemplates.Single(t => t.Id == "meeting");
         rig.Client.Respond = () => throw new ProviderException("ошибка");
@@ -250,6 +253,7 @@ public class TranscriptAnalysisTests
     public async Task MultipleRoundsStayBoundedAndFinalRetrySkipsAllCompletedCalls()
     {
         var rig = new Harness();
+        rig.Settings.Current.AllowTranscriptSplitting = true;
         var session = rig.Create();
         // Five parts -> two groups -> one final request.
         rig.Client.Respond = () => rig.Client.TranscriptCalls.Count switch

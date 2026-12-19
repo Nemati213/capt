@@ -17,6 +17,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
     internal Guid ProfileId { get; }
     internal IReadOnlyList<Screenshot> Images => _images;
     internal IReadOnlyList<BufferedTranscript> Saved => _saved;
+    internal BufferedTranscript? Fragment { get; private set; }
 
     internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedTranscript[] saved,
         RecordingEntry? recording, Task<string>? pending, bool isFinal, TranscriptTarget target,
@@ -42,15 +43,15 @@ internal sealed class BufferAnalysis : AnalysisRequest
 
     private static AnalysisSource Describe(Screenshot[] images, BufferedTranscript[] saved, RecordingEntry? entry)
     {
-        var records = saved.Select(t => t.Recording).ToList();
-        if (entry is not null) records.Add(entry);
+        var records = saved.Select(t => t.Recording).DistinctBy(r => r.Stem).ToList();
+        if (entry is not null && records.All(r => r.Stem != entry.Stem)) records.Add(entry);
         if (records.Count == 0 && images.Length == 1) return new AnalysisSource.Screen(images[0]);
         if (records.Count == 1 && images.Length == 0) return new AnalysisSource.Transcript(records[0]);
         return new AnalysisSource.Attachments(images.Length, records.AsReadOnly());
     }
 
     internal bool IncludesFinal(RecordingEntry entry) =>
-        (IsFinal && _recording?.Stem == entry.Stem) || _saved.Any(t => t.Recording.Stem == entry.Stem);
+        (IsFinal && _recording?.Stem == entry.Stem) || _saved.Any(t => t.IsFinal && t.Recording.Stem == entry.Stem);
 
     internal async Task<bool> ResolveMarkAsync(CancellationToken cancellation)
     {
@@ -63,7 +64,11 @@ internal sealed class BufferAnalysis : AnalysisRequest
     private bool Prepare(string fragment)
     {
         var parts = _saved.Select(t => t.Text).ToList();
-        if (!string.IsNullOrWhiteSpace(fragment)) parts.Add(fragment);
+        if (!string.IsNullOrWhiteSpace(fragment))
+        {
+            parts.Add(fragment);
+            if (_recording is not null) Fragment = new(_recording, fragment, IsFinal);
+        }
         else if (_recording is not null) Source = Describe(_images, _saved, null);
         _text = string.Join(Environment.NewLine + Environment.NewLine, parts);
         if (parts.Count == 0)
@@ -72,8 +77,8 @@ internal sealed class BufferAnalysis : AnalysisRequest
             Provider = _imageTarget.Provider;
             Model = _imageTarget.Model;
         }
-        if (Source is AnalysisSource.Transcript single)
-            _transcript = new TranscriptAnalysis(_text, _target, single.Recording, fromProfile: false);
+        if (_images.Length == 0 && parts.Count > 0)
+            _transcript = new TranscriptAnalysis(_text, _target, (Source as AnalysisSource.Transcript)?.Recording, fromProfile: false);
         return _images.Length > 0 || parts.Count > 0;
     }
 
@@ -81,7 +86,6 @@ internal sealed class BufferAnalysis : AnalysisRequest
                                           CancellationToken cancellation)
     {
         if (_transcript is not null) return _transcript.RunAsync(client, key, report, cancellation);
-        if (_images.Length == 0) return client.AnalyzeTextAsync(_text, _target.Instruction, Model, key, cancellation);
         var prompt = string.Join(Environment.NewLine + Environment.NewLine,
             new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s)));
         return client.AnalyzeImagesAsync(_images, prompt, _text.Length == 0 ? _imageInstruction : _target.Instruction,

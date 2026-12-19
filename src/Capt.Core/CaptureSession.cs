@@ -115,6 +115,17 @@ public sealed partial class CaptureSession : ObservableObject
     }
     public string DefaultModel => AnalysisRequest.DefaultModel(Provider);
 
+    public bool AllowTranscriptSplitting
+    {
+        get => _settings.Current.AllowTranscriptSplitting;
+        set
+        {
+            if (value == AllowTranscriptSplitting) return;
+            _settings.Update(settings => settings.AllowTranscriptSplitting = value);
+            Raise();
+        }
+    }
+
     public bool CanChangeProvider => IsIdle && !IsUpdatingKey && !IsStealthEnabled;
 
     public async Task SelectProviderAsync(ApiProvider provider)
@@ -582,6 +593,7 @@ public sealed partial class CaptureSession : ObservableObject
 
     private async Task RunAnalysisAsync(AnalysisRequest job, Action? starting)
     {
+        var rejected = false;
         using var cancellation = new CancellationTokenSource();
         var provider = job.Provider;
         var connection = ConnectionFor(provider);
@@ -624,7 +636,7 @@ public sealed partial class CaptureSession : ObservableObject
                 if (IncludesFinal(job, entry))
                 {
                     _lastFinalStem = entry.Stem;
-                    RemoveBufferedTranscript(entry);
+                    RemoveBufferedTranscript(entry, finalOnly: true);
                 }
             }
             // A combined answer belongs to the newest included recording. Save it only once.
@@ -643,6 +655,13 @@ public sealed partial class CaptureSession : ObservableObject
         {
             _analysisCancelled = true;
         }
+        catch (RequestValidationException error)
+        {
+            rejected = true;
+            ErrorMessage = error.Message;
+            if (job is BufferAnalysis buffer && RestoreAttachments(buffer))
+                ErrorMessage += " Вложения возвращены в буфер профиля.";
+        }
         catch (Exception error)
         {
             ErrorMessage = error.Message;
@@ -650,7 +669,7 @@ public sealed partial class CaptureSession : ObservableObject
         finally
         {
             RememberOutcome(job);
-            if (!_stopping && Result is null && (job is not TranscriptAnalysis { FromProfile: false } manual ||
+            if (!_stopping && !rejected && Result is null && (job is not TranscriptAnalysis { FromProfile: false } manual ||
                                    manual.Target == ManualTarget))
                 _retry = job;
             if (HasWaiting && (Result is null || SummaryError is not null))

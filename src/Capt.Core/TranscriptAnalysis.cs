@@ -3,6 +3,8 @@ namespace Capt.Core;
 /// <summary>Frozen before a recording starts. Credentials are only read when a request actually runs.</summary>
 public sealed record TranscriptTarget(ApiProvider Provider, string Model, string Instruction)
 {
+    public bool AllowSplitting { get; init; }
+
     public static TranscriptTarget? FromProfile(AppSettings settings)
     {
         var profile = settings.ActiveProfile;
@@ -16,7 +18,8 @@ public sealed record TranscriptTarget(ApiProvider Provider, string Model, string
         var prompts = settings.SystemPrompts;
         var instruction = template.Instruction ?? prompts.Prompts.FirstOrDefault(p => p.Id == prompts.ActiveId)?.Text
             ?? "Кратко изложи основные мысли этой расшифровки.";
-        return new(provider, AnalysisRequest.ResolveModel(settings, provider), instruction);
+        return new(provider, AnalysisRequest.ResolveModel(settings, provider), instruction)
+            { AllowSplitting = settings.AllowTranscriptSplitting };
     }
 }
 
@@ -43,7 +46,7 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     public override async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
                                                 CancellationToken cancellation)
     {
-        _parts ??= Split(_snapshot);
+        _parts ??= Target.AllowSplitting ? Split(_snapshot) : [_snapshot];
         var (_, model, instruction) = Target;
         while (_parts.Count > 1)
         {

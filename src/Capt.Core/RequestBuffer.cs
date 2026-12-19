@@ -1,6 +1,6 @@
 namespace Capt.Core;
 
-public sealed record BufferedTranscript(RecordingEntry Recording, string Text);
+public sealed record BufferedTranscript(RecordingEntry Recording, string Text, bool IsFinal = true);
 
 /// <summary>Manual attachments only. Contents are never serialized with profile settings.</summary>
 public sealed class RequestBuffer
@@ -19,13 +19,17 @@ public sealed class RequestBuffer
     internal void Add(Screenshot image) => _images.Add(image);
     internal void Add(BufferedTranscript text) => _texts.Add(text);
     internal bool Remove(Screenshot image) => _images.Remove(image);
+    internal void Remove(BufferedTranscript text) => _texts.Remove(text);
     internal void Restore(BufferAnalysis request, RecordingEntry? removed)
     {
         _images.InsertRange(0, request.Images.Where(image => !_images.Contains(image)));
-        _texts.InsertRange(0, request.Saved.Where(t => t.Recording.Stem != removed?.Stem && !_texts.Contains(t)));
+        var saved = request.Saved.Where(t => t.Recording.Stem != removed?.Stem).ToList();
+        if (request.Fragment is { } fragment && fragment.Recording.Stem != removed?.Stem)
+            saved.Add(fragment);
+        _texts.InsertRange(0, saved);
     }
-    internal bool Remove(RecordingEntry entry) => _texts.RemoveAll(t =>
-        string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)) > 0;
+    internal bool Remove(RecordingEntry entry, bool finalOnly) => _texts.RemoveAll(t =>
+        (!finalOnly || t.IsFinal) && string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)) > 0;
 }
 
 public sealed partial class CaptureSession
@@ -45,7 +49,7 @@ public sealed partial class CaptureSession
 
     public bool AutoSendScreenshots => _settings.Current.ActiveProfile.AutoSendScreenshots;
     public bool HasAttachments => Buffer.Screenshots.Any(s => !ImageSubmitted(s)) ||
-        Buffer.Transcripts.Any(t => !HasFinalAnalysis(t.Recording));
+        Buffer.Transcripts.Any(t => !t.IsFinal || !HasFinalAnalysis(t.Recording));
 
     public Task FlushAsync(TranscriptTarget target, Action onStarting, RecordingEntry? entry = null,
                           Task<string>? pending = null, bool final = false)
@@ -53,7 +57,7 @@ public sealed partial class CaptureSession
         if (!CanQueueText) return Task.CompletedTask;
         var buffer = Buffer;
         var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
-        var texts = buffer.Transcripts.Where(t => !HasFinalAnalysis(t.Recording)).ToArray();
+        var texts = buffer.Transcripts.Where(t => !t.IsFinal || !HasFinalAnalysis(t.Recording)).ToArray();
         if (images.Length == 0 && texts.Length == 0 &&
             (pending is null || pending.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(pending.Result)))
             return Task.CompletedTask;
@@ -61,20 +65,22 @@ public sealed partial class CaptureSession
             target, ManualTarget, Prompt, ActiveSystemPrompt?.Text);
         // Transfer ownership synchronously, before any provider or UI callback can start a new capture.
         foreach (var image in images) buffer.Remove(image);
-        foreach (var text in texts) buffer.Remove(text.Recording);
+        foreach (var text in texts) buffer.Remove(text);
         var task = EnqueueAnalysis(job, onStarting);
-        if (Screenshot is { } preview && images.Contains(preview)) Screenshot = buffer.Screenshots.LastOrDefault();
+        if (Screenshot is { } preview && images.Contains(preview) && !buffer.Screenshots.Contains(preview))
+            Screenshot = buffer.Screenshots.LastOrDefault();
         RaiseBuffer();
         return task;
     }
 
-    private void RestoreAttachments(BufferAnalysis request, RecordingEntry? removed = null)
+    private bool RestoreAttachments(BufferAnalysis request, RecordingEntry? removed = null)
     {
-        if (_stopping || !_buffers.TryGetValue(request.ProfileId, out var buffer)) return;
+        if (_stopping || !_buffers.TryGetValue(request.ProfileId, out var buffer)) return false;
         buffer.Restore(request, removed);
-        if (_settings.Current.ActiveProfileId != request.ProfileId) return;
+        if (_settings.Current.ActiveProfileId != request.ProfileId) return true;
         Screenshot ??= buffer.Screenshots.LastOrDefault();
         RaiseBuffer();
+        return true;
     }
     public bool ScreenshotBufferFull => Buffer.Screenshots.Count >= _settings.Current.ActiveProfile.ScreenshotLimit;
     public string BufferLabel => $"Снимки {Buffer.Screenshots.Count}/{_settings.Current.ActiveProfile.ScreenshotLimit}" +
@@ -132,10 +138,10 @@ public sealed partial class CaptureSession
         RaiseBuffer();
     }
 
-    private void RemoveBufferedTranscript(RecordingEntry entry)
+    private void RemoveBufferedTranscript(RecordingEntry entry, bool finalOnly = false)
     {
         foreach (var buffer in _buffers.Values)
-            if (buffer.Remove(entry)) { RaiseBuffer(); break; }
+            if (buffer.Remove(entry, finalOnly)) { RaiseBuffer(); break; }
     }
 
     public void DiscardScreenshot()

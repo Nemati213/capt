@@ -80,11 +80,13 @@ public class ProviderWorkflowTests
         Assert.Equal(1, transport.Requests);
 
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        transport.Reply = () => pending.Task;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.Reply = () => { started.TrySetResult(); return pending.Task; };
         var sending = session.SendAsync();
         Assert.Empty(session.ResultText);
         Assert.False(session.CanSend);
         await session.SendAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, transport.Requests);
         pending.SetException(new HttpRequestException("Соединение прервано"));
         await sending;
@@ -125,7 +127,7 @@ public class ProviderWorkflowTests
         var transport = new TestTransport();
         var client = new ChatCompletionClient(transport, provider);
         await client.AnalyzeImagesAsync([new([1], 1, 1), new([2], 1, 1)], "вопрос", "инструкция",
-            "model", "key", CancellationToken.None);
+            AnalysisRequest.DefaultModel(provider), "key", CancellationToken.None);
         Assert.Equal(1, transport.Requests);
         using var json = System.Text.Json.JsonDocument.Parse(transport.Payload!);
         var messages = json.RootElement.GetProperty("messages");

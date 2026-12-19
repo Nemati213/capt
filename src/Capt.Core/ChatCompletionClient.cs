@@ -1,5 +1,5 @@
 using System.Net.Http.Headers;
-using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -28,16 +28,21 @@ public sealed class ChatCompletionClient : IAnalysisClient
 {
     public const string DefaultModel = "google/gemini-3.1-flash-lite";
     public const string GeminiDefaultModel = "gemini-3.1-flash-lite";
+    // Capt's common ceiling for inline requests. Providers may impose lower model-specific limits.
+    internal const int MaxRequestBytes = 20_000_000;
     internal const string DescribeFallback = "Кратко опиши, что видно на снимке экрана.";
     private static readonly Uri OpenRouterEndpoint = new("https://openrouter.ai/api/v1/chat/completions");
     private static readonly Uri GeminiEndpoint = new("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        // HTTP JSON, never HTML. Avoid escaping Cyrillic and '+' in JPEG base64 as six-byte sequences.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly HttpClient _http;
     private readonly ApiProvider _provider;
+    private readonly ModelCapabilities _capabilities;
 
     public ChatCompletionClient(ApiProvider provider) : this(new SocketsHttpHandler
         { UseCookies = false, AllowAutoRedirect = false }, provider) { }
@@ -46,30 +51,49 @@ public sealed class ChatCompletionClient : IAnalysisClient
     {
         _provider = provider;
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        _capabilities = new ModelCapabilities(_http, provider);
     }
 
-    public async Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
-                                           CancellationToken cancellationToken = default)
-    {
-        using var request = BuildRequest(jpeg, prompt, systemPrompt, model, apiKey, _provider);
-        return await SendAsync(request, cancellationToken).ConfigureAwait(false);
-    }
+    public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
+                                     CancellationToken cancellationToken = default) =>
+        SendImagesAsync([jpeg], prompt, systemPrompt, model, apiKey, cancellationToken);
 
     public async Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
                                                CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        using var request = BuildRequest([new Part("text", text, null)], systemPrompt, model, apiKey, _provider);
+        cancellationToken.ThrowIfCancellationRequested();
+        CheckSize((long)text.Length + (systemPrompt?.Length ?? 0));
+        using var request = await Task.Run(() => BuildRequest([new Part("text", text, null)], systemPrompt,
+            model, apiKey, _provider), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return await SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+    public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+        string model, string apiKey, CancellationToken cancellationToken) =>
+        SendImagesAsync(images.Select(i => i.Jpeg).ToArray(), prompt, systemPrompt, model, apiKey, cancellationToken);
+
+    private async Task<string> SendImagesAsync(byte[][] images, string prompt, string? systemPrompt,
         string model, string apiKey, CancellationToken cancellationToken)
     {
-        if (images.Count == 0) throw new ArgumentException("Нет снимков.", nameof(images));
-        using var request = await Task.Run(() => BuildImages(images.Select(i => i.Jpeg), prompt, systemPrompt,
+        cancellationToken.ThrowIfCancellationRequested();
+        if (images.Length == 0 || images.Any(i => i.Length == 0))
+            throw new RequestValidationException("Нет данных снимка. Повторите захват.");
+        // Reject obviously oversized inputs before allocating any base64 strings.
+        CheckSize(images.Sum(i => 4L * ((i.LongLength + 2) / 3)) + prompt.Length + (systemPrompt?.Length ?? 0));
+        await _capabilities.CheckImagesAsync(model, cancellationToken).ConfigureAwait(false);
+        using var request = await Task.Run(() => BuildImages(images, prompt, systemPrompt,
             model, apiKey, _provider), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return await SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void CheckSize(long bytes)
+    {
+        if (bytes > MaxRequestBytes)
+            throw new RequestValidationException("Запрос превышает лимит Capt в 20 МБ с учётом кодирования. " +
+                "Уберите часть снимков или сократите текст.");
     }
 
     private async Task<string> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -116,7 +140,8 @@ public sealed class ChatCompletionClient : IAnalysisClient
         if (systemPrompt is not null) messages.Add(new SystemMessage(systemPrompt));
         messages.Add(new UserMessage(parts));
 
-        var payload = JsonSerializer.Serialize(new CompletionRequest(model, messages), JsonOptions);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new CompletionRequest(model, messages), JsonOptions);
+        CheckSize(payload.LongLength);
         var endpoint = provider switch
         {
             ApiProvider.Gemini => GeminiEndpoint,
@@ -125,7 +150,7 @@ public sealed class ChatCompletionClient : IAnalysisClient
         };
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
-            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            Content = new ByteArrayContent(payload)
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
@@ -204,12 +229,18 @@ public sealed class ChatCompletionClient : IAnalysisClient
     }
 }
 
-public sealed class ProviderException(string message) : Exception(message)
+internal sealed class RequestValidationException(string message) : ProviderException(message);
+
+public class ProviderException(string message) : Exception(message)
 {
     internal static ProviderException RequestFailed(ApiProvider provider, int status, string? message) => new(status switch
     {
         401 => $"{provider} отклонил ключ. Проверьте его в настройках Capt.",
         402 => $"{provider} сообщает, что доступный баланс или лимит ключа исчерпан.",
+        413 => $"{provider} отклонил слишком большой запрос. Уберите часть снимков или сократите текст.",
+        400 when message?.Contains("context length", StringComparison.OrdinalIgnoreCase) == true ||
+                 message?.Contains("token limit", StringComparison.OrdinalIgnoreCase) == true =>
+            $"Запрос не помещается в контекст модели {provider}. Сократите текст или выберите модель с большим контекстом.",
         429 when provider == ApiProvider.Gemini => "Gemini сообщает о превышении квоты или лимита частоты запросов. Проверьте лимиты в Google AI Studio.",
         429 => $"{provider} ограничил частоту запросов. Повторите попытку позже.",
         _ when !string.IsNullOrEmpty(message) => $"{provider} ({status}). {message}",

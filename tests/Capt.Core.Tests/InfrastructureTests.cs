@@ -69,7 +69,7 @@ public class ChatCompletionClientTests
     {
         var handler = new StubHandler("""{"choices":[{"message":{"content":"ok"}}]}""");
         var client = new ChatCompletionClient(handler);
-        Assert.Equal("ok", await client.AnalyzeAsync([1], "q", null, "m", "k"));
+        Assert.Equal("ok", await client.AnalyzeAsync([1], "q", null, ChatCompletionClient.DefaultModel, "k"));
         Assert.Equal("https://openrouter.ai/api/v1/chat/completions", handler.Uri?.ToString());
     }
 
@@ -130,7 +130,7 @@ public class ChatCompletionClientTests
         var handler = new StubHandler("""{"choices":[{"message":{"content":"синий"}}]}""");
         var client = new ChatCompletionClient(handler, ApiProvider.Gemini);
         byte[] image = [0xff, 0xd8, 0xff, 0xd9];
-        Assert.Equal("синий", await client.AnalyzeAsync(image, "Цвет?", "Одно слово", "gemini-model", "test-key"));
+        Assert.Equal("синий", await client.AnalyzeAsync(image, "Цвет?", "Одно слово", "gemini-2.5-flash", "test-key"));
         Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", handler.Uri?.ToString());
         using var request = ChatCompletionClient.BuildRequest(image, "Цвет?", "Одно слово", "gemini-model", "test-key", ApiProvider.Gemini);
         Assert.Equal("Bearer test-key", request.Headers.Authorization?.ToString());

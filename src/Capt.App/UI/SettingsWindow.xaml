@@ -96,7 +96,14 @@
 
                 <TextBlock Style="{StaticResource Caption}"
                            Margin="0,6,0,0"
-                           Text="Укажите ID модели, которая принимает изображения." />
+                           Text="Для снимков нужна модель с поддержкой изображений. Лимит Capt — 20 МБ на запрос с учётом кодирования." />
+
+                <CheckBox x:Name="AllowSplittingBox" Margin="0,12,0,0"
+                          IsChecked="{Binding AllowTranscriptSplitting, Mode=TwoWay}">
+                    <TextBlock TextWrapping="Wrap" Text="Разрешить несколько платных запросов для длинных расшифровок" />
+                </CheckBox>
+                <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                           Text="Только для текста длиннее 12 000 знаков. Запрос со снимками всегда отправляется целиком." />
 
             </StackPanel>
         </Border>
@@ -204,7 +211,7 @@
                                           AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
                             </UniformGrid>
                             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                       Text="После Ctrl+Alt+G автоанализ отправит только текст после последней метки. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует эти же настройки." />
+                                       Text="После Ctrl+Alt+G автоанализ отправит только текст после последней метки. Разделение длинного текста включается на вкладке «Провайдер и промпты». В Stealth Mode Ctrl+Alt+G использует параметры текста из профиля." />
                         </StackPanel>
                     </Border>
                 </StackPanel>

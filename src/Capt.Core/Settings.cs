@@ -29,6 +29,7 @@ public sealed class AppSettings
     public string? GeminiModel { get; set; }
     public bool StealthMode { get; set; }
     public bool ReviewProfileOnEntry { get; set; }
+    public bool AllowTranscriptSplitting { get; set; }
 
     public bool EnableCaptureProtection { get; set; } = true;
 

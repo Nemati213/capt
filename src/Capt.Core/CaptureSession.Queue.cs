@@ -119,9 +119,10 @@ public sealed partial class CaptureSession
         }
         if (_active is null && !HasWaiting)
         {
-            if (job is not BufferAnalysis { Pending: not null }) _retry = null;
             _batch.Clear();
             QueueNotice = null;
+            // The new send already froze its own inputs, so restored attachments wait for a later one.
+            if (job is not BufferAnalysis { Pending: not null }) ReleaseRetry(keep: job);
         }
         var item = new PendingAnalysis(job, starting);
         _waiting.Enqueue(item);
@@ -175,7 +176,7 @@ public sealed partial class CaptureSession
             cancellation.Token.ThrowIfCancellationRequested();
             if (ready)
             {
-                if (_batch.Count == 0) _retry = null;
+                if (_batch.Count == 0) ReleaseRetry(keep: job);
                 return true;
             }
             QueueNotice = "До метки нет новых фраз.";

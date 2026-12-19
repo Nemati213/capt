@@ -290,7 +290,8 @@ public sealed partial class CaptureSession : ObservableObject
     public string? RetryLabel => _retry switch
     {
         ScreenshotAnalysis image => $"Повторить анализ снимка · {image.Provider}",
-        BufferAnalysis buffer => $"Повторить запрос · {buffer.Provider}",
+        BufferAnalysis buffer => $"Повторить запрос · снимки {buffer.Images.Count} · тексты " +
+            $"{buffer.Saved.Count + (buffer.Fragment is null ? 0 : 1)} · {buffer.Provider}",
         TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
         _ => null
     };
@@ -439,7 +440,7 @@ public sealed partial class CaptureSession : ObservableObject
             {
                 if (!concurrent)
                 {
-                    ResetAnalysis();
+                    ResetAnalysis(keepRetry: _retry is BufferAnalysis);
                     if (stealth) StealthStatus = null;
                 }
                 Buffer.Add(image);
@@ -453,7 +454,7 @@ public sealed partial class CaptureSession : ObservableObject
             else
             {
                 Screenshot = Buffer.Screenshots.LastOrDefault();
-                ResetAnalysis();
+                ResetAnalysis(keepRetry: _retry is BufferAnalysis);
                 ErrorMessage = message;
                 if (stealth) FinishStealthRequest();
             }
@@ -510,7 +511,7 @@ public sealed partial class CaptureSession : ObservableObject
         {
             if (IsIdle)
             {
-                ResetAnalysis();
+                ResetAnalysis(keepRetry: _retry is BufferAnalysis);
                 ErrorMessage = "Пока нет распознанных фраз.";
             }
             return Task.CompletedTask;
@@ -541,7 +542,13 @@ public sealed partial class CaptureSession : ObservableObject
         if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
         if (_batch.RemoveAll(item => item.Recordings.Contains(recording.Stem)) > 0) RaiseResult();
-        if (UsesRecording(_retry?.Source, recording)) ForgetRetry();
+        if (UsesRecording(_retry?.Source, recording))
+        {
+            var failed = _retry as BufferAnalysis;
+            ForgetRetry();
+            // Screenshots and other recordings of a failed manual send stay available.
+            if (failed is not null && RestoreAttachments(failed, recording)) QueueNotice = RestoredNotice;
+        }
         if (UsesRecording(Result?.Source, recording))
             ResetAnalysis(keepRetry: true);
     }
@@ -567,6 +574,17 @@ public sealed partial class CaptureSession : ObservableObject
         if (_retry is TranscriptAnalysis { FromProfile: false }) ForgetRetry();
     }
 
+    private const string RestoredNotice = "Вложения неудачного запроса возвращены в буфер.";
+
+    /// <summary>A failed manual send owns its attachments. Dropping its retry returns them to the profile buffer.</summary>
+    private void ReleaseRetry(AnalysisRequest? keep = null)
+    {
+        var failed = _retry as BufferAnalysis;
+        _retry = null;
+        if (failed is not null && !ReferenceEquals(failed, keep) && RestoreAttachments(failed))
+            QueueNotice = RestoredNotice;
+    }
+
     private void ForgetRetry()
     {
         _retry = null;
@@ -579,9 +597,9 @@ public sealed partial class CaptureSession : ObservableObject
     {
         if (!keepRetry)
         {
-            _retry = null;
             _batch.Clear();
             QueueNotice = null;
+            ReleaseRetry();
         }
         _analysisCancelled = false;
         SavedSummary = null;

@@ -33,6 +33,16 @@ internal sealed class FakeClient : IAnalysisClient
         return RespondText?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
     }
 
+    public List<(Screenshot[] Images, string Prompt)> Batches { get; } = [];
+
+    public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
+                                           string model, string apiKey, CancellationToken cancellationToken)
+    {
+        Batches.Add((images.ToArray(), prompt));
+        Calls.Add((prompt, systemPrompt, model, apiKey));
+        return RespondImage?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
+    }
+
     public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
                                      CancellationToken cancellationToken = default)
     {

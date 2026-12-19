@@ -114,6 +114,59 @@ public sealed class RequestBufferTests
     }
 
     [Fact]
+    public async Task RemovingOneAttachmentUsesIdentityAndKeepsTheSelectedPreview()
+    {
+        var session = new Harness().Create();
+        await session.CaptureAsync(false);
+        var first = session.Screenshot!;
+        await session.CaptureAsync(false);
+        var selected = session.Screenshot!;
+        session.Discard(first);
+        Assert.Same(selected, session.Screenshot);
+        Assert.Same(selected, Assert.Single(session.Buffer.Screenshots));
+        var entry = RecordingEntry.FromCapt(Path.Combine(Path.GetTempPath(), "2026-12-18_01-02-04_000_123.wav"));
+        var earlier = new BufferedTranscript(entry, "ещё раз", false);
+        var later = earlier with { };
+        session.BufferTranscript(earlier);
+        session.BufferTranscript(later);
+        session.Discard(later);
+        session.Discard(later);
+        Assert.Same(earlier, Assert.Single(session.Buffer.Transcripts));
+        session.ClearBuffer();
+        Assert.Null(session.Screenshot);
+        Assert.False(session.HasAttachments);
+    }
+
+    [Fact]
+    public async Task ClearingIsScopedToCurrentProfileAndLeavesSubmittedScreenshotsAlone()
+    {
+        var rig = new Harness();
+        var session = rig.Create();
+        var original = rig.Settings.Current.ActiveProfileId;
+        await session.CaptureAsync(false);
+        var originalShot = session.Screenshot!;
+        rig.Settings.Current.AddProfile("Второй");
+        session.RefreshBufferProfile();
+        session.Discard(originalShot);
+        await session.LoadApiKeyIfNeededAsync();
+        await session.CaptureAsync(false);
+        var locked = session.Screenshot!;
+        var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Client.RespondImage = _ => reply.Task;
+        var send = session.SendAsync();
+        Assert.False(session.CanDiscard(locked));
+        await session.CaptureAsync(false);
+        session.ClearBuffer();
+        Assert.Same(locked, Assert.Single(session.Buffer.Screenshots));
+        reply.SetResult("готово");
+        await send;
+        Assert.Empty(session.Buffer.Screenshots);
+        rig.Settings.Current.ActiveProfileId = original;
+        session.RefreshBufferProfile();
+        Assert.Same(originalShot, Assert.Single(session.Buffer.Screenshots));
+    }
+
+    [Fact]
     public async Task RemovingRecordingLeavesOtherTextAndImagesInMemory()
     {
         var rig = new Harness();

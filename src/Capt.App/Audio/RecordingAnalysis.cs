@@ -17,6 +17,7 @@ internal sealed class RecordingAnalysis : IDisposable
         _prepareAnswer = prepareAnswer;
         recording.AnalysisRequested += Enqueue;
         recording.TranscriptBuffered += capture.BufferTranscript;
+        capture.FinalDiscarded += recording.ExcludeFinal;
         recording.RecordingRemoved += capture.RecordingRemoved;
     }
 
@@ -71,6 +72,7 @@ internal sealed class RecordingAnalysis : IDisposable
         _capture.CancelWaiting();
         _recording.AnalysisRequested -= Enqueue;
         _recording.TranscriptBuffered -= _capture.BufferTranscript;
+        _capture.FinalDiscarded -= _recording.ExcludeFinal;
         _recording.RecordingRemoved -= _capture.RecordingRemoved;
     }
 }

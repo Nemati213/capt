@@ -180,6 +180,69 @@ public sealed class RecordingAnalysisTests
         Assert.Same(remaining, Assert.Single(rig.Capture.Buffer.Screenshots));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task DiscardedFinalNeverReturnsThroughTheIdleShortcut(bool clearAll) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(false, false);
+        await rig.StartAsync();
+        var file = rig.Recording.CurrentRecording!.Stem + ".txt";
+        await rig.Recording.ToggleAsync();
+        var text = Assert.Single(rig.Capture.Buffer.Transcripts);
+        if (clearAll) rig.Capture.ClearBuffer();
+        else rig.Capture.Discard(text);
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Empty(rig.Screens.Calls);
+        Assert.Contains(FakeRecording.Phrase.Text, rig.Recording.CurrentTranscript);
+        Assert.Equal("Файл тестовой записи", File.ReadAllText(file));
+        await rig.StartAsync();
+        await rig.Recording.ToggleAsync();
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Single(rig.Screens.Calls);
+    });
+
+    [Fact]
+    public Task ExcludingUnassignedFinalDuringRecognitionStillSavesHistory() => UiThread.Run(async () =>
+    {
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = new Rig(false, false, new FakeRecording { FinalResult = gate });
+        await rig.StartAsync();
+        var stop = rig.Recording.ToggleAsync();
+        Assert.True(rig.Recording.CanExcludePending);
+        rig.Recording.ExcludeFinal(rig.Recording.CurrentRecording!);
+        Assert.False(rig.Recording.CanExcludePending);
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        gate.SetResult(true);
+        await stop;
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Empty(rig.Screens.Calls);
+        Assert.True(rig.Recording.HasTranscript);
+        Assert.Empty(rig.Capture.Buffer.Transcripts);
+    });
+
+    [Fact]
+    public Task ClearingDuringRecognitionOnlyAffectsTheNextBuffer() => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(false, false);
+        await rig.StartAsync();
+        var gate = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Fake.DelayedMark = () => gate.Task;
+        await rig.Capture.CaptureAsync(false);
+        var original = rig.Capture.Screenshot!;
+        var send = rig.Analysis.SendCurrentAsync();
+        Assert.Contains("до метки", rig.Capture.AnalysisProgress);
+        Assert.Contains("Снимки 1", rig.Capture.ActiveBufferLabel);
+        await rig.Capture.CaptureAsync(false);
+        rig.Capture.ClearBuffer();
+        Assert.Empty(rig.Capture.Buffer.Screenshots);
+        gate.SetResult(new(0, 1, [FakeRecording.Phrase]));
+        await send;
+        Assert.Same(original, Assert.Single(Assert.Single(rig.Screens.Groups).Images));
+        Assert.Null(rig.Capture.ActiveBufferLabel);
+    });
+
     [Fact]
     public Task SilenceLeavesAnImageOnlyFlushOnItsConfiguredProvider() => UiThread.Run(async () =>
     {

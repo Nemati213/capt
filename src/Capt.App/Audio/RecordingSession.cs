@@ -74,6 +74,18 @@ internal sealed class RecordingSession
     private string? _remaining;
     public string RemainingTranscript => _remaining ?? CurrentTranscript;
     private SpeechInterval? _savedInterval;
+    private bool _excludeFinal;
+
+    // Excluding an attachment never removes its history entry or edits the saved transcript.
+    public void ExcludeFinal(RecordingEntry entry)
+    {
+        if (CurrentRecording?.Stem != entry.Stem || AnalyzeAfterStop || Phase == RecordingPhase.Recording) return;
+        _excludeFinal = true;
+        Changed?.Invoke();
+    }
+
+    public bool CanExcludePending => !_closing && IsFinishing && !AnalyzeAfterStop && !_excludeFinal;
+
     public SpeechInterval? CurrentInterval => _recording is { } live
         ? new(live.LastBoundary, live.Recorded.TotalSeconds) : null;
     public SpeechFragment RemainingFragment => new(RemainingTranscript, _savedInterval);
@@ -121,6 +133,7 @@ internal sealed class RecordingSession
         if (_closing || CurrentRecording is not { } entry || _recordingProfile != _settings.Current.ActiveProfileId ||
             !CaptAction.SendTranscript.IsEnabled(session))
             return false;
+        if (_excludeFinal) return false;
         if (IsFinishing) return !AnalyzeAfterStop && _recording?.Error is null;
         if (Phase == RecordingPhase.Recording) return _recording?.Error is null;
         return HasTranscript && Phase == RecordingPhase.Idle && _remaining != "" && !session.HasFinalAnalysis(entry);
@@ -295,6 +308,7 @@ internal sealed class RecordingSession
                 }));
             CurrentRecording = entry;
             _savedInterval = null;
+            _excludeFinal = false;
             _remaining = null;
             _recordingProfile = _settings.Current.ActiveProfileId;
         }
@@ -392,7 +406,7 @@ internal sealed class RecordingSession
         _afterStop = null;
         _recording = null;
         ActiveWav = null;
-        if (!_closing && userRequested && completed && request is null && _text.Length > 0 && _remaining != "")
+        if (!_closing && !_excludeFinal && userRequested && completed && request is null && _text.Length > 0 && _remaining != "")
             TranscriptBuffered?.Invoke(new(CurrentRecording!, RemainingTranscript, Interval: _savedInterval));
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);

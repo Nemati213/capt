@@ -22,7 +22,14 @@ public sealed class RequestBuffer
     internal void Add(Screenshot image) => _images.Add(image);
     internal void Add(BufferedTranscript text) => _texts.Add(text);
     internal bool Remove(Screenshot image) => _images.Remove(image);
-    internal void Remove(BufferedTranscript text) => _texts.Remove(text);
+    internal bool Remove(BufferedTranscript text)
+    {
+        // Equal words from the same recording can belong to distinct attachments.
+        var index = _texts.FindIndex(t => ReferenceEquals(t, text));
+        if (index < 0) return false;
+        _texts.RemoveAt(index);
+        return true;
+    }
     internal void Restore(BufferAnalysis request, RecordingEntry? removed)
     {
         _images.InsertRange(0, request.Images.Where(image => !_images.Contains(image)));
@@ -93,8 +100,39 @@ public sealed partial class CaptureSession
         ? $"Новые снимки сразу отправляются в {Provider}."
         : $"Ctrl+Alt+Enter — выбранный снимок в {Provider}. Ctrl+Alt+G — весь буфер и новые фразы.";
 
-    public bool CanDiscardScreenshot => Screenshot is { } image && Buffer.Screenshots.Contains(image) &&
-        !ImageSubmitted(image) && _captureActivity is null;
+    public event Action<RecordingEntry>? FinalDiscarded;
+    public bool CanDiscardScreenshot => Screenshot is { } image && CanDiscard(image);
+    public bool CanDiscard(Screenshot image) => !_stopping && _captureActivity is null &&
+        Buffer.Screenshots.Contains(image) && !ImageSubmitted(image);
+    public bool CanDiscard(BufferedTranscript text) => !_stopping && _captureActivity is null &&
+        Buffer.Transcripts.Any(t => ReferenceEquals(t, text)) && (!text.IsFinal || !HasFinalAnalysis(text.Recording));
+
+    public void Discard(Screenshot image)
+    {
+        if (CanDiscard(image)) RemoveBufferedScreenshot(image, discard: true);
+    }
+
+    public void Discard(BufferedTranscript text)
+    {
+        if (!CanDiscard(text) || !Buffer.Remove(text)) return;
+        if (text.IsFinal) FinalDiscarded?.Invoke(text.Recording);
+        RaiseBuffer();
+    }
+
+    public void ClearBuffer()
+    {
+        if (_stopping || _captureActivity is not null) return;
+        var buffer = Buffer;
+        var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
+        var texts = buffer.Transcripts.Where(t => !t.IsFinal || !HasFinalAnalysis(t.Recording)).ToArray();
+        foreach (var image in images) buffer.Remove(image);
+        foreach (var text in texts) buffer.Remove(text);
+        if (Screenshot is { } preview && images.Contains(preview)) Screenshot = buffer.Screenshots.LastOrDefault();
+        if (_retry?.Source is AnalysisSource.Screen retry && images.Contains(retry.Image)) ForgetRetry();
+        foreach (var text in texts.Where(t => t.IsFinal)) FinalDiscarded?.Invoke(text.Recording);
+        RaiseBuffer();
+    }
+
     public bool CanBrowseScreenshots => _captureActivity is null && Buffer.Screenshots.Any(s => s != Screenshot);
 
     public void BrowseScreenshots()
@@ -149,7 +187,7 @@ public sealed partial class CaptureSession
 
     public void DiscardScreenshot()
     {
-        if (CanDiscardScreenshot) RemoveBufferedScreenshot(Screenshot!, discard: true);
+        if (Screenshot is { } image) Discard(image);
     }
 
     private void RemoveBufferedScreenshot(Screenshot image, bool discard = false)

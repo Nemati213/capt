@@ -218,7 +218,9 @@ public sealed class RecordingAnalysisTests
         rig.Fake.Publish(FakeRecording.Phrase);
         await Dispatcher.Yield(DispatcherPriority.Background);
         var request = rig.Analysis.SendCurrentAsync();
-        rig.Fake.Publish(FakeRecording.Phrase with { Text = "Поздняя фраза" });
+        var later = FakeRecording.Phrase with { Start = 1, End = 2, Text = "Поздняя фраза" };
+        rig.Fake.Publish(later);
+        rig.Fake.Lines = [FakeRecording.Phrase, later];
         await request;
         await Dispatcher.Yield(DispatcherPriority.Background);
         Assert.Equal(FakeRecording.Phrase + Environment.NewLine, Assert.Single(rig.Text.Calls).Text);
@@ -227,6 +229,7 @@ public sealed class RecordingAnalysisTests
         await rig.Recording.ToggleAsync();
         Assert.Single(rig.Text.Calls);
         Assert.True(rig.Recording.CanSend(rig.Capture));
+        Assert.Equal(later.ToString(), rig.Recording.RemainingTranscript);
     });
 
     [Theory]
@@ -278,6 +281,53 @@ public sealed class RecordingAnalysisTests
         Assert.True(rig.Capture.IsIdle);
         Assert.NotNull(rig.Capture.QueueNotice);
         Assert.Equal(RecordingPhase.Recording, rig.Recording.Phase);
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task SavedTextIsCompleteButOnlyTailIsSentAfterStop(bool stealth, bool auto) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, auto);
+        await rig.StartAsync();
+        rig.Fake.Publish!(FakeRecording.Phrase);
+        await rig.Analysis.SendCurrentAsync();
+        var initial = FakeRecording.Phrase with { Text = "Уточнённая первая фраза" };
+        var tail = initial with { Start = 1, End = 3, Text = "Новые слова" };
+        rig.Fake.Lines = [initial, tail];
+        await rig.Recording.ToggleAsync();
+        if (!auto) Assert.Equal(tail.ToString(), Assert.Single(rig.Capture.Buffer.Transcripts).Text);
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Analysis.CurrentRequest;
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Equal(2, rig.Text.Calls.Count + rig.Screens.Calls.Count);
+        Assert.Equal(tail.ToString(), (auto || stealth ? rig.Text : rig.Screens).Calls.Last().Text);
+        Assert.Empty(rig.Capture.Buffer.Transcripts);
+        Assert.Contains(initial.Text, rig.Recording.CurrentTranscript);
+        Assert.Contains(tail.Text, rig.Recording.CurrentTranscript);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NoReplayAfterFinalMarkAndNextRecordingStartsFromZero(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, true);
+        await rig.StartAsync();
+        rig.Fake.Publish!(FakeRecording.Phrase);
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Recording.ToggleAsync();
+        await rig.Analysis.CurrentRequest;
+        Assert.False(rig.Recording.CanSend(rig.Capture));
+        Assert.Equal(1, rig.Text.Calls.Count + rig.Screens.Calls.Count);
+        Assert.Empty(rig.Capture.Buffer.Transcripts);
+        Assert.True(rig.Recording.HasTranscript);
+        await rig.StartAsync();
+        await rig.Recording.ToggleAsync();
+        await rig.Analysis.CurrentRequest;
+        Assert.Equal(2, rig.Text.Calls.Count + rig.Screens.Calls.Count);
     });
 
     [Theory]
@@ -459,7 +509,8 @@ public sealed class RecordingAnalysisTests
             await rig.Recording.ToggleAsync();
             await rig.Analysis.CurrentRequest.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(1, rig.Fake.Stops);
-            Assert.Equal(string.Join(Environment.NewLine, rig.Fake.Lines), rig.Text.Calls.Last().Text);
+            Assert.Equal(string.Join(Environment.NewLine, later, last), rig.Text.Calls.Last().Text);
+            Assert.Equal(string.Join(Environment.NewLine, rig.Fake.Lines), rig.Recording.CurrentTranscript);
             Assert.Equal(2, rig.Text.Calls.Count + rig.Screens.Calls.Count);
             Assert.True(rig.Capture.IsIdle);
         });

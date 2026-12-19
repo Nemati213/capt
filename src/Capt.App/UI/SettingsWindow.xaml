@@ -204,7 +204,7 @@
                                           AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
                             </UniformGrid>
                             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                       Text="В обоих режимах автоанализ отправляет весь текст. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует этот же провайдер и инструкцию." />
+                                       Text="После Ctrl+Alt+G автоанализ отправит только текст после последней метки. Длинные записи могут потребовать нескольких платных запросов. В Stealth Mode Ctrl+Alt+G использует эти же настройки." />
                         </StackPanel>
                     </Border>
                 </StackPanel>

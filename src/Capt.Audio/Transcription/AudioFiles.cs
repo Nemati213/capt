@@ -12,7 +12,8 @@ internal static class AudioFiles
     // Keep a single resampler across cuts. The caller must finish processing each block
     // before advancing the iterator, since the next read reuses the buffer.
     internal static IEnumerable<(float[] Samples, double Start, List<(double Start, double End)> Speech)>
-        ReadBlocks(string path, IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation)
+        ReadBlocks(string path, IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation,
+                   double boundary = 0)
     {
         using var reader = new WaveFileReader(path);
         ISampleProvider samples = reader.ToSampleProvider();
@@ -23,6 +24,7 @@ internal static class AudioFiles
         if (samples.WaveFormat.SampleRate != PhraseSegmenter.SampleRate)
             samples = new WdlResamplingSampleProvider(samples, PhraseSegmenter.SampleRate);
         var count = (long)Math.Ceiling(reader.SampleCount * (double)Rate / reader.WaveFormat.SampleRate);
+        var marker = (long)Math.Round(boundary * Rate);
         float[] buffer = [];
         var first = 0;
         for (long offset = 0; offset < count && first < speech.Count;)
@@ -30,9 +32,11 @@ internal static class AudioFiles
             cancellation.ThrowIfCancellationRequested();
             var start = offset / (double)Rate;
             var limit = Math.Min(offset + BlockSize, count);
-            var cut = limit;
+            // A final-pass segment must never combine submitted speech with the unsent tail.
+            var split = offset < marker && marker <= limit;
+            var cut = split ? marker : limit;
             // Only move the cut if it would otherwise split speech. VAD intervals are chronological.
-            for (var i = first; i < speech.Count && speech[i].Start * Rate < limit && limit < count; i++)
+            for (var i = first; !split && i < speech.Count && speech[i].Start * Rate < limit && limit < count; i++)
             {
                 var phrase = speech[i];
                 if (phrase.End * Rate > limit && phrase.Start * Rate >= limit - Rate * 30)

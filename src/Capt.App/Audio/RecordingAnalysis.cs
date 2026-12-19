@@ -45,7 +45,7 @@ internal sealed class RecordingAnalysis : IDisposable
             return Task.CompletedTask;
         }
         if (_recording.Phase == RecordingPhase.Idle)
-            return CurrentRequest = _capture.SendFinalTranscriptAsync(_recording.CurrentTranscript, entry, target,
+            return CurrentRequest = _capture.SendFinalTranscriptAsync(_recording.RemainingTranscript, entry, target,
                 _prepareAnswer, profile is not null);
         return CurrentRequest = _capture.SendMarkedTranscriptAsync(_recording.MarkTranscriptAsync(), entry, target,
             _prepareAnswer, profile is not null);

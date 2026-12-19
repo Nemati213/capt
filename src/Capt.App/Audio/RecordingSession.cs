@@ -71,6 +71,8 @@ internal sealed class RecordingSession
     private Guid _recordingProfile;
     public string? ActiveWav { get; private set; }
     public string CurrentTranscript => _text.ToString();
+    private string? _remaining;
+    public string RemainingTranscript => _remaining ?? CurrentTranscript;
     private TranscriptTarget? _recordingTarget;
     private (TranscriptTarget Target, bool FromProfile)? _afterStop;
     public bool AnalyzeAfterStop => _afterStop.HasValue;
@@ -108,7 +110,7 @@ internal sealed class RecordingSession
             return false;
         if (IsFinishing) return !AnalyzeAfterStop && _recording?.Error is null;
         if (Phase == RecordingPhase.Recording) return _recording?.Error is null;
-        return HasTranscript && Phase == RecordingPhase.Idle && !session.HasFinalAnalysis(entry);
+        return HasTranscript && Phase == RecordingPhase.Idle && _remaining != "" && !session.HasFinalAnalysis(entry);
     }
     public bool CanConfigure => !_closing && Phase == RecordingPhase.Idle;
     public bool CanToggle => !_closing && Phase is RecordingPhase.Idle or RecordingPhase.Recording;
@@ -196,6 +198,7 @@ internal sealed class RecordingSession
         RecordingRemoved?.Invoke(entry);
         if (CurrentRecording?.Stem != entry.Stem || !CanConfigure) return;
         CurrentRecording = null;
+        _remaining = null;
         _text.Clear();
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, "Запись удалена.");
@@ -278,6 +281,7 @@ internal sealed class RecordingSession
                     if (generation == _generation) _recognitionError = error.Message;
                 }));
             CurrentRecording = entry;
+            _remaining = null;
             _recordingProfile = _settings.Current.ActiveProfileId;
         }
         catch (Exception error)
@@ -355,21 +359,24 @@ internal sealed class RecordingSession
         _skipFinal = null;
         ++_generation;
         // The last UI callbacks can still be queued. Lines is authoritative after the writer and final pass finish.
-        var lines = recording.Lines.Where(line => !string.IsNullOrWhiteSpace(line.Text));
-        _text = new StringBuilder(string.Join(Environment.NewLine, lines));
+        var lines = recording.Lines;
+        _text = new StringBuilder(string.Join(Environment.NewLine, TranscriptSlice.Remaining(lines, 0)));
+        _remaining = recording.LastBoundary > 0
+            ? string.Join(Environment.NewLine, TranscriptSlice.Remaining(lines, recording.LastBoundary)) : null;
         RecordingTranscript? request = null;
         if (_afterStop is { } send && userRequested && !_closing)
         {
             if (!completed) status += " Отправка пропущена.";
             else if (_text.Length == 0) status = "Речь не распознана. Текст не отправлен.";
-            else request = new(CurrentRecording!, CurrentTranscript, send.Target, send.FromProfile);
+            else if (_remaining == "") status += " После последней метки новых фраз нет.";
+            else request = new(CurrentRecording!, RemainingTranscript, send.Target, send.FromProfile);
         }
         _recordingTarget = null;
         _afterStop = null;
         _recording = null;
         ActiveWav = null;
-        if (!_closing && userRequested && completed && request is null && _text.Length > 0)
-            TranscriptBuffered?.Invoke(new(CurrentRecording!, CurrentTranscript));
+        if (!_closing && userRequested && completed && request is null && _text.Length > 0 && _remaining != "")
+            TranscriptBuffered?.Invoke(new(CurrentRecording!, RemainingTranscript));
         TranscriptChanged?.Invoke(null);
         SetState(RecordingPhase.Idle, status);
         if (!_closing) RecordingFinished?.Invoke();

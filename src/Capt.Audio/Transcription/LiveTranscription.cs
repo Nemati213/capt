@@ -42,12 +42,24 @@ public static class FinalPass
         var speech = live.SpeechIntervals;
         if (speech.Count == 0) return null;
         var language = live.Language;
-        var segments = await Task.Run(() => TranscribeBlocksAsync(wavPath, speech, language, queue, cancellation, progress),
+        var boundary = live.LastBoundary;
+        var segments = await Task.Run(() => TranscribeBlocksAsync(wavPath, speech, language, queue, cancellation, progress, boundary),
             cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
-        var final = TimedText.MergeSentences(segments)
-            .Select(s => new TranscriptLine(s.Start, s.End, s.Text, language, TimeSpan.Zero)).ToList();
-        if (!Choose(live.Lines, final).UsedFinal) return null;
+        var original = live.Lines;
+        var final = new List<TranscriptLine>();
+        // Check the two sides independently. A good introduction must not mask a missing ending.
+        foreach (var tail in boundary > 0 ? new[] { false, true } : new[] { true })
+        {
+            var previous = original.Where(l => (l.End > boundary) == tail).ToList();
+            var part = segments.Where(s => (s.End > boundary) == tail).ToList();
+            var refined = TimedText.MergeSentences(part)
+                .Select(s => new TranscriptLine(s.Start, s.End, s.Text, language, TimeSpan.Zero)).ToList();
+            if (previous.Count == 0 && refined.Count == 0) continue;
+            if (!Choose(previous, refined).UsedFinal) return null;
+            final.AddRange(refined);
+        }
+        if (final.Count == 0) return null;
 
         var path = Path.ChangeExtension(wavPath, ".txt");
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -66,17 +78,24 @@ public static class FinalPass
 
     internal static async Task<List<TimedText>> TranscribeBlocksAsync(string path,
         IReadOnlyList<(double Start, double End)> speech, string language, TranscriptionQueue queue,
-        CancellationToken cancellation, IProgress<string>? progress = null)
+        CancellationToken cancellation, IProgress<string>? progress = null, double boundary = 0)
     {
         var result = new List<TimedText>();
-        foreach (var (samples, start, local) in AudioFiles.ReadBlocks(path, speech, cancellation))
+        var split = Math.Round(boundary * PhraseSegmenter.SampleRate) / PhraseSegmenter.SampleRate;
+        foreach (var (samples, start, local) in AudioFiles.ReadBlocks(path, speech, cancellation, boundary))
         {
             cancellation.ThrowIfCancellationRequested();
             if (start > 0)
                 progress?.Report($"Уточняю расшифровку с {TranscriptLine.Stamp(start)}.");
             var block = await queue.TranscribeFileAsync(samples, language, local, cancellation).ConfigureAwait(false);
             foreach (var line in block)
-                result.Add(line with { Start = start + line.Start, End = start + line.End });
+            {
+                var from = start + line.Start;
+                var to = start + line.End;
+                if (start < split) to = Math.Min(to, boundary);
+                else from = Math.Max(from, boundary);
+                if (to > from) result.Add(line with { Start = from, End = to });
+            }
         }
         return result;
     }

@@ -441,6 +441,56 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefinementKeepsBothSidesOfMarkerSeparateOrRetainsOriginal(bool missingTail)
+    {
+        var dir = Directory.CreateTempSubdirectory("capt-split-");
+        try
+        {
+            var wav = Path.Combine(dir.FullName, "sample.wav");
+            var txt = Path.ChangeExtension(wav, ".txt");
+            var format = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+            var audio = Enumerable.Repeat(0.1f, 48000 * 2 * 4).ToArray();
+            using (var writer = new NAudio.Wave.WaveFileWriter(wav, format))
+                writer.WriteSamples(audio, 0, audio.Length);
+            var sizes = new List<int>();
+            var fake = new FakeRecognizer
+            {
+                Final = (samples, _, _) =>
+                {
+                    sizes.Add(samples.Length);
+                    return Task.FromResult<IReadOnlyList<TimedText>>(sizes.Count == 1
+                        ? [new(.1, 2.2, "Начало без точки")] : missingTail ? [] : [new(0, 1.8, "окончание.")]);
+                }
+            };
+            await using var queue = new TranscriptionQueue(fake);
+            var live = new LiveTranscriber(queue, new LoudnessVad(), 48000, 2, "ru", txt);
+            await using (live)
+            {
+                const int split = 2 * (48000 * 2 + 5);
+                live.OnSamples(audio.AsSpan(0, split));
+                var mark = live.MarkAsync();
+                live.OnSamples(audio.AsSpan(split));
+                await live.CompleteAsync();
+                Assert.Single((await mark).Lines);
+            }
+            var saved = await FinalPass.RunAsync(wav, live, queue);
+            Assert.Equal(2, sizes.Count);
+            Assert.Equal(32002, sizes[0]);
+            Assert.InRange(sizes.Sum(), 63990, 64000);
+            Assert.Equal(missingTail, saved is null);
+            var all = saved ?? live.Lines;
+            Assert.Equal(2, all.Count);
+            Assert.True(all[0].End <= live.LastBoundary && all[1].Start >= live.LastBoundary);
+            Assert.Equal(all.Select(l => l.ToString()), File.ReadAllLines(txt));
+            Assert.Equal(missingTail ? "phrase 2" : "окончание.",
+                Assert.Single(TranscriptSlice.Remaining(all, live.LastBoundary)).Text);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Theory]
     [InlineData("success")]
     [InlineData("empty")]
     [InlineData("cancel")]

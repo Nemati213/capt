@@ -219,6 +219,12 @@ public interface IAnswerLineView
     void Show(string line, double opacity);
 
     void Hide();
+
+    /// <summary>
+    /// Lays out a longer version of the shown answer in the place and colours chosen by the last
+    /// <see cref="Prepare"/>. Called while the line is visible, so it must not sample the background again.
+    /// </summary>
+    IReadOnlyList<string> Relayout(string answer) => Prepare(answer) ?? [];
 }
 
 /// <summary>
@@ -242,6 +248,7 @@ public sealed class StealthAnswerLine
     private CancellationTokenSource? _pin;
     private long _pinDeadline;
     private CancellationTokenSource? _scroll;
+    private bool _growing;
 
     public StealthAnswerLine(IAnswerLineView view, ISettingsStore settings, TimeSpan? pinDuration = null,
                              TimeSpan? pinExtension = null, TimeSpan? scrollStep = null)
@@ -260,6 +267,8 @@ public sealed class StealthAnswerLine
     public bool IsVisible => _isPreviewHeld || IsPinned;
     public int CurrentLine => _line;
     public bool IsScrolling => _scroll is not null;
+    /// <summary>The line shows an answer that is still being generated and waits on its last line for more.</summary>
+    public bool IsGrowing => _growing;
 
     public int OpacityStep => _settings.Current.AnswerOutput.TextOpacity is >= 1 and <= OpacitySteps and var step
         ? step : OpacitySteps;
@@ -298,17 +307,48 @@ public sealed class StealthAnswerLine
         if (IsPinned) _pinDeadline += (long)_pinExtension.TotalMilliseconds;
     }
 
-    /// <summary>Start a new answer at the first line and allow enough time for a complete pass.</summary>
-    public void Play(string answer)
+    /// <summary>
+    /// Start a new answer at the first line and allow enough time for a complete pass.
+    /// With <paramref name="growing"/> the answer is still being generated: see <see cref="Grow"/>.
+    /// </summary>
+    public void Play(string answer, bool growing = false)
     {
         Dismiss();
         _line = 0;
         TogglePin(answer);
         if (!IsPinned) return;
-        _pinDeadline = Math.Max(_pinDeadline, Environment.TickCount64 +
-            (long)(_scrollStep.TotalMilliseconds * (_lines.Count + 1)));
+        _growing = growing;
+        ExtendForPass(growing);
         StartScrolling();
     }
+
+    /// <summary>
+    /// Continues the growing answer with more text. The current line keeps its place. A line that was dismissed
+    /// or switched to another answer ignores the rest of the stream, and the finished answer then plays anew.
+    /// </summary>
+    public void Grow(string answer, bool finished)
+    {
+        if (!IsPinned || !_growing)
+        {
+            if (finished) Play(answer);
+            return;
+        }
+        if (_view.Relayout(answer) is not { Count: > 0 } lines) return;
+        var shown = _lines.Count > 0 ? _lines[_line] : null;
+        _answer = answer;
+        _lines = lines;
+        _line = Math.Clamp(_line, 0, lines.Count - 1);
+        if (lines[_line] != shown) _view.Show(lines[_line], Opacity);
+        _growing = !finished;
+        ExtendForPass(_growing);
+        StartScrolling();
+    }
+
+    // A growing answer may pause between parts, so it keeps the line for the usual pin time beyond the pass.
+    private void ExtendForPass(bool growing) =>
+        _pinDeadline = Math.Max(_pinDeadline, Environment.TickCount64 +
+            (long)(_scrollStep.TotalMilliseconds * (_lines.Count - _line + 1)) +
+            (growing ? (long)_pinDuration.TotalMilliseconds : 0));
 
     public void StartScrolling()
     {
@@ -359,6 +399,7 @@ public sealed class StealthAnswerLine
 
     private void EndPin()
     {
+        _growing = false;
         if (_pin is { } pin)
         {
             pin.Cancel();
@@ -404,7 +445,8 @@ public sealed class StealthAnswerLine
                 return;
             }
             if (scroll.IsCancellationRequested || _scroll != scroll) return;
-            // The first line marks the end of one automatic pass.
+            // A growing answer waits on its last line. The first line marks the end of one automatic pass.
+            if (_line == _lines.Count - 1 && _growing) continue;
             if (_line == _lines.Count - 1)
             {
                 SetLine(0);

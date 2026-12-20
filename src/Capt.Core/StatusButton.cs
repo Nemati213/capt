@@ -35,6 +35,8 @@ public sealed partial class StatusButton : IDisposable
 
     private string? _selectedAnswer;
     private bool _hidden;
+    // A streamed answer owns the running pass until it is stopped or replaced.
+    private bool _streamPass;
 
     public void SetHidden(bool hidden)
     {
@@ -67,6 +69,12 @@ public sealed partial class StatusButton : IDisposable
 
     public bool IsAutoStartPending => _autoStart is not null;
 
+    /// <summary>The pass shows an answer that is still being generated. The view waits at its end for more.</summary>
+    public bool IsGrowing { get; private set; }
+
+    /// <summary>The new text continues the running pass, so the view keeps its position.</summary>
+    public bool KeepsPosition { get; private set; }
+
     /// <summary>The answer the button may scroll: Stealth Mode, nothing in progress, no error.</summary>
     public string? AvailableAnswer =>
         !_hidden && _session is { IsStealthEnabled: true, IsIdle: true } && (_selectedAnswer is not null || _session.StealthStatus != Core.StealthStatus.Failed)
@@ -92,12 +100,41 @@ public sealed partial class StatusButton : IDisposable
     public void ShowText(string text, bool live)
     {
         if (_hidden || !_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
+        var line = Whitespace().Replace(text, " ").Trim();
+        // The finished version of a streamed answer continues its pass instead of starting again.
+        var continues = !live && Continues(line);
         CancelAutoStart();
         IsNotice = false;
         IsLive = live;
-        ScrollingText = Whitespace().Replace(text, " ").Trim();
+        IsGrowing = false;
+        _streamPass = continues;
+        KeepsPosition = continues;
+        ScrollingText = line;
         Changed?.Invoke();
     }
+
+    /// <summary>
+    /// Scrolls an answer while it is generated. <paramref name="start"/> begins the pass. Later parts are
+    /// ignored once the pass was stopped or replaced, and the finished answer then follows the usual rules.
+    /// </summary>
+    public void GrowText(string text, bool start)
+    {
+        if (_hidden || !_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
+        var line = Whitespace().Replace(text, " ").Trim();
+        var continues = Continues(line);
+        if (!start && !continues) return;
+        CancelAutoStart();
+        IsNotice = false;
+        IsLive = false;
+        IsGrowing = true;
+        _streamPass = true;
+        KeepsPosition = continues;
+        ScrollingText = line;
+        Changed?.Invoke();
+    }
+
+    private bool Continues(string line) => _streamPass && ScrollingText is { } current && !IsLive && !IsNotice &&
+                                           line.StartsWith(current, StringComparison.Ordinal);
 
     public void Clear()
     {
@@ -160,6 +197,9 @@ public sealed partial class StatusButton : IDisposable
 
     private void Stop()
     {
+        _streamPass = false;
+        IsGrowing = false;
+        KeepsPosition = false;
         if (ScrollingText is null) return;
         ScrollingText = null;
         IsLive = false;
@@ -177,8 +217,18 @@ public sealed partial class StatusButton : IDisposable
         if (e.PropertyName != nameof(CaptureSession.StealthStatus)) return;
         // A status change cancels the pending pass and the running one, and redraws the button.
         CancelAutoStart();
-        var start = _session.StealthStatus == Core.StealthStatus.Ready &&
-                    _settings.Current.AnswerOutput.Destination == TextDestination.Taskbar;
+        var ready = _session.StealthStatus == Core.StealthStatus.Ready;
+        if (ready && _streamPass && ScrollingText is not null)
+        {
+            // The streamed pass is already running. Its finished text arrives through ShowText.
+            IsGrowing = false;
+            Changed?.Invoke();
+            return;
+        }
+        _streamPass = false;
+        IsGrowing = false;
+        KeepsPosition = false;
+        var start = ready && _settings.Current.AnswerOutput.Destination == TextDestination.Taskbar;
         if (!IsLive || start)
         {
             IsLive = false;

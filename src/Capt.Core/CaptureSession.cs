@@ -268,6 +268,8 @@ public sealed partial class CaptureSession : ObservableObject
 
     /// <summary>Text the provider has sent so far for the active request, or null before the first part.</summary>
     public string? StreamingAnswer => _streamText;
+    /// <summary>What the active request is about, for the label of its streamed answer.</summary>
+    public AnalysisSource? ActiveSource => _active?.Source;
     public string CancelAnalysisLabel => _streamText is null ? "Отменить запрос" : "Остановить ответ";
 
     private void RaiseResult()

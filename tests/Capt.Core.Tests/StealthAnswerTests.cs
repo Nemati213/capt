@@ -35,6 +35,49 @@ public class StealthAnswerTests
     }
 
     [Fact]
+    public async Task GrowingAnswerWaitsOnItsLastLineAndContinuesFromThere()
+    {
+        var (line, view, _) = Create(scroll: TimeSpan.FromMilliseconds(30));
+
+        line.Play("один два", growing: true);
+        Assert.True(line.IsGrowing);
+        await WaitUntil(() => view.Visible == "два");
+        await Task.Delay(120);
+        // A finished answer would wrap to its first line. A growing one waits for more text.
+        Assert.Equal("два", view.Visible);
+        Assert.True(line.IsScrolling);
+
+        var prepares = view.Prepares;
+        line.Grow("один два три", finished: false);
+        await WaitUntil(() => view.Visible == "три");
+        Assert.Equal(prepares + 1, view.Prepares);
+        line.Grow("один два три четыре", finished: true);
+        Assert.False(line.IsGrowing);
+        await WaitUntil(() => !line.IsScrolling);
+        Assert.Equal("один", view.Visible);
+        Assert.True(line.IsPinned);
+    }
+
+    [Fact]
+    public void DismissedOrReplacedGrowingAnswerIgnoresTheRestOfTheStream()
+    {
+        var (line, view, _) = Create();
+
+        line.Play("начало ответа", growing: true);
+        line.Dismiss();
+        line.Grow("начало ответа дальше", finished: false);
+        Assert.Null(view.Visible);
+        line.Grow("начало ответа дальше конец", finished: true);
+        Assert.Equal("начало", view.Visible);
+        Assert.False(line.IsGrowing);
+
+        line.Play("поток", growing: true);
+        line.Play("старый ответ");
+        line.Grow("поток растёт", finished: false);
+        Assert.Equal("старый", view.Visible);
+    }
+
+    [Fact]
     public void HeldPreviewShowsPagesAndHides()
     {
         var (line, view, _) = Create();

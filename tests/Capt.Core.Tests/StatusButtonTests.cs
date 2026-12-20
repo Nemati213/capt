@@ -19,6 +19,66 @@ public class StatusButtonTests
     }
 
     [Fact]
+    public async Task StreamedPassContinuesIntoTheFinishedAnswerWithoutRestarting()
+    {
+        var harness = new Harness();
+        harness.Settings.Current.StealthMode = true;
+        harness.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
+        harness.Settings.Current.AnswerOutput.Destination = TextDestination.Taskbar;
+        var release = new TaskCompletionSource<string>();
+        harness.Client.Stream = async (stream, token) =>
+        {
+            stream!.Append("Первая часть");
+            return await release.Task.WaitAsync(token);
+        };
+        var session = harness.Create();
+        using var button = new StatusButton(session, harness.Settings, TimeSpan.FromMinutes(1));
+        var capture = session.CaptureAsync(false);
+
+        button.GrowText("ИИ · Первая  часть", start: true);
+        Assert.Equal("ИИ · Первая часть", button.ScrollingText);
+        Assert.True(button.IsGrowing);
+        Assert.False(button.KeepsPosition);
+        button.GrowText("ИИ · Первая часть и вторая", start: false);
+        Assert.True(button.KeepsPosition);
+
+        release.SetResult("Первая часть и вторая. Конец.");
+        await capture;
+        Assert.Equal(StealthStatus.Ready, session.StealthStatus);
+        // Ready neither clears the running pass nor schedules another one.
+        Assert.Equal("ИИ · Первая часть и вторая", button.ScrollingText);
+        Assert.False(button.IsAutoStartPending);
+        Assert.False(button.IsGrowing);
+        button.ShowText("ИИ · Первая часть и вторая. Конец.", live: false);
+        Assert.True(button.KeepsPosition);
+        button.Finish();
+        Assert.Null(button.ScrollingText);
+        Assert.False(button.KeepsPosition);
+    }
+
+    [Fact]
+    public async Task StoppedStreamIgnoresLaterPartsAndHiddenButtonRefusesThem()
+    {
+        var (button, _, _) = await ReadyAsync();
+
+        button.GrowText("ИИ · Часть", start: true);
+        button.Toggle();
+        Assert.Null(button.ScrollingText);
+        button.GrowText("ИИ · Часть ещё", start: false);
+        Assert.Null(button.ScrollingText);
+
+        button.SetHidden(true);
+        button.GrowText("ИИ · Новый", start: true);
+        Assert.Null(button.ScrollingText);
+        button.SetHidden(false);
+        button.GrowText("ИИ · Новый", start: true);
+        button.ShowText("Другой ответ", live: false);
+        Assert.False(button.KeepsPosition);
+        button.GrowText("ИИ · Новый поток", start: false);
+        Assert.Equal("Другой ответ", button.ScrollingText);
+    }
+
+    [Fact]
     public async Task ToggleScrollsTheAnswerOnOneLine()
     {
         var (button, _, _) = await ReadyAsync();

@@ -105,6 +105,15 @@
                 <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
                            Text="Только для текста длиннее 12 000 знаков. Запрос со снимками всегда отправляется целиком." />
 
+                <TextBlock Text="Длина ответа" Margin="0,16,0,4" />
+                <ComboBox x:Name="AnswerLengthPicker"
+                          SelectedValuePath="Key"
+                          DisplayMemberPath="Value"
+                          SelectedValue="{Binding AnswerLength, Mode=TwoWay}"
+                          AutomationProperties.Name="Длина ответа" />
+                <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="Ответ показывается по мере генерации, его можно остановить. Новая длина действует для следующих запросов, повтор сохраняет прежнюю." />
+
             </StackPanel>
         </Border>
 

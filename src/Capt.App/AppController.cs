@@ -669,7 +669,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         BufferLabel: _session.BufferLabel,
         CanScrollAnswer: _statusButton.AvailableAnswer is not null,
         IsAnswerScrolling: _statusButton.ScrollingText is not null,
-        MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut);
+        MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut,
+        IsStreaming: _session.StreamingAnswer is not null);
 
     private bool _quitting;
 

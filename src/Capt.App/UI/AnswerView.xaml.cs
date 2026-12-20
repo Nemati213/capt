@@ -19,6 +19,8 @@ internal partial class AnswerView : UserControl
 
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
+        // A growing answer keeps the reader's scroll position. A new answer starts from the top.
+        if (DataContext is CaptureSession { StreamingAnswer: not null } && Body.Text.Length > 0) return;
         ((TextBox)sender).ScrollToHome();
         Reader?.Close();
         _bookmark = 0;

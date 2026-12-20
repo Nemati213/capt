@@ -19,6 +19,7 @@ internal sealed class ProfileDisplay : IDisposable
     private LiveTranscriptWindow? _window;
     private TextDestination _live, _answer;
     private DisplayAnswer? _selected;
+    private bool _streaming;
 
     public ProfileDisplay(OutputRouter router, RecordingSession recording, ISettingsStore settings,
                           StatusButton button, StealthAnswerLine answerLine, IAnswerLineView liveLine)
@@ -30,6 +31,7 @@ internal sealed class ProfileDisplay : IDisposable
         _answerLine = answerLine;
         _liveLine = liveLine;
         router.Changed += Refresh;
+        router.StreamChanged += Stream;
         recording.TranscriptChanged += Phrase;
         button.PassFinished += PassFinished;
         button.NoticeFinished += NextPhrase;
@@ -78,6 +80,33 @@ internal sealed class ProfileDisplay : IDisposable
                 _button.ShowText(answer.Caption, live: false);
         }
         if (liveChanged) Phrase(null);
+    }
+
+    /// <summary>
+    /// Shows a growing answer in the window. The finished answer then replaces it through Refresh,
+    /// because the router selects a new answer.
+    /// </summary>
+    private void Stream(string? text)
+    {
+        if (text is null || _router.StreamTarget != TextDestination.Window)
+        {
+            _streaming = false;
+            return;
+        }
+        // The user closed the window during this answer. Show the finished answer as usual.
+        if (_streaming && _window is { IsVisible: false }) return;
+        var answer = new DisplayAnswer(OutputRouter.StreamLabel, text, null);
+        if (_streaming && _window is { IsVisible: true }) _window.SetContent(answer, _router.Profile.AnswerOutput, keepScroll: true);
+        else
+        {
+            if (_live == TextDestination.Window) ClearLive();
+            ShowWindow(answer, _router.Profile.AnswerOutput);
+            // The window no longer shows the transcript, so a later Refresh must place the right content.
+            if (_live == TextDestination.Window) _live = TextDestination.Hidden;
+            _answer = TextDestination.Window;
+            _selected = answer;
+        }
+        _streaming = true;
     }
 
     private void ShowWindow(DisplayAnswer? answer, TextOutputSettings style)
@@ -152,6 +181,7 @@ internal sealed class ProfileDisplay : IDisposable
     public void Dispose()
     {
         _router.Changed -= Refresh;
+        _router.StreamChanged -= Stream;
         _recording.TranscriptChanged -= Phrase;
         _button.PassFinished -= PassFinished;
         _button.NoticeFinished -= NextPhrase;

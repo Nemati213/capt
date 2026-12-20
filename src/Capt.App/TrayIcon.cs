@@ -292,6 +292,7 @@ internal sealed class TrayIcon : IDisposable
         _switchAnswer.Visible = !hidden && state.IsStealthEnabled && _outputs.CanGoBack;
         _switchAnswer.Text = _outputs.OnPrevious ? "К последнему ответу" : "К предыдущему ответу";
         _cancelItem.Visible = state.CanCancelAnalysis;
+        _cancelItem.Text = state.IsStreaming ? "Остановить ответ ИИ" : "Отменить запрос к ИИ";
         _retryItem.Visible = !hidden && state.RetryLabel is not null;
         _retryItem.Text = state.RetryLabel ?? "";
         _cancelWaiting.Visible = _analysis.WaitingCount > 0;
@@ -452,4 +453,5 @@ internal sealed record MenuState(
     string BufferLabel,
     bool CanScrollAnswer = false,
     bool IsAnswerScrolling = false,
-    string? MenuAnswerShortcut = null);
+    string? MenuAnswerShortcut = null,
+    bool IsStreaming = false);

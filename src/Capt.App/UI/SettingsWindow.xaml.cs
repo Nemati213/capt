@@ -23,6 +23,9 @@ internal partial class SettingsWindow : CaptWindow
         DataContext = session;
         ProviderPicker.ItemsSource = Enum.GetValues<ApiProvider>();
         ProviderPicker.SelectedItem = session.Provider;
+        AnswerLengthPicker.ItemsSource = Enum.GetValues<AnswerLength>()
+            .OrderBy(length => length.MaxTokens())
+            .ToDictionary(length => length, length => $"{length.Title()} · до {length.MaxTokens()} токенов");
         InitializeProfiles();
         Hotkeys.Attach(settings, shortcuts);
         Hotkeys.Saved += RefreshShortcuts;

@@ -187,4 +187,39 @@ public class OutputRouterTests
         }
         finally { line.Dismiss(); await recording.FinishAsync(); }
     });
+
+    [Fact]
+    public Task StreamedAnswerIsAnnouncedButOnlyTheFinishedOneEntersHistory() => UiThread.Run(async () =>
+    {
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
+        var recording = new RecordingSession(new FakeRecording().Start, settings: settings,
+            listSources: () => [FakeRecording.Source]);
+        using var router = new OutputRouter(session, recording, settings);
+        router.SetDestination(false, TextDestination.Window);
+        var streamed = new List<string?>();
+        router.StreamChanged += streamed.Add;
+        var release = new TaskCompletionSource<string>();
+        client.Stream = async (stream, token) =>
+        {
+            stream!.Append("Часть ответа");
+            return await release.Task.WaitAsync(token);
+        };
+
+        var capture = session.CaptureAsync(false);
+        await Dispatcher.Yield(DispatcherPriority.Background);
+
+        Assert.Equal(["Часть ответа"], streamed);
+        Assert.Equal(TextDestination.Window, router.StreamTarget);
+        Assert.Equal(0, router.AnswerCount);
+        router.SetHidden(true);
+        Assert.Equal(TextDestination.Hidden, router.StreamTarget);
+        router.SetHidden(false);
+        release.SetResult("Часть ответа и конец");
+        await capture;
+
+        Assert.Null(streamed[^1]);
+        Assert.Equal(1, router.AnswerCount);
+        Assert.Equal("Часть ответа и конец", router.Selected!.Text);
+    });
 }

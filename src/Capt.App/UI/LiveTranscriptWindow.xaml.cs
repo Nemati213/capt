@@ -12,7 +12,7 @@ internal partial class LiveTranscriptWindow : CaptWindow
 
     private DisplayAnswer? _answer;
 
-    internal void SetContent(DisplayAnswer? answer, TextOutputSettings style)
+    internal void SetContent(DisplayAnswer? answer, TextOutputSettings style, bool keepScroll = false)
     {
         if (IsVisible && (_answer is null) != (answer is null)) Hide();
         _answer = answer;
@@ -33,8 +33,10 @@ internal partial class LiveTranscriptWindow : CaptWindow
         if (answer is not null)
         {
             Status.Text = answer.Label;
+            var offset = Transcript.VerticalOffset;
             Transcript.Text = answer.Text;
-            Transcript.ScrollToHome();
+            if (keepScroll) Transcript.ScrollToVerticalOffset(offset);
+            else Transcript.ScrollToHome();
         }
     }
 

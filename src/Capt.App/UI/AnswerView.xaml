@@ -20,7 +20,7 @@
         <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryError}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
                    Visibility="{Binding SummaryError, Converter={StaticResource VisibleWhen}}" />
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
-                x:Name="CancelAnalysisButton" Content="Отменить запрос" Click="OnCancelAnalysis"
+                x:Name="CancelAnalysisButton" Content="{Binding CancelAnalysisLabel}" Click="OnCancelAnalysis"
                 Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
                 x:Name="RetryAnalysisButton" Content="{Binding RetryLabel}" Click="OnRetryAnalysis"

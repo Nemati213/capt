@@ -47,6 +47,13 @@ internal sealed class OutputRouter : IDisposable
     }
 
     public event Action<bool>? Changed;
+    /// <summary>Text of an answer still being generated, or null once it ends. Never added to the history.</summary>
+    public event Action<string?>? StreamChanged;
+    public const string StreamLabel = "ИИ · ответ формируется";
+
+    /// <summary>Where a generated answer goes while it streams. The finished answer follows the usual rules.</summary>
+    public TextDestination StreamTarget => Hidden || !_capture.IsStealthEnabled
+        ? TextDestination.Hidden : Profile.AnswerOutput.Destination;
     public bool Hidden { get; private set; }
 
     public void SetHidden(bool hidden)
@@ -149,6 +156,8 @@ internal sealed class OutputRouter : IDisposable
     private void CaptureChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(CaptureSession.IsStealthEnabled)) Reset();
+        if (e.PropertyName == nameof(CaptureSession.StreamingAnswer) && _capture.IsStealthEnabled)
+            StreamChanged?.Invoke(_capture.StreamingAnswer);
         if (e.PropertyName != nameof(CaptureSession.StealthStatus) || !_capture.IsStealthEnabled ||
             _capture.StealthStatus != StealthStatus.Ready || _capture.Result is not { } result) return;
         Selected = DisplayAnswer.From(result);

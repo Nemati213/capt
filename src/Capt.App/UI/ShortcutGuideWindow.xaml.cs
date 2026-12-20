@@ -49,8 +49,17 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.SendTranscript), "Собрать снимки и тексты из буфера. Во время записи добавить новые фразы до нажатия. " +
                  (stealth ? "Для запроса с речью используется провайдер текста из профиля." : "Следующие снимки попадут в новый запрос.")));
         if (stealth)
-            Section("Расшифровка", "",
-                    (Label(CaptAction.ToggleLiveTranscript), "Показать или скрыть готовые фразы. Запись продолжается, место вывода в профиле не меняется."));
+            Section("Расшифровка и ответы", "",
+                    (Label(CaptAction.ToggleLiveTranscript), "Показать или скрыть готовые фразы. Запись продолжается, место вывода в профиле не меняется."),
+                    (Label(CaptAction.ToggleAnswer), "Показать ответ ИИ там, где его выводит профиль, или скрыть его."),
+                    ($"{Label(CaptAction.PreviousAnswer)} / {Label(CaptAction.NextAnswer)}",
+                     "Предыдущий / следующий из последних девяти ответов. Ничего не отправляется повторно."),
+                    (Label(CaptAction.PickOutput), "Выбрать место вывода расшифровки и ответа для профиля."));
+        else
+            Section("Ответ ИИ", "",
+                    (Label(CaptAction.ToggleAnswer), "Показать или скрыть окно ответа."),
+                    (Label(CaptAction.ToggleTicker), "Запустить бегущую строку с ответом или поставить её на паузу."),
+                    ($"{Label(CaptAction.SlowerTicker)} / {Label(CaptAction.FasterTicker)}", "Замедлить / ускорить бегущую строку."));
 
         Section("Буфер и запросы", "",
                 (Label(CaptAction.RemoveLastAttachment), "Убрать из буфера последний снимок или текст, ещё не назначенный запросу."),
@@ -64,6 +73,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.PickSource), "Открыть список приложений для записи."),
                 (Label(CaptAction.PickInstruction), stealth ? "Выбрать инструкцию для текста в профиле." : "Выбрать инструкцию ручного анализа."),
                 ("↑ ↓ · Enter · 1–9 · Esc", "Перейти, применить, выбрать по номеру или закрыть без изменений. Во время записи профиль и источник не меняются."));
+        Note("Результат команды Capt показывает коротким уведомлением. Вид уведомлений выбирается в настройках на вкладке " +
+             "«Горячие клавиши». После скрытия по " + Label(CaptAction.HideContent) + " уведомления не появляются.");
 
         if (stealth)
         {

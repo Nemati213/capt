@@ -4,7 +4,7 @@ using Capt.Core;
 
 namespace Capt.App.UI;
 
-/// <summary>Only the two most recent texts are retained, never the JPEG or the request.</summary>
+/// <summary>Only the texts of recent answers are retained, never the JPEG or the request.</summary>
 internal sealed record DisplayAnswer(string Label, string Text, string? Recording)
 {
     public string Caption => $"{Label} · {Text}";
@@ -26,10 +26,14 @@ internal sealed class OutputRouter : IDisposable
     private readonly CaptureSession _capture;
     private readonly RecordingSession _recording;
     private readonly ISettingsStore _settings;
+    /// <summary>Answers of the current Stealth Mode session that keyboard navigation can return to.</summary>
+    public const int MaxAnswers = 9;
+    private readonly List<DisplayAnswer> _answers = [];
     private RecordingEntry? _entry;
     private TextDestination? _liveOverride;
     private bool _preferLive;
-    private DisplayAnswer? _latest, _previous;
+    private bool _answerHidden;
+    private DisplayAnswer? Latest => _answers.Count > 0 ? _answers[^1] : null;
 
     public OutputRouter(CaptureSession capture, RecordingSession recording, ISettingsStore settings)
     {
@@ -55,14 +59,18 @@ internal sealed class OutputRouter : IDisposable
     public StealthProfile Profile => _settings.Current.ActiveProfile;
     public bool CanShowLive => !Hidden && _capture.IsStealthEnabled && _entry is not null;
     public DisplayAnswer? Selected { get; private set; }
-    public bool CanGoBack => _previous is not null;
-    public bool OnPrevious => _previous is not null && ReferenceEquals(Selected, _previous);
+    public bool CanGoBack => _answers.Count > 1;
+    public bool OnPrevious => CanGoBack && !ReferenceEquals(Selected, Latest);
+    public int AnswerCount => _answers.Count;
+    /// <summary>1-based position of the selected answer, oldest first, or 0 without answers.</summary>
+    public int SelectedNumber => Selected is null ? 0 : _answers.IndexOf(Selected) + 1;
+    public bool IsAnswerShown => Answer != TextDestination.Hidden;
     private TextDestination LiveTarget => CanShowLive ? _liveOverride ?? Profile.TranscriptOutput.Destination
                                                       : TextDestination.Hidden;
     private bool Shared => LiveTarget == Profile.AnswerOutput.Destination;
     public TextDestination Live => Shared && !_preferLive && Selected is not null
         ? TextDestination.Hidden : LiveTarget;
-    public TextDestination Answer => Hidden || Selected is null || (Shared && _preferLive)
+    public TextDestination Answer => Hidden || Selected is null || _answerHidden || (Shared && _preferLive)
         ? TextDestination.Hidden : Profile.AnswerOutput.Destination;
 
     public void SetDestination(bool live, TextDestination destination)
@@ -75,6 +83,7 @@ internal sealed class OutputRouter : IDisposable
             (live ? profile.TranscriptOutput : profile.AnswerOutput).Destination = destination;
         });
         if (live) _liveOverride = null;
+        else _answerHidden = false;
         _preferLive = live;
         Changed?.Invoke(!live);
     }
@@ -108,10 +117,33 @@ internal sealed class OutputRouter : IDisposable
 
     public void ShowAnswer(bool switchAnswer = false)
     {
-        if (_latest is null) return;
-        if (switchAnswer && CanGoBack) Selected = OnPrevious ? _latest : _previous;
+        if (Latest is null) return;
+        if (switchAnswer && CanGoBack) Selected = OnPrevious ? Latest : _answers[^2];
         _preferLive = false;
+        _answerHidden = false;
         Changed?.Invoke(true);
+    }
+
+    /// <summary>Takes the answer off its output until it is shown again. Phrases keep their place.</summary>
+    public void HideAnswer()
+    {
+        if (!IsAnswerShown) return;
+        _answerHidden = true;
+        if (Shared) _preferLive = true;
+        Changed?.Invoke(false);
+    }
+
+    /// <summary>Moves to an older (−1) or newer (+1) answer and shows it. Nothing is sent again.</summary>
+    public bool Step(int delta)
+    {
+        if (Selected is null) return false;
+        var index = _answers.IndexOf(Selected) + delta;
+        if (index < 0 || index >= _answers.Count) return false;
+        Selected = _answers[index];
+        _preferLive = false;
+        _answerHidden = false;
+        Changed?.Invoke(true);
+        return true;
     }
 
     private void CaptureChanged(object? sender, PropertyChangedEventArgs e)
@@ -119,15 +151,19 @@ internal sealed class OutputRouter : IDisposable
         if (e.PropertyName == nameof(CaptureSession.IsStealthEnabled)) Reset();
         if (e.PropertyName != nameof(CaptureSession.StealthStatus) || !_capture.IsStealthEnabled ||
             _capture.StealthStatus != StealthStatus.Ready || _capture.Result is not { } result) return;
-        _previous = _latest;
-        Selected = _latest = DisplayAnswer.From(result);
+        Selected = DisplayAnswer.From(result);
+        _answers.Add(Selected);
+        if (_answers.Count > MaxAnswers) _answers.RemoveAt(0);
         _preferLive = false;
+        _answerHidden = false;
         Changed?.Invoke(false);
     }
 
     private void Reset()
     {
-        _previous = _latest = Selected = null;
+        _answers.Clear();
+        Selected = null;
+        _answerHidden = false;
         _liveOverride = null;
         _entry = CurrentEntry;
         _preferLive = true;
@@ -148,10 +184,9 @@ internal sealed class OutputRouter : IDisposable
 
     private void Remove(RecordingEntry entry)
     {
-        if (_previous?.Includes(entry.Stem) == true) _previous = null;
-        if (_latest?.Includes(entry.Stem) == true) { _latest = _previous; _previous = null; }
+        _answers.RemoveAll(answer => answer.Includes(entry.Stem));
         if (Selected?.Includes(entry.Stem) != true) return;
-        Selected = _latest;
+        Selected = Latest;
         Changed?.Invoke(false);
     }
 

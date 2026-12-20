@@ -32,6 +32,7 @@ internal sealed class ProfileDisplay : IDisposable
         router.Changed += Refresh;
         recording.TranscriptChanged += Phrase;
         button.PassFinished += PassFinished;
+        button.NoticeFinished += NextPhrase;
         _timer.Tick += NextLine;
         Refresh(false);
     }
@@ -153,6 +154,7 @@ internal sealed class ProfileDisplay : IDisposable
         _router.Changed -= Refresh;
         _recording.TranscriptChanged -= Phrase;
         _button.PassFinished -= PassFinished;
+        _button.NoticeFinished -= NextPhrase;
         _timer.Tick -= NextLine;
         ClearLive();
         _window?.Close();

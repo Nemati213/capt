@@ -43,6 +43,18 @@ internal sealed class TickerPresenter : IDisposable
         if (!Platform.WindowPrivacy.Current.TryShow(window)) window.Close();
     }
 
+    /// <summary>Opens the ticker or pauses and resumes the open one. Returns the result for command feedback.</summary>
+    public string? Toggle()
+    {
+        if (Window is { } open)
+        {
+            open.TogglePause();
+            return open.IsPaused ? "Бегущая строка на паузе" : "Бегущая строка продолжается";
+        }
+        Open();
+        return Window is null ? null : "Бегущая строка запущена";
+    }
+
     public void Dispose()
     {
         _session.PropertyChanged -= OnSessionChanged;

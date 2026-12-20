@@ -42,6 +42,16 @@ internal partial class HotkeyEditor : UserControl
         _settings = settings;
         _shortcuts = shortcuts;
         _draft = settings.Current.Shortcuts.Copy();
+        _updating = true;
+        FeedbackPicker.ItemsSource = new Dictionary<CommandFeedback, string>
+        {
+            [CommandFeedback.Notification] = "Короткое уведомление",
+            [CommandFeedback.Taskbar] = "Строка на кнопке Capt в Stealth Mode",
+            [CommandFeedback.ErrorsOnly] = "Только ошибки и недоступные команды",
+            [CommandFeedback.Off] = "Не показывать"
+        };
+        FeedbackPicker.SelectedValue = settings.Current.CommandFeedback;
+        _updating = false;
         _shortcuts.Editing = key =>
         {
             if (_editing == null || !IsVisible || Window.GetWindow(this)?.IsActive != true) return false;
@@ -53,6 +63,12 @@ internal partial class HotkeyEditor : UserControl
             if ((bool)e.NewValue) RefreshAvailability();
             else EndEdit();
         };
+    }
+
+    private void OnFeedbackChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updating || _settings is null || FeedbackPicker.SelectedValue is not CommandFeedback mode) return;
+        _settings.Update(settings => settings.CommandFeedback = mode);
     }
 
     internal void Discard()

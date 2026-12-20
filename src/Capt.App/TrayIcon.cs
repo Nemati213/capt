@@ -86,7 +86,9 @@ internal sealed class TrayIcon : IDisposable
         _shortcutItems[_cancelItem] = CaptAction.CancelRequest;
         _shortcutItems[_retryItem] = CaptAction.RetryRequest;
         _shortcutItems[_liveItem] = CaptAction.ToggleLiveTranscript;
-        foreach (var action in new[] { CaptAction.PickProfile, CaptAction.PickSource, CaptAction.PickInstruction })
+        _shortcutItems[_showAnswer] = CaptAction.ToggleAnswer;
+        _shortcutItems[_switchAnswer] = CaptAction.PreviousAnswer;
+        foreach (var action in new[] { CaptAction.PickProfile, CaptAction.PickSource, CaptAction.PickInstruction, CaptAction.PickOutput })
             _pickItem.DropDownItems.Add(Command(action, perform));
         _answerItem = new Forms.ToolStripMenuItem("Окно ответа", null, (_, _) => showAnswer());
 

@@ -61,7 +61,11 @@ internal partial class TickerWindow : Window
         Track.ScrollToHorizontalOffset(_offset);
     }
 
-    private void OnPause(object sender, RoutedEventArgs e)
+    public bool IsPaused => !_timer.IsEnabled;
+
+    private void OnPause(object sender, RoutedEventArgs e) => TogglePause();
+
+    public void TogglePause()
     {
         if (_timer.IsEnabled)
         {

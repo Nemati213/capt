@@ -107,6 +107,7 @@ internal sealed class AnswerLineView(ISettingsStore settings, bool live = false)
     private AnswerLineWindow? _window;
     private PixelRect _frame;
     private AnswerPalette _palette;
+    private double _scale = 1;
 
     public IReadOnlyList<string>? Prepare(string answer)
     {
@@ -130,8 +131,14 @@ internal sealed class AnswerLineView(ISettingsStore settings, bool live = false)
             _palette = AnswerPalette.LightOnDark;
         }
         _frame = frame;
-        var textWidth = frame.Width / scale - 2 * AnswerLineWindow.HorizontalPadding;
-        return AnswerLines.Wrap(answer, textWidth, text => AnswerLineWindow.Measure(text, scale, Output.Size(13)));
+        _scale = scale;
+        return Relayout(answer);
+    }
+
+    public IReadOnlyList<string> Relayout(string answer)
+    {
+        var textWidth = _frame.Width / _scale - 2 * AnswerLineWindow.HorizontalPadding;
+        return AnswerLines.Wrap(answer, textWidth, text => AnswerLineWindow.Measure(text, _scale, Output.Size(13)));
     }
 
     public void Show(string line, double opacity)

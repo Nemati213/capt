@@ -128,12 +128,17 @@ internal sealed class StatusButtonWindow : Window
 
         if (_button.ScrollingText != _scrolling)
         {
+            // More text of a streamed answer continues the pass from where it is.
+            var continues = _scrolling is not null && _button.KeepsPosition;
             _scrolling = _button.ScrollingText;
             _scrollingWidth = _scrolling is null ? 0 : Format(_scrolling, _button.Style.Size((int)ScrollingTextSize), true).WidthIncludingTrailingWhitespace;
-            _offset = 0;
-            _clock.Restart();
-            // The text rests for a moment before it starts to move.
-            _lastFrame = StatusButton.StartPause;
+            if (!continues)
+            {
+                _offset = 0;
+                _clock.Restart();
+                // The text rests for a moment before it starts to move.
+                _lastFrame = StatusButton.StartPause;
+            }
             _frames.IsEnabled = _scrolling is not null;
         }
         var label = _scrolling is not null ? "Capt — бегущая строка"
@@ -158,6 +163,13 @@ internal sealed class StatusButtonWindow : Window
             // The offset accumulates, so a speed change keeps the position.
             _offset += (now - _lastFrame).TotalSeconds * _button.Speed;
             _lastFrame = now;
+        }
+        if (_button.IsGrowing)
+        {
+            // Wait with the newest text at the right edge until more arrives.
+            _offset = Math.Min(_offset, Math.Max(0, _scrollingWidth - Math.Max(0, ActualWidth - StatusButton.TextInset)));
+            InvalidateVisual();
+            return;
         }
         if (_offset >= _scrollingWidth)
         {

@@ -13,10 +13,18 @@ internal sealed record DisplayAnswer(string Label, string Text, string? Recordin
 
     public static DisplayAnswer From(AnalysisResult result) => result.Source switch
     {
-        AnalysisSource.Transcript source => new("ИИ по записи", result.Text, source.Recording?.Stem),
-        AnalysisSource.Attachments group => new("ИИ по вложениям", result.Text, group.Recordings.LastOrDefault()?.Stem)
+        AnalysisSource.Transcript source => new(LabelFor(source), result.Text, source.Recording?.Stem),
+        AnalysisSource.Attachments group => new(LabelFor(group), result.Text, group.Recordings.LastOrDefault()?.Stem)
             { Related = group.Recordings.Select(r => r.Stem).ToArray() },
-        _ => new("ИИ по снимку", result.Text, null)
+        _ => new(LabelFor(result.Source), result.Text, null)
+    };
+
+    public static string LabelFor(AnalysisSource? source) => source switch
+    {
+        AnalysisSource.Transcript => "ИИ по записи",
+        AnalysisSource.Attachments => "ИИ по вложениям",
+        AnalysisSource.Screen => "ИИ по снимку",
+        _ => "ИИ"
     };
 }
 
@@ -54,6 +62,9 @@ internal sealed class OutputRouter : IDisposable
     /// <summary>Where a generated answer goes while it streams. The finished answer follows the usual rules.</summary>
     public TextDestination StreamTarget => Hidden || !_capture.IsStealthEnabled
         ? TextDestination.Hidden : Profile.AnswerOutput.Destination;
+
+    /// <summary>The caption the finished answer will have, so a compact output can continue instead of restarting.</summary>
+    public string StreamCaption(string text) => $"{DisplayAnswer.LabelFor(_capture.ActiveSource)} · {text.Trim()}";
     public bool Hidden { get; private set; }
 
     public void SetHidden(bool hidden)

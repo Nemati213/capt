@@ -20,6 +20,9 @@ internal sealed class ProfileDisplay : IDisposable
     private TextDestination _live, _answer;
     private DisplayAnswer? _selected;
     private bool _streaming;
+    // Caption of the streamed answer on a compact output, so its finished version continues the same pass.
+    private string? _streamCaption;
+    private TextDestination _streamTarget;
 
     public ProfileDisplay(OutputRouter router, RecordingSession recording, ISettingsStore settings,
                           StatusButton button, StealthAnswerLine answerLine, IAnswerLineView liveLine)
@@ -56,7 +59,11 @@ internal sealed class ProfileDisplay : IDisposable
         var answerChanged = replay || _answer != _router.Answer || !ReferenceEquals(_selected, _router.Selected);
         if (!liveChanged && !answerChanged) return;
         if (liveChanged) ClearLive();
-        if (answerChanged && _answer == TextDestination.Overlay) _answerLine.Dismiss();
+        var continues = !replay && _streamCaption is { } streamed && _router.Answer == _streamTarget &&
+                        _router.Selected is { } next && !ReferenceEquals(next, _selected) &&
+                        next.Caption.StartsWith(streamed, StringComparison.Ordinal);
+        if (answerChanged) _streamCaption = null;
+        if (answerChanged && _answer == TextDestination.Overlay && !continues) _answerLine.Dismiss();
         if (answerChanged && _answer == TextDestination.Taskbar &&
             (_router.Answer != TextDestination.Taskbar || replay)) _button.Clear();
 
@@ -74,29 +81,58 @@ internal sealed class ProfileDisplay : IDisposable
         if (answerChanged && _selected is { } answer)
         {
             if (_answer == TextDestination.Overlay)
-                _answerLine.Play(answer.Caption);
+            {
+                if (continues) _answerLine.Grow(answer.Caption, finished: true);
+                else _answerLine.Play(answer.Caption);
+            }
             // A new taskbar answer already has the usual delayed pass scheduled by StatusButton.
-            if (_answer == TextDestination.Taskbar && (replay || !_button.IsAutoStartPending))
+            // A streamed one continues its running pass.
+            if (_answer == TextDestination.Taskbar && (continues || replay || !_button.IsAutoStartPending))
                 _button.ShowText(answer.Caption, live: false);
         }
         if (liveChanged) Phrase(null);
     }
 
     /// <summary>
-    /// Shows a growing answer in the window. The finished answer then replaces it through Refresh,
-    /// because the router selects a new answer.
+    /// Shows a growing answer where the finished one will go. The window shows it as it grows, the answer line
+    /// and the taskbar button start a pass at the first part and wait at its end for more. The finished answer
+    /// then arrives through Refresh, because the router selects a new answer, and continues that pass.
     /// </summary>
     private void Stream(string? text)
     {
-        if (text is null || _router.StreamTarget != TextDestination.Window)
+        var target = _router.StreamTarget;
+        if (text is null || target == TextDestination.Hidden)
         {
             _streaming = false;
             return;
         }
+        var first = !_streaming;
+        _streaming = true;
+        switch (target)
+        {
+            case TextDestination.Window:
+                StreamToWindow(text, first);
+                break;
+            case TextDestination.Overlay:
+                _streamCaption = _router.StreamCaption(text);
+                _streamTarget = target;
+                if (first) _answerLine.Play(_streamCaption, growing: true);
+                else _answerLine.Grow(_streamCaption, finished: false);
+                break;
+            case TextDestination.Taskbar:
+                _streamCaption = _router.StreamCaption(text);
+                _streamTarget = target;
+                _button.GrowText(_streamCaption, start: first);
+                break;
+        }
+    }
+
+    private void StreamToWindow(string text, bool first)
+    {
         // The user closed the window during this answer. Show the finished answer as usual.
-        if (_streaming && _window is { IsVisible: false }) return;
+        if (!first && _window is { IsVisible: false }) return;
         var answer = new DisplayAnswer(OutputRouter.StreamLabel, text, null);
-        if (_streaming && _window is { IsVisible: true }) _window.SetContent(answer, _router.Profile.AnswerOutput, keepScroll: true);
+        if (!first && _window is { IsVisible: true }) _window.SetContent(answer, _router.Profile.AnswerOutput, keepScroll: true);
         else
         {
             if (_live == TextDestination.Window) ClearLive();
@@ -106,7 +142,6 @@ internal sealed class ProfileDisplay : IDisposable
             _answer = TextDestination.Window;
             _selected = answer;
         }
-        _streaming = true;
     }
 
     private void ShowWindow(DisplayAnswer? answer, TextOutputSettings style)

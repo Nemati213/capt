@@ -222,4 +222,56 @@ public class OutputRouterTests
         Assert.Equal(1, router.AnswerCount);
         Assert.Equal("Часть ответа и конец", router.Selected!.Text);
     });
+
+    [Theory]
+    [InlineData(TextDestination.Overlay)]
+    [InlineData(TextDestination.Taskbar)]
+    public Task CompactOutputsStartWithTheFirstPartAndContinueIntoTheFinishedAnswer(TextDestination target) =>
+        UiThread.Run(async () =>
+    {
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
+        var recording = new RecordingSession(new FakeRecording().Start, settings: settings,
+            listSources: () => [FakeRecording.Source]);
+        using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
+        using var router = new OutputRouter(session, recording, settings);
+        router.SetDestination(false, target);
+        var answer = new Line();
+        var line = new StealthAnswerLine(answer, settings, scrollStep: TimeSpan.FromMinutes(1));
+        using var display = new ProfileDisplay(router, recording, settings, button, line, new Line());
+        var release = new TaskCompletionSource<string>();
+        client.Stream = async (stream, token) =>
+        {
+            stream!.Append("Первая часть");
+            return await release.Task.WaitAsync(token);
+        };
+        try
+        {
+            var capture = session.CaptureAsync(false);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+
+            var shown = target == TextDestination.Overlay ? answer.Text : button.ScrollingText;
+            Assert.Equal("ИИ по снимку · Первая часть", shown);
+            Assert.True(target == TextDestination.Overlay ? line.IsGrowing : button.IsGrowing);
+            Assert.Equal(0, router.AnswerCount);
+
+            release.SetResult("Первая часть и конец.");
+            await capture;
+
+            Assert.Equal(1, router.AnswerCount);
+            if (target == TextDestination.Overlay)
+            {
+                Assert.False(line.IsGrowing);
+                Assert.True(line.IsPinned);
+                Assert.Equal("ИИ по снимку · Первая часть и конец.", answer.Text);
+            }
+            else
+            {
+                Assert.False(button.IsAutoStartPending);
+                Assert.True(button.KeepsPosition);
+                Assert.Equal("ИИ по снимку · Первая часть и конец.", button.ScrollingText);
+            }
+        }
+        finally { line.Dismiss(); }
+    });
 }

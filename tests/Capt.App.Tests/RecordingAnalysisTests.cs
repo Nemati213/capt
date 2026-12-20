@@ -4,6 +4,7 @@ using Capt.App.Audio;
 using Capt.App.UI;
 using Capt.Audio.Transcription;
 using Capt.Core;
+using NAudio.Wave;
 
 namespace Capt.App.Tests;
 
@@ -14,12 +15,14 @@ public sealed class RecordingAnalysisTests
         public List<(string Text, string? Instruction, string Model, string Key)> Calls { get; } = [];
         public TaskCompletionSource<string>? ScreenshotAnswer { get; set; }
         public int ImageCalls { get; private set; }
+        public bool RejectGroup { get; set; }
         public List<(Screenshot[] Images, string Text, string Model)> Groups { get; } = [];
 
         public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
             string model, string apiKey, CancellationToken cancellationToken)
         {
             Groups.Add((images.ToArray(), prompt, model));
+            if (RejectGroup) throw new IOException("Provider unavailable");
             return Task.FromResult("Ответ по вложениям");
         }
 
@@ -37,6 +40,95 @@ public sealed class RecordingAnalysisTests
             return Task.FromResult("Ответ по записи");
         }
     }
+
+    private sealed class SpeechDetector : IVoiceDetector
+    {
+        public float Probability(float[] frame) => 1;
+        public void Reset() { }
+        public void Dispose() { }
+    }
+
+    private sealed class DelayedRecognizer : IPhraseRecognizer
+    {
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Backend => "test";
+        public async Task<RecognizedText> RecognizeAsync(float[] samples, string language, string? prompt,
+            CancellationToken cancellation)
+        {
+            await Ready.Task.WaitAsync(cancellation);
+            return new(samples[0] > 0 ? "Первая фраза" : "Вторая фраза", language);
+        }
+
+        public Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples, string language,
+            CancellationToken cancellation) => Task.FromResult<IReadOnlyList<TimedText>>(
+                [new(.1, .9, samples[samples.Length / 2] > 0 ? "Уточнённое начало" : "Уточнённое окончание")]);
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FailedGroupRetryAndTailSendKeepCompleteRecordingOnDisk(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, false);
+        await rig.StartAsync();
+        var client = stealth ? rig.Text : rig.Screens;
+        client.RejectGroup = true;
+        await rig.Capture.CaptureAsync(false);
+        await rig.Capture.CaptureAsync(false);
+        var images = rig.Capture.Buffer.Screenshots.ToArray();
+        Assert.Equal(2, images.Length);
+
+        var stem = rig.Recording.CurrentRecording!.Stem;
+        var wav = stem + ".wav";
+        var txt = stem + ".txt";
+        var recognizer = new DelayedRecognizer();
+        await using var queue = new TranscriptionQueue(recognizer);
+        var live = new LiveTranscriber(queue, new SpeechDetector(), 16000, 1, "ru", txt);
+        var first = Enumerable.Repeat(.2f, 16000).ToArray();
+        var last = Enumerable.Repeat(-.2f, 16000).ToArray();
+        await using (live)
+        using (var writer = new WaveFileWriter(wav, WaveFormat.CreateIeeeFloatWaveFormat(16000, 1)))
+        {
+            rig.Fake.DelayedMark = live.MarkAsync;
+            writer.WriteSamples(first, 0, first.Length);
+            live.OnSamples(first);
+            var send = rig.Analysis.SendCurrentAsync();
+            var repeat = rig.Analysis.SendCurrentAsync();
+            writer.WriteSamples(last, 0, last.Length);
+            live.OnSamples(last);
+            recognizer.Ready.SetResult();
+            await Task.WhenAll(send, repeat).WaitAsync(TimeSpan.FromSeconds(5));
+            var failed = Assert.Single(client.Groups);
+            Assert.Equal(images, failed.Images);
+            Assert.Contains("Первая фраза", failed.Text);
+            Assert.DoesNotContain("Вторая фраза", failed.Text);
+            Assert.True(rig.Capture.CanRetryAnalysis);
+            client.RejectGroup = false;
+            await rig.Analysis.RetryAsync();
+            Assert.Equal(2, client.Groups.Count);
+            Assert.Equal(images, client.Groups[1].Images);
+            Assert.Equal(failed.Text, client.Groups[1].Text);
+            await live.CompleteAsync();
+        }
+        var originalAudio = File.ReadAllBytes(wav);
+        var refined = await FinalPass.RunAsync(wav, live, queue);
+        Assert.NotNull(refined);
+        rig.Fake.Lines = refined;
+        await rig.Recording.ToggleAsync();
+        await rig.Analysis.SendCurrentAsync();
+        await rig.Analysis.SendCurrentAsync();
+        var lines = File.ReadAllLines(txt);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("Уточнённое начало", lines[0]);
+        Assert.Contains("Уточнённое окончание", lines[1]);
+        Assert.Equal(lines[1], Assert.Single(client.Calls).Text);
+        Assert.Equal(lines, rig.Recording.CurrentTranscript.Split(Environment.NewLine));
+        Assert.Equal(live.Lines.Select(line => line.ToString()), File.ReadAllLines(stem + ".live.txt"));
+        Assert.Equal(originalAudio, File.ReadAllBytes(wav));
+        using var audio = new WaveFileReader(wav);
+        Assert.Equal(TimeSpan.FromSeconds(2), audio.TotalTime);
+    });
 
     private sealed class Rig : IAsyncDisposable
     {

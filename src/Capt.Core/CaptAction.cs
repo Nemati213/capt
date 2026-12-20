@@ -25,7 +25,14 @@ public enum CaptAction
     CopyAnswer,
     PickProfile,
     PickSource,
-    PickInstruction
+    PickInstruction,
+    ToggleAnswer,
+    PreviousAnswer,
+    NextAnswer,
+    PickOutput,
+    ToggleTicker,
+    SlowerTicker,
+    FasterTicker
 }
 
 public static class CaptActions
@@ -57,6 +64,13 @@ public static class CaptActions
         CaptAction.PickProfile => "Выбрать профиль…",
         CaptAction.PickSource => "Выбрать источник записи…",
         CaptAction.PickInstruction => "Выбрать инструкцию для текста…",
+        CaptAction.ToggleAnswer => "Показать или скрыть ответ ИИ",
+        CaptAction.PreviousAnswer => "Предыдущий ответ ИИ",
+        CaptAction.NextAnswer => "Следующий ответ ИИ",
+        CaptAction.PickOutput => "Выбрать место вывода…",
+        CaptAction.ToggleTicker => "Бегущая строка: пуск или пауза",
+        CaptAction.SlowerTicker => "Замедлить бегущую строку",
+        CaptAction.FasterTicker => "Ускорить бегущую строку",
         _ => action.ToString()
     };
 
@@ -90,7 +104,51 @@ public static class CaptActions
             CaptAction.RetryRequest => session.CanRetryAnalysis,
             CaptAction.CopyAnswer => session.Answer is not null,
             CaptAction.PickInstruction => session.IsStealthEnabled || session.IsIdle,
+            CaptAction.ToggleAnswer => session.Answer is not null,
+            CaptAction.PreviousAnswer or CaptAction.NextAnswer or CaptAction.PickOutput => session.IsStealthEnabled,
+            CaptAction.ToggleTicker => !session.IsStealthEnabled && session.IsIdle && session.Answer is not null,
+            CaptAction.SlowerTicker or CaptAction.FasterTicker => !session.IsStealthEnabled,
             _ => true
+        };
+    }
+
+    /// <summary>
+    /// Why the command cannot run now and what to do instead. Never includes an answer, a transcript or a key.
+    /// The app adds reasons for state it owns, such as the recording and the text outputs.
+    /// </summary>
+    public static string UnavailableReason(this CaptAction action, CaptureSession session)
+    {
+        if (session.Activity == CaptureActivity.Selecting) return "Сначала завершите выделение области или нажмите Esc.";
+        if (session.IsStealthEnabled && action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
+                or CaptAction.ToggleTicker or CaptAction.SlowerTicker or CaptAction.FasterTicker)
+            return "Недоступно в Stealth Mode. Выйдите из режима через меню значка Capt.";
+        if (!session.IsStealthEnabled && action is CaptAction.ToggleLiveTranscript or CaptAction.PreviousAnswer
+                or CaptAction.NextAnswer or CaptAction.PickOutput)
+            return "Работает в Stealth Mode. В обычном режиме текст виден в окне Capt.";
+        return action switch
+        {
+            CaptAction.CaptureRegion or CaptAction.CaptureScreen when session.ScreenshotBufferFull && !session.AutoSendScreenshots =>
+                "Лимит снимков исчерпан. Отправьте буфер или уберите снимок.",
+            CaptAction.CaptureRegion or CaptAction.CaptureScreen => "Снимок сейчас недоступен. Дождитесь окончания захвата.",
+            CaptAction.Send when session.Screenshot is null => "Нет выбранного снимка. Сначала сделайте снимок.",
+            CaptAction.Send or CaptAction.SendTranscript when !session.CanQueueText =>
+                "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
+            CaptAction.Send => "Снимок уже отправлен или ключ провайдера не задан.",
+            CaptAction.SendTranscript => "Нечего отправлять: буфер пуст и новых фраз нет.",
+            CaptAction.RemoveLastAttachment => "В буфере нет вложений, которые можно убрать.",
+            CaptAction.ClearBuffer => "Буфер уже пуст.",
+            CaptAction.CancelRequest => "Нет активного запроса к ИИ.",
+            CaptAction.RetryRequest when session.CanRetryAnalysis is false && !session.IsIdle =>
+                "Дождитесь завершения очереди, затем повторите.",
+            CaptAction.RetryRequest => "Нет неудачного или отменённого запроса для повтора.",
+            CaptAction.CopyAnswer or CaptAction.ToggleAnswer or CaptAction.ToggleTicker when !session.IsIdle =>
+                "Ответ ещё готовится.",
+            CaptAction.CopyAnswer or CaptAction.ToggleAnswer or CaptAction.ToggleTicker or CaptAction.PreviousAnswer
+                or CaptAction.NextAnswer => "Ответа пока нет.",
+            CaptAction.PickInstruction => "Дождитесь завершения текущего запроса.",
+            CaptAction.ToggleStealth => "Дождитесь завершения запросов к ИИ.",
+            CaptAction.SaveKey => "Ключ не изменился.",
+            _ => "Команда сейчас недоступна."
         };
     }
 }

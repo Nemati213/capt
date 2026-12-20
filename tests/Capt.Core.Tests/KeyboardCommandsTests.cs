@@ -45,7 +45,7 @@ public sealed class KeyboardCommandsTests
         map = new ShortcutMap { [copy] = new(ShortcutKey.O) };
         Assert.Contains("Показать окно Capt", map.Problem(copy));
         map = new ShortcutMap { [copy] = new(ShortcutKey.M) };
-        Assert.Contains("бегущей строки", map.Problem(copy));
+        Assert.Contains("Бегущая строка", map.Problem(copy)); // Normal mode starts the ticker with Ctrl+Alt+M.
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class KeyboardCommandsTests
         Assert.Null(restored.Label(CaptAction.PickSource));
         Assert.Equal("Ctrl+Alt+Y", restored.Label(CaptAction.PickInstruction));
         Assert.Contains("\"PickProfile\":null", JsonSerializer.Serialize(restored));
-        Assert.Contains("\"Layout\":2", JsonSerializer.Serialize(restored));
+        Assert.Contains($"\"Layout\":{ShortcutCommand.Layout}", JsonSerializer.Serialize(restored));
         // Commands the saved layout already knew never give up their defaults: a conflict resets everything.
         var broken = JsonSerializer.Deserialize<ShortcutMap>("""{"Settings":"Ctrl+Alt+G"}""")!;
         Assert.Equal("Ctrl+Alt+,", broken.Label(CaptAction.Settings));
@@ -197,5 +197,107 @@ public sealed class KeyboardCommandsTests
         Assert.Equal(2, rig.Client.Calls.Count);
         Assert.False(CaptAction.RetryRequest.IsEnabled(session));
         Assert.True(CaptAction.CopyAnswer.IsEnabled(session));
+    }
+
+    [Fact]
+    public void ReadingCommandsShareKeysAcrossModesWithoutConflicts()
+    {
+        var map = new ShortcutMap();
+        Assert.Equal("Ctrl+Alt+Shift+A", map.Label(CaptAction.ToggleAnswer));
+        Assert.Equal("Ctrl+Alt+PageUp", map.Label(CaptAction.PreviousAnswer));
+        Assert.Equal("Ctrl+Alt+PageDown", map.Label(CaptAction.NextAnswer));
+        Assert.Equal("Ctrl+Alt+Shift+O", map.Label(CaptAction.PickOutput));
+        // Normal mode's ticker uses the keys of the Capt button in Stealth Mode.
+        Assert.Equal(map[ShortcutCommand.For(StealthKey.MenuAnswer)], map[ShortcutCommand.For(CaptAction.ToggleTicker)]);
+        Assert.Equal(map[ShortcutCommand.For(StealthKey.SlowerMenu)], map[ShortcutCommand.For(CaptAction.SlowerTicker)]);
+        Assert.Equal(map[ShortcutCommand.For(StealthKey.FasterMenu)], map[ShortcutCommand.For(CaptAction.FasterTicker)]);
+        foreach (var action in new[] { CaptAction.ToggleTicker, CaptAction.SlowerTicker, CaptAction.FasterTicker })
+            Assert.True(ShortcutCommand.For(action).NormalOnly);
+        foreach (var action in new[] { CaptAction.PreviousAnswer, CaptAction.NextAnswer, CaptAction.PickOutput })
+            Assert.True(ShortcutCommand.For(action).StealthOnly);
+        Assert.False(ShortcutCommand.For(CaptAction.ToggleAnswer).StealthOnly);
+        Assert.False(ShortcutCommand.For(CaptAction.ToggleAnswer).NormalOnly);
+
+        var layout2 = JsonSerializer.Deserialize<ShortcutMap>("""{"Layout":2,"CopyAnswer":"Ctrl+Alt+PageUp"}""")!;
+        Assert.Equal("Ctrl+Alt+PageUp", layout2.Label(CaptAction.CopyAnswer));
+        Assert.Null(layout2.Label(CaptAction.PreviousAnswer));
+        Assert.Equal("Ctrl+Alt+PageDown", layout2.Label(CaptAction.NextAnswer));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnavailableReasonsExplainWhatToDoWithoutPrivateText(bool stealth)
+    {
+        var rig = new Harness();
+        rig.Settings.Current.StealthMode = stealth;
+        rig.Client.Respond = () => "секретный ответ";
+        var session = rig.Create();
+        await session.LoadApiKeyIfNeededAsync();
+        foreach (var action in CaptActions.All)
+        {
+            var reason = action.UnavailableReason(session);
+            Assert.False(string.IsNullOrWhiteSpace(reason), action.ToString());
+            Assert.EndsWith(".", reason);
+        }
+        Assert.Equal("Нет активного запроса к ИИ.", CaptAction.CancelRequest.UnavailableReason(session));
+        Assert.Equal("Ответа пока нет.", CaptAction.CopyAnswer.UnavailableReason(session));
+        Assert.Contains("Нет неудачного", CaptAction.RetryRequest.UnavailableReason(session));
+        Assert.Contains(stealth ? "Недоступно в Stealth Mode" : "Работает в Stealth Mode",
+            (stealth ? CaptAction.ToggleTicker : CaptAction.PreviousAnswer).UnavailableReason(session));
+
+        rig.Settings.Current.ActiveProfile.ScreenshotLimit = 1;
+        session.RefreshBufferProfile();
+        await session.CaptureAsync(false);
+        Assert.Contains("Лимит снимков", CaptAction.CaptureScreen.UnavailableReason(session));
+        await session.SendAsync();
+        Assert.Equal("секретный ответ", session.Answer);
+        foreach (var action in CaptActions.All)
+            Assert.DoesNotContain("секретный", action.UnavailableReason(session));
+    }
+
+    [Fact]
+    public void CommandFeedbackDefaultsToNotificationsAndRepairsUnknownValues()
+    {
+        Assert.Equal(CommandFeedback.Notification, new AppSettings().CommandFeedback);
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "settings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try
+        {
+            File.WriteAllText(path, """{"CommandFeedback":7}""");
+            Assert.Equal(CommandFeedback.Notification, new JsonSettingsStore(path).Current.CommandFeedback);
+            File.WriteAllText(path, """{"CommandFeedback":3}""");
+            var store = new JsonSettingsStore(path);
+            Assert.Equal(CommandFeedback.Off, store.Current.CommandFeedback);
+            store.Update(settings => settings.CommandFeedback = CommandFeedback.Taskbar);
+            Assert.Equal(CommandFeedback.Taskbar, new JsonSettingsStore(path).Current.CommandFeedback);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    [Fact]
+    public async Task ButtonNoticesNeedStealthAndNeverInterruptAnAnswer()
+    {
+        var rig = new Harness();
+        rig.Client.Respond = () => "ответ";
+        var session = rig.Create();
+        using var button = new StatusButton(session, rig.Settings, TimeSpan.FromMinutes(1));
+        Assert.False(button.ShowNotice("Ответ скопирован")); // Normal mode has no Capt button.
+        session.ToggleStealth();
+        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
+        await session.CaptureAsync(false);
+        Assert.True(button.IsAutoStartPending);
+        Assert.False(button.ShowNotice("Ответ скопирован"));
+        button.CancelAutoStart();
+        Assert.True(button.ShowNotice("Ответ   скопирован"));
+        Assert.Equal("Ответ скопирован", button.ScrollingText);
+        Assert.True(button.ShowNotice("Буфер очищен")); // A newer notice replaces the old one.
+        button.SetHidden(true);
+        Assert.Null(button.ScrollingText);
+        Assert.False(button.ShowNotice("Запрос отменён"));
+        button.SetHidden(false);
+        button.ShowText("Речь · фраза", live: true);
+        Assert.False(button.ShowNotice("Запрос отменён"));
+        Assert.False(button.IsNotice);
     }
 }

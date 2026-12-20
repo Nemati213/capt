@@ -45,6 +45,9 @@ public sealed partial class StatusButton : IDisposable
     public bool IsLive { get; private set; }
     public TextOutputSettings Style => IsLive ? _settings.Current.ActiveProfile.TranscriptOutput : _settings.Current.AnswerOutput;
     public event Action? PassFinished;
+    /// <summary>Raised when a command notice has left the button. Unlike a pass, it never switches outputs.</summary>
+    public event Action? NoticeFinished;
+    public bool IsNotice { get; private set; }
 
     public int Width => Style.StatusItemWidth is >= MinWidth and <= MaxWidth and var width
         ? width : DefaultWidth;
@@ -71,10 +74,26 @@ public sealed partial class StatusButton : IDisposable
 
     public void SelectAnswer(string? text) => _selectedAnswer = text;
 
+    /// <summary>
+    /// One pass of a short command result through the button. Refused while the button is hidden, outside
+    /// Stealth Mode, or busy with an answer, phrases or a pending pass, so nothing private is interrupted.
+    /// </summary>
+    public bool ShowNotice(string text)
+    {
+        if (_hidden || !_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text) ||
+            (ScrollingText is not null && !IsNotice) || IsAutoStartPending) return false;
+        IsNotice = true;
+        IsLive = false;
+        ScrollingText = Whitespace().Replace(text, " ").Trim();
+        Changed?.Invoke();
+        return true;
+    }
+
     public void ShowText(string text, bool live)
     {
         if (_hidden || !_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
         CancelAutoStart();
+        IsNotice = false;
         IsLive = live;
         ScrollingText = Whitespace().Replace(text, " ").Trim();
         Changed?.Invoke();
@@ -127,8 +146,10 @@ public sealed partial class StatusButton : IDisposable
     public void Finish()
     {
         if (ScrollingText is null) return;
+        var notice = IsNotice;
         Stop();
-        PassFinished?.Invoke();
+        if (notice) NoticeFinished?.Invoke();
+        else PassFinished?.Invoke();
     }
 
     private void Start()
@@ -142,6 +163,7 @@ public sealed partial class StatusButton : IDisposable
         if (ScrollingText is null) return;
         ScrollingText = null;
         IsLive = false;
+        IsNotice = false;
         Changed?.Invoke();
     }
 
@@ -160,6 +182,7 @@ public sealed partial class StatusButton : IDisposable
         if (!IsLive || start)
         {
             IsLive = false;
+            IsNotice = false;
             ScrollingText = null;
         }
         Changed?.Invoke();

@@ -3,6 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Capt.Core;
 
+/// <summary>How Capt reports the result of a keyboard command.</summary>
+public enum CommandFeedback { Notification, Taskbar, ErrorsOnly, Off }
+
 public sealed class SystemPrompt
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -34,6 +37,7 @@ public sealed class AppSettings
     public ShortcutMap Shortcuts { get; set; } = new();
 
     public bool EnableCaptureProtection { get; set; } = true;
+    public CommandFeedback CommandFeedback { get; set; }
 
     public SystemPromptPreferences SystemPrompts { get; set; } = new();
     public string? TranscriptTemplateId { get; set; }
@@ -129,6 +133,7 @@ public sealed class JsonSettingsStore : ISettingsStore
             var settings = root.Deserialize<AppSettings>(JsonOptions)!;
             // Recreate collections so a damaged file cannot leave nulls or a case-sensitive dictionary behind.
             settings.Shortcuts ??= new();
+            if (!Enum.IsDefined(settings.CommandFeedback)) settings.CommandFeedback = CommandFeedback.Notification;
             settings.SystemPrompts ??= new();
             settings.SystemPrompts.Prompts = (settings.SystemPrompts.Prompts ?? [])
                 .Where(prompt => prompt is not null).ToList();

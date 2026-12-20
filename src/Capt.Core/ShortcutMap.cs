@@ -63,13 +63,15 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
                                      StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
     /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
-    public const int Layout = 2;
+    public const int Layout = 3;
 
     public string Id => Action?.ToString() ?? Stealth!.Value.ToString();
     public bool NormalOnly => Action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
-        or CaptAction.ToggleStealth or CaptAction.Quit;
+        or CaptAction.ToggleStealth or CaptAction.Quit or CaptAction.ToggleTicker or CaptAction.SlowerTicker
+        or CaptAction.FasterTicker;
     // The live transcript surfaces exist only in Stealth Mode. Normal mode shows phrases in the workspace.
-    public bool StealthOnly => Stealth != null || Action is CaptAction.ToggleLiveTranscript;
+    public bool StealthOnly => Stealth != null || Action is CaptAction.ToggleLiveTranscript or CaptAction.PreviousAnswer
+        or CaptAction.NextAnswer or CaptAction.PickOutput;
     public bool InNormalMode => !StealthOnly;
     public bool InStealthMode => !NormalOnly;
     public bool SharesModeWith(ShortcutCommand other) =>
@@ -97,7 +99,14 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Обычный режим", CaptAction.SaveKey, ShortcutKey.K),
         Main("Обычный режим", CaptAction.ToggleStealth, ShortcutKey.T),
         Main("Обычный режим", CaptAction.Quit, ShortcutKey.U),
+        Main("Чтение ответа", CaptAction.ToggleAnswer, ShortcutKey.A, shift: true, since: 3),
+        Main("Чтение ответа", CaptAction.ToggleTicker, ShortcutKey.M, since: 3),
+        Main("Чтение ответа", CaptAction.SlowerTicker, ShortcutKey.Digit9, since: 3),
+        Main("Чтение ответа", CaptAction.FasterTicker, ShortcutKey.Digit0, since: 3),
         Main("Stealth Mode · Расшифровка", CaptAction.ToggleLiveTranscript, ShortcutKey.N, since: 2),
+        Main("Stealth Mode · Вывод", CaptAction.PreviousAnswer, ShortcutKey.PageUp, since: 3),
+        Main("Stealth Mode · Вывод", CaptAction.NextAnswer, ShortcutKey.PageDown, since: 3),
+        Main("Stealth Mode · Вывод", CaptAction.PickOutput, ShortcutKey.O, shift: true, since: 3),
         Line(StealthKey.Answer, "Показать ответ при удержании", ShortcutKey.A),
         Line(StealthKey.Previous, "Предыдущая строка", ShortcutKey.K),
         Line(StealthKey.Next, "Следующая строка", ShortcutKey.J),

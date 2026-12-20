@@ -79,6 +79,13 @@ internal sealed class OutputRouter : IDisposable
         Changed?.Invoke(!live);
     }
 
+    /// <summary>Another profile is active: follow its destinations without replaying or resending anything.</summary>
+    public void ProfileChanged()
+    {
+        _liveOverride = null;
+        Changed?.Invoke(false);
+    }
+
     public void ToggleLive()
     {
         if (!CanShowLive) return;

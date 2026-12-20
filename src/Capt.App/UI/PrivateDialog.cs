@@ -7,14 +7,16 @@ namespace Capt.App.UI;
 // Native message boxes do not inherit their owner's display affinity.
 internal static class PrivateDialog
 {
-    public static bool Confirm(Window owner, string title, string message, string accept)
+    /// <summary>Without an owner, as for a global shortcut, the dialog stays on top in the middle of the screen.</summary>
+    public static bool Confirm(Window? owner, string title, string message, string accept)
     {
         var panel = new StackPanel { Margin = new Thickness(18) };
         var dialog = new Window
         {
             Owner = owner, Title = title, ShowInTaskbar = false, Content = panel,
             Width = 430, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
+            WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+            Topmost = owner is null
         };
         panel.Children.Add(new ScrollViewer
         {

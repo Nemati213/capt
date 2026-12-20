@@ -1,0 +1,40 @@
+<ui:CaptWindow x:Class="Capt.App.UI.QuickPickWindow"
+               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:ui="clr-namespace:Capt.App.UI"
+               x:ClassModifier="internal" Title="Capt · Быстрый выбор"
+               Width="380" SizeToContent="Height" ResizeMode="NoResize"
+               ShowInTaskbar="False" Topmost="True" WindowStartupLocation="CenterScreen"
+               Background="{StaticResource PanelBrush}" PreviewKeyDown="OnKeyDown" Deactivated="OnDeactivated">
+    <DockPanel Margin="14">
+        <TextBlock DockPanel.Dock="Top" x:Name="Header" Style="{StaticResource Header}" TextWrapping="Wrap" />
+        <TextBlock DockPanel.Dock="Top" x:Name="Hint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,10" />
+        <TextBlock DockPanel.Dock="Bottom" x:Name="Keys" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="↑ ↓ — выбор · Enter — применить · 1–9 — сразу · Esc — закрыть без изменений" />
+        <ListBox x:Name="Items" MaxHeight="320" MouseDoubleClick="OnDoubleClick"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Варианты">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="Padding" Value="8,5" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="IsEnabled" Value="{Binding Enabled}" />
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" Width="22" Foreground="{StaticResource SecondaryTextBrush}" />
+                        <TextBlock DockPanel.Dock="Right" Text="✓" Margin="8,0,0,0"
+                                   Visibility="{Binding Current, Converter={StaticResource VisibleWhen}}" />
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding Detail, Converter={StaticResource VisibleWhen}}" />
+                        </StackPanel>
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</ui:CaptWindow>

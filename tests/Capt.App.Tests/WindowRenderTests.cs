@@ -695,6 +695,77 @@ public class WindowRenderTests
         }
     });
 
+    private static void Press(Window window, System.Windows.Input.Key key) =>
+        window.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(window)!, 0, key) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+
+    [Fact]
+    public Task QuickPickChangesNothingUntilEnterOrADigitAndStaysReadOnlyWhileBlocked() => UiThread.Run(() =>
+    {
+        EnsureAppResources();
+        var applied = new List<string>();
+        string? blocked = null;
+        var refreshes = 0;
+        QuickPickContent Build() => new("Профиль", "Профиль задаёт источник и вывод текста.",
+        [
+            new("Основной", "chrome · Краткое резюме", true, () => applied.Add("Основной")),
+            new("Лекции", null, false, () => applied.Add("Лекции")),
+            new("Созвоны", "Teams · Итоги созвона", false, () => applied.Add("Созвоны"))
+        ], blocked);
+        var window = new QuickPickWindow();
+        try
+        {
+            window.Load(CaptAction.PickProfile, Build, () => ++refreshes > 0);
+            Render(window, "quick-pick.png");
+            Assert.Equal(0, window.Selected);
+            Assert.Equal(["1", "2", "3"], window.Choices.Select(c => c.Number));
+            Press(window, System.Windows.Input.Key.Down);
+            Assert.Equal(1, window.Selected);
+            Press(window, System.Windows.Input.Key.End);
+            Assert.Equal(2, window.Selected);
+            Press(window, System.Windows.Input.Key.Home);
+            Assert.Equal(0, window.Selected);
+            Press(window, System.Windows.Input.Key.F5);
+            Assert.Equal(1, refreshes);
+            Press(window, System.Windows.Input.Key.Escape);
+            Assert.False(window.IsVisible);
+            Assert.Empty(applied);
+
+            window.Load(CaptAction.PickProfile, Build);
+            Render(window, "quick-pick.png");
+            Press(window, System.Windows.Input.Key.D3);
+            Assert.Equal(["Созвоны"], applied);
+            Assert.False(window.IsVisible);
+
+            window.Load(CaptAction.PickProfile, Build);
+            Render(window, "quick-pick.png");
+            Press(window, System.Windows.Input.Key.Down);
+            Press(window, System.Windows.Input.Key.Enter);
+            Assert.Equal(["Созвоны", "Лекции"], applied);
+
+            blocked = "Идёт запись. Остановите её, чтобы сменить выбор.";
+            window.Load(CaptAction.PickProfile, Build);
+            Render(window, "quick-pick-blocked.png");
+            Assert.True(window.IsBlocked);
+            Assert.All(window.Choices, c => Assert.False(c.Enabled));
+            Assert.Equal(blocked, window.Hint.Text);
+            Press(window, System.Windows.Input.Key.D1);
+            Press(window, System.Windows.Input.Key.Enter);
+            Assert.True(window.IsVisible);
+            Assert.Equal(2, applied.Count);
+
+            // A recording that starts while the list is open blocks the choice already on screen.
+            blocked = null;
+            window.Load(CaptAction.PickProfile, Build);
+            blocked = "Идёт запись.";
+            Press(window, System.Windows.Input.Key.D2);
+            Assert.Equal(2, applied.Count);
+            Assert.True(window.IsBlocked);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task ShortcutEditorChangesOnlyOnSaveAndReportsConflicts() => UiThread.Run(async () =>
     {

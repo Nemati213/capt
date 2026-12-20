@@ -49,6 +49,10 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _analysisStatus = new() { Enabled = false };
     private readonly RecordingSession _recording;
     private RecordingPhase _phase;
+    // Commands outside the main list: enabled state and shortcut follow the same rules as the hotkeys.
+    private readonly Dictionary<CaptAction, Forms.ToolStripMenuItem> _commandItems = [];
+    private readonly Dictionary<Forms.ToolStripMenuItem, CaptAction> _shortcutItems = [];
+    private readonly Forms.ToolStripMenuItem _pickItem = new("Быстрый выбор");
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
                     Action toggleMenuAnswer, RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis,
@@ -79,12 +83,17 @@ internal sealed class TrayIcon : IDisposable
         recording.Changed += RefreshRecording;
         _menuAnswerItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleMenuAnswer());
         _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
+        _shortcutItems[_cancelItem] = CaptAction.CancelRequest;
+        _shortcutItems[_retryItem] = CaptAction.RetryRequest;
+        _shortcutItems[_liveItem] = CaptAction.ToggleLiveTranscript;
+        foreach (var action in new[] { CaptAction.PickProfile, CaptAction.PickSource, CaptAction.PickInstruction })
+            _pickItem.DropDownItems.Add(Command(action, perform));
         _answerItem = new Forms.ToolStripMenuItem("Окно ответа", null, (_, _) => showAnswer());
 
         _resume.Click += (_, _) => resume();
         _disableProtection.Click += (_, _) => disableProtection();
         _menu.Items.AddRange([_privacyStatus, _resume, _disableProtection]);
-        foreach (var action in CaptActions.All)
+        foreach (var action in CaptActions.Menu)
         {
             if (action == CaptAction.ToggleRecording)
             {
@@ -96,7 +105,12 @@ internal sealed class TrayIcon : IDisposable
             if (action is CaptAction.Settings or CaptAction.ToggleStealth) _menu.Items.Add(new Forms.ToolStripSeparator());
             if (action == CaptAction.Settings) _menu.Items.Add(_guideItem);
             var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
-            if (action == CaptAction.Send) _menu.Items.Add(_bufferStatus);
+            if (action == CaptAction.Send)
+            {
+                _menu.Items.Add(_bufferStatus);
+                _menu.Items.Add(Command(CaptAction.RemoveLastAttachment, perform));
+                _menu.Items.Add(Command(CaptAction.ClearBuffer, perform));
+            }
             _actionItems[action] = item;
             _menu.Items.Add(item);
             if (action == CaptAction.ToggleRecording)
@@ -106,6 +120,8 @@ internal sealed class TrayIcon : IDisposable
                 _menu.Items.Add(_liveItem);
                 _menu.Items.Add(_showAnswer);
                 _menu.Items.Add(_switchAnswer);
+                _menu.Items.Add(Command(CaptAction.CopyAnswer, perform));
+                _menu.Items.Add(_pickItem);
             }
             if (action == CaptAction.SendTranscript)
             {
@@ -118,7 +134,7 @@ internal sealed class TrayIcon : IDisposable
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
         }
         _menu.Items.Add(_unavailableItem);
-        foreach (var menu in new[] { _menu, _outputItem.DropDown, _liveTarget.DropDown, _answerTarget.DropDown })
+        foreach (var menu in new[] { _menu, _outputItem.DropDown, _liveTarget.DropDown, _answerTarget.DropDown, _pickItem.DropDown })
             menu.Opening += (_, _) =>
             {
                 var privacy = WindowPrivacy.Current;
@@ -223,6 +239,19 @@ internal sealed class TrayIcon : IDisposable
         Redraw();
     }
 
+    private Forms.ToolStripMenuItem Command(CaptAction action, Action<CaptAction> perform)
+    {
+        var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
+        _commandItems[action] = item;
+        return item;
+    }
+
+    private static void ShowShortcut(Forms.ToolStripMenuItem item, string? shortcut)
+    {
+        item.ShortcutKeyDisplayString = shortcut ?? "";
+        item.ShowShortcutKeys = shortcut is not null;
+    }
+
     private void AddDestinations(Forms.ToolStripMenuItem menu, bool live)
     {
         foreach (var target in Enum.GetValues<TextDestination>())
@@ -282,6 +311,14 @@ internal sealed class TrayIcon : IDisposable
             else if (action == CaptAction.ToggleStealth)
                 item.Checked = state.IsStealthEnabled;
         }
+        foreach (var (action, item) in _commandItems)
+        {
+            item.Enabled = state.IsEnabled(action);
+            ShowShortcut(item, state.ShortcutFor(action));
+        }
+        _commandItems[CaptAction.CopyAnswer].Visible = !hidden;
+        _pickItem.Visible = !hidden;
+        foreach (var (item, action) in _shortcutItems) ShowShortcut(item, state.ShortcutFor(action));
         _menuAnswerItem.Visible = !hidden && state.IsStealthEnabled;
         _menuAnswerItem.Enabled = state.CanScrollAnswer;
         _menuAnswerItem.Text = state.IsAnswerScrolling ? "Остановить бегущую строку" : "Показать ответ в кнопке Capt";

@@ -43,6 +43,13 @@ internal partial class SettingsWindow
 
     private void OnClearSource(object sender, RoutedEventArgs e) => _recording.Configure(null, _recording.Language);
 
+    /// <summary>The active profile changed outside this window, for example from the quick list.</summary>
+    internal void ProfileChangedElsewhere()
+    {
+        RefreshRecording();
+        RefreshProfile();
+    }
+
     private void RefreshProfile()
     {
         _readingProfile = true;

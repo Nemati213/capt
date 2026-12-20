@@ -34,6 +34,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private AnswerWindow? _answerWindow;
     private SettingsWindow? _settingsWindow;
     private RecordingSourceWindow? _sourceWindow;
+    private QuickPickWindow? _picker;
     private readonly OutputRouter _outputs;
     private readonly AnswerLineView _liveLine;
     private readonly ProfileDisplay _display;
@@ -45,6 +46,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _settings = new JsonSettingsStore();
         _recording = new RecordingSession(settings: _settings);
         _recording.SourceRequired += ShowRecordingSources;
+        _recording.Changed += ReloadPicker;
         var openRouter = new ProviderConnection(new CredentialKeyStore(), new ChatCompletionClient(ApiProvider.OpenRouter));
         var gemini = new ProviderConnection(new CredentialKeyStore(CredentialKeyStore.GeminiTarget),
                                             new ChatCompletionClient(ApiProvider.Gemini));
@@ -154,12 +156,22 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private bool CanPerform(CaptAction action) => !_quitting && action switch
     {
+        // Hiding must not reveal anything. Stopping the recording and cancelling a request stay available.
         _ when WindowPrivacy.Current.Hidden && action != CaptAction.Quit =>
-            action == CaptAction.ToggleRecording && _recording.Phase == RecordingPhase.Recording,
+            (action == CaptAction.ToggleRecording && _recording.Phase == RecordingPhase.Recording) ||
+            (action == CaptAction.CancelRequest && _session.CanCancelAnalysis),
         CaptAction.SendTranscript => _recording.CanSend(_session),
         CaptAction.ToggleRecording => _recording.CanToggle && action.IsEnabled(_session),
+        CaptAction.ToggleLiveTranscript => _outputs.CanShowLive && action.IsEnabled(_session),
+        CaptAction.ClearBuffer => action.IsEnabled(_session) ||
+            (_recording.CanExcludePending && !_session.IsCapturing && !_session.IsSelecting),
+        CaptAction.CopyAnswer => !_session.IsSelecting && CopyableAnswer is not null,
+        // The lists open read-only while a recording blocks changes, so the reason is visible.
+        CaptAction.PickProfile or CaptAction.PickSource or CaptAction.PickInstruction => !_session.IsSelecting,
         _ => action.IsEnabled(_session)
     };
+
+    private string? CopyableAnswer => _session.IsStealthEnabled ? _outputs.Selected?.Text ?? _session.Answer : _session.Answer;
 
     private void ShowRecordingSources()
     {
@@ -212,7 +224,142 @@ internal sealed class AppController : ICaptCommands, IDisposable
             case CaptAction.Quit:
                 await QuitAsync();
                 break;
+            case CaptAction.ToggleLiveTranscript:
+                _outputs.ToggleLive();
+                break;
+            case CaptAction.RemoveLastAttachment:
+                _session.DiscardLast();
+                break;
+            case CaptAction.ClearBuffer:
+                ConfirmClearBuffer();
+                break;
+            case CaptAction.CancelRequest:
+                _analysis.CancelCurrent();
+                break;
+            case CaptAction.RetryRequest:
+                await _analysis.RetryAsync();
+                break;
+            case CaptAction.CopyAnswer:
+                CopyAnswer();
+                break;
+            case CaptAction.PickProfile or CaptAction.PickSource or CaptAction.PickInstruction:
+                ShowPicker(action);
+                break;
         }
+    }
+
+    private void ConfirmClearBuffer()
+    {
+        var profile = _settings.Current.ActiveProfile.Name;
+        var pending = _recording.CanExcludePending ? " Текст записи, которая сейчас завершается, тоже не попадёт в буфер." : "";
+        if (!PrivateDialog.Confirm(null, "Capt · Буфер",
+                $"Очистить буфер профиля «{profile}»? {_session.BufferLabel}.{pending}\n\n" +
+                "WAV и TXT, история и уже назначенные запросы сохранятся.", "Очистить") ||
+            !CanPerform(CaptAction.ClearBuffer)) return;
+        if (_recording.CanExcludePending && _recording.CurrentRecording is { } entry) _recording.ExcludeFinal(entry);
+        _session.ClearBuffer();
+    }
+
+    private void CopyAnswer()
+    {
+        if (CopyableAnswer is not { } text) return;
+        var data = new DataObject(DataFormats.UnicodeText, text);
+        if (WindowPrivacy.Current.Enabled)
+        {
+            // Keep the private answer out of Win+V history and the cloud clipboard; pasting still works.
+            data.SetData("CanIncludeInClipboardHistory", new System.IO.MemoryStream(BitConverter.GetBytes(0)));
+            data.SetData("CanUploadToCloudClipboard", new System.IO.MemoryStream(BitConverter.GetBytes(0)));
+        }
+        try { Clipboard.SetDataObject(data, copy: true); }
+        catch (System.Runtime.InteropServices.ExternalException) { /* Another application holds the clipboard. */ }
+    }
+
+    private void ShowPicker(CaptAction kind)
+    {
+        if (WindowPrivacy.Current.Hidden) return;
+        if (_session.IsStealthEnabled) CancelStealthChord();
+        _picker ??= new QuickPickWindow();
+        if (kind == CaptAction.PickSource && _recording.CanConfigure) _recording.RefreshSources();
+        _picker.Open(kind, () => PickerContent(kind), kind == CaptAction.PickSource ? RefreshPickerSources : null);
+    }
+
+    private bool RefreshPickerSources()
+    {
+        if (!_recording.CanConfigure) return false;
+        _recording.RefreshSources();
+        return true;
+    }
+
+    private void ReloadPicker()
+    {
+        if (_picker is { IsVisible: true }) _picker.Reload();
+    }
+
+    private string? ConfigureBlocked => _recording.CanConfigure ? null : _recording.Phase switch
+    {
+        RecordingPhase.Recording or RecordingPhase.Starting => "Идёт запись. Остановите её, чтобы сменить выбор.",
+        _ => "Запись завершается. Дождитесь сохранения текста."
+    };
+
+    internal QuickPickContent PickerContent(CaptAction kind)
+    {
+        var settings = _settings.Current;
+        switch (kind)
+        {
+            case CaptAction.PickProfile:
+                return new("Профиль", "Профиль задаёт источник, язык, инструкцию, вывод текста и свой буфер.",
+                    settings.Profiles.Select(p => new QuickPickItem(p.Name,
+                        $"{p.ProcessName ?? "Источник не выбран"} · {TemplateTitle(p.TemplateId)}",
+                        p.Id == settings.ActiveProfileId, () => SelectProfile(p.Id))).ToArray(), ConfigureBlocked);
+            case CaptAction.PickSource:
+                var preferred = _recording.PreferredProcessName;
+                var sources = _recording.AvailableSources.OrderByDescending(s => s.Matches(preferred))
+                    .Select(s => new QuickPickItem(s.ProcessName, $"PID {s.Pid}" + (s.Matches(preferred) ? " · из профиля" : ""),
+                        _recording.Source?.SameProcess(s) == true, () => _recording.Configure(s, _recording.Language)))
+                    .ToArray();
+                var hint = sources.Length == 0 ? "Нет приложений со звуком. Запустите воспроизведение и нажмите F5."
+                    : preferred is not null && !_recording.AvailableSources.Any(s => s.Matches(preferred))
+                        ? $"{preferred} недоступен. Выберите другое приложение. Весь системный звук не записывается."
+                        : $"Выбор сохранится в профиле «{settings.ActiveProfile.Name}».";
+                return new("Источник записи", hint, sources, ConfigureBlocked);
+            default:
+                var stealth = _session.IsStealthEnabled;
+                var current = stealth ? settings.ActiveProfile.TemplateId ?? _session.SelectedTemplate.Id : _session.SelectedTemplate.Id;
+                return new(stealth ? "Инструкция профиля" : "Инструкция ручного анализа",
+                    stealth ? $"Для текста в профиле «{settings.ActiveProfile.Name}». Снимки используют системный промпт."
+                            : "Для расшифровок в обычном режиме. Профили Stealth Mode не меняются.",
+                    _session.TranscriptTemplates.Select(t => new QuickPickItem(t.Title,
+                        t.Instruction is null ? _session.ActiveSystemPrompt?.Name ?? "Без системного промпта" : null,
+                        t.Id == current, () => SelectTemplate(t.Id))).ToArray(),
+                    stealth ? ConfigureBlocked : _session.IsIdle ? null : "Дождитесь завершения текущего запроса.");
+        }
+    }
+
+    private string TemplateTitle(string? id) =>
+        _session.TranscriptTemplates.FirstOrDefault(t => t.Id == id)?.Title ?? _session.SelectedTemplate.Title;
+
+    private void SelectProfile(Guid id)
+    {
+        if (!_recording.CanConfigure || id == _settings.Current.ActiveProfileId ||
+            !_settings.Current.Profiles.Any(p => p.Id == id)) return;
+        _settings.Update(settings => settings.ActiveProfileId = id);
+        _session.RefreshBufferProfile();
+        _recording.LoadProfile();
+        _outputs.ProfileChanged();
+        _settingsWindow?.ProfileChangedElsewhere();
+    }
+
+    private void SelectTemplate(string id)
+    {
+        if (_session.TranscriptTemplates.FirstOrDefault(t => t.Id == id) is not { } template) return;
+        if (!_session.IsStealthEnabled)
+        {
+            _session.SelectedTemplate = template;
+            return;
+        }
+        if (!_recording.CanConfigure) return;
+        _settings.Update(settings => settings.ActiveProfile.TemplateId = template.Id);
+        _settingsWindow?.ProfileChangedElsewhere();
     }
 
     private void OnShortcut(CaptAction action)
@@ -324,6 +471,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _session.ToggleStealth();
         _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
         _sourceWindow?.Hide();
+        _picker?.Hide();
         _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
         if (_session.IsStealthEnabled)
         {
@@ -403,6 +551,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _outputs.Dispose();
         _answerLineView.Dispose();
         _recording.SourceRequired -= ShowRecordingSources;
+        _recording.Changed -= ReloadPicker;
         _statusWindow?.Close();
         _statusWindow = null;
         _statusButton.Dispose();
@@ -411,6 +560,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _hotkeys.Dispose();
         _tray?.Dispose();
         _tray = null;
-        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow }) window?.Close();
+        foreach (var window in new Window?[] { _workspace, _settingsWindow, _guide, _answerWindow, _sourceWindow, _picker })
+            window?.Close();
     }
 }

@@ -67,6 +67,8 @@ public sealed partial class CaptureSession : ObservableObject
     private string? _analysisProgress;
     private bool _analysisCancelled;
     private string? _savedSummary;
+    private AnswerStream? _stream;
+    private string? _streamText;
     private string? _summaryError;
     public string? SavedSummary { get => _savedSummary; private set => Set(ref _savedSummary, value); }
     public string? SummaryError { get => _summaryError; private set => Set(ref _summaryError, value); }
@@ -122,6 +124,18 @@ public sealed partial class CaptureSession : ObservableObject
         {
             if (value == AllowTranscriptSplitting) return;
             _settings.Update(settings => settings.AllowTranscriptSplitting = value);
+            Raise();
+        }
+    }
+
+    /// <summary>Applies to requests created afterwards. A retry keeps the length of its request.</summary>
+    public AnswerLength AnswerLength
+    {
+        get => Enum.IsDefined(_settings.Current.AnswerLength) ? _settings.Current.AnswerLength : AnswerLength.Normal;
+        set
+        {
+            if (!Enum.IsDefined(value) || value == AnswerLength) return;
+            _settings.Update(settings => settings.AnswerLength = value);
             Raise();
         }
     }
@@ -239,20 +253,29 @@ public sealed partial class CaptureSession : ObservableObject
         _ when !IsStealthEnabled && _batch.Count > 1 => $"Обработано запросов: {_batch.Count}",
         _ when _analysisCancelled => "Запрос отменён",
         _ when ErrorMessage is not null => "Ошибка",
+        _ when Result is { End: AnswerEnd.Truncated } => "Ответ обрезан по длине",
+        _ when Result is { End: AnswerEnd.Stopped } => "Ответ остановлен",
+        _ when Result is { End: AnswerEnd.Interrupted } => "Ответ неполный",
         _ when Answer is not null && SavedSummary is not null => "Конспект сохранён в истории",
         _ when Result?.Source is AnalysisSource.Screen shot && shot.Image != Screenshot => "Ответ по предыдущему снимку",
+        _ when Result?.FirstChunk is { } first => $"Ответ готов · начало через {first.TotalSeconds:0.0} с",
         _ when Answer is not null => "Ответ готов",
         _ when Screenshot is not null => "Снимок готов к отправке",
         _ => "Ожидание снимка"
     };
 
-    public string ResultText => !IsIdle ? "" : BatchText ?? ErrorMessage ?? Answer ?? "";
+    public string ResultText => !IsIdle ? _streamText ?? "" : BatchText ?? ErrorMessage ?? Answer ?? "";
+
+    /// <summary>Text the provider has sent so far for the active request, or null before the first part.</summary>
+    public string? StreamingAnswer => _streamText;
+    public string CancelAnalysisLabel => _streamText is null ? "Отменить запрос" : "Остановить ответ";
 
     private void RaiseResult()
     {
         Raise(nameof(ResultStatus));
         Raise(nameof(ResultText));
         Raise(nameof(CanCancelAnalysis));
+        Raise(nameof(CancelAnalysisLabel));
         Raise(nameof(CanRetryAnalysis));
         Raise(nameof(AnalysisProgress));
         Raise(nameof(RetryLabel));
@@ -485,7 +508,7 @@ public sealed partial class CaptureSession : ObservableObject
 
     private Task SendScreenshotAsync(Screenshot image) =>
         EnqueueAnalysis(new ScreenshotAnalysis(image, Provider, AnalysisRequest.ResolveModel(_settings.Current, Provider),
-                                                 Prompt, ActiveSystemPrompt?.Text));
+                                                 Prompt, ActiveSystemPrompt?.Text, AnswerLength));
 
     public IReadOnlyList<TranscriptTemplate> TranscriptTemplates => TranscriptTemplate.All;
 
@@ -615,6 +638,7 @@ public sealed partial class CaptureSession : ObservableObject
         using var cancellation = new CancellationTokenSource();
         var provider = job.Provider;
         var connection = ConnectionFor(provider);
+        AnswerStream? stream = null;
         _analysisCancellation = cancellation;
         _analysisProgress = $"Ожидаем ответ {provider}…";
         if (IsStealthEnabled)
@@ -643,35 +667,17 @@ public sealed partial class CaptureSession : ObservableObject
             if (string.IsNullOrWhiteSpace(key))
                 throw new ProviderException((provider == Provider ? KeyStoreError : null) ??
                     $"Сохраните ключ {provider} в настройках Capt.");
-            var answer = await job.RunAsync(connection.Client, key, ReportAnalysis, cancellation.Token);
+            stream = OpenStream(provider);
+            var answer = await job.RunAsync(connection.Client, key, ReportAnalysis, stream, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             _analysisCancellation = null;
-            Result = new AnalysisResult(job.Source, provider, job.Model, answer);
-            if (job.Source is AnalysisSource.Screen shot) RemoveBufferedScreenshot(shot.Image);
-            var recordings = Recordings(job.Source);
-            foreach (var entry in recordings)
-            {
-                if (IncludesFinal(job, entry))
-                {
-                    _lastFinalStem = entry.Stem;
-                    RemoveBufferedTranscript(entry, finalOnly: true);
-                }
-            }
-            // A combined answer belongs to the newest included recording. Save it only once.
-            if (recordings.LastOrDefault() is { } recording)
-            {
-                ReportAnalysis("Сохраняю конспект…");
-                try { SavedSummary = await recording.SaveSummaryAsync(answer); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    // A storage error must not trigger another paid request or hide a valid answer.
-                    SummaryError = "Не удалось сохранить Markdown. " + error.Message;
-                }
-            }
+            await AcceptAsync(job, answer, stream.Truncated ? AnswerEnd.Truncated : AnswerEnd.Complete, stream.FirstChunk);
         }
         catch (Exception) when (cancellation.IsCancellationRequested)
         {
-            _analysisCancelled = true;
+            // Stopping a streamed answer keeps what has arrived. Nothing else is sent.
+            if (stream is { HasText: true }) await AcceptAsync(job, stream.Text, AnswerEnd.Stopped, stream.FirstChunk);
+            else _analysisCancelled = true;
         }
         catch (RequestValidationException error)
         {
@@ -682,23 +688,100 @@ public sealed partial class CaptureSession : ObservableObject
         }
         catch (Exception error)
         {
-            ErrorMessage = error.Message;
+            if (stream is { HasText: true })
+                await AcceptAsync(job, stream.Text, AnswerEnd.Interrupted, stream.FirstChunk, error.Message);
+            else ErrorMessage = error.Message;
         }
         finally
         {
+            CloseStream();
             RememberOutcome(job);
-            if (!_stopping && !rejected && Result is null && (job is not TranscriptAnalysis { FromProfile: false } manual ||
+            // A partial answer keeps the request and its attachments for an explicit retry.
+            var failed = Result is null or { IsPartial: true };
+            if (!_stopping && !rejected && failed && (job is not TranscriptAnalysis { FromProfile: false } manual ||
                                    manual.Target == ManualTarget))
                 _retry = job;
-            if (HasWaiting && (Result is null || SummaryError is not null))
+            if (HasWaiting && (failed || SummaryError is not null))
             {
                 var source = SourceTitle(job.Source);
-                QueueNotice = $"{source} · {provider} · {ErrorMessage ?? SummaryError ?? "Запрос отменён"}";
+                var outcome = ErrorMessage ?? SummaryError ?? (Result is null ? "Запрос отменён" : "Ответ неполный");
+                QueueNotice = $"{source} · {provider} · {outcome}";
             }
             _analysisProgress = null;
             _analysisCancellation = null;
             if (IsStealthEnabled) FinishStealthRequest();
         }
+    }
+
+    private async Task AcceptAsync(AnalysisRequest job, string text, AnswerEnd end, TimeSpan? firstChunk,
+                                   string? reason = null)
+    {
+        text = text.Trim();
+        if (end != AnswerEnd.Complete) text += "\n\n" + AnalysisResult.Marker(end, reason);
+        Result = new AnalysisResult(job.Source, job.Provider, job.Model, text) { End = end, FirstChunk = firstChunk };
+        var recordings = Recordings(job.Source);
+        if (!Result.IsPartial)
+        {
+            if (job.Source is AnalysisSource.Screen shot) RemoveBufferedScreenshot(shot.Image);
+            foreach (var entry in recordings)
+            {
+                if (IncludesFinal(job, entry))
+                {
+                    _lastFinalStem = entry.Stem;
+                    RemoveBufferedTranscript(entry, finalOnly: true);
+                }
+            }
+        }
+        // A combined answer belongs to the newest included recording. Save it only once.
+        // A stopped answer stays in memory: the user cancelled the request.
+        if (end != AnswerEnd.Stopped && recordings.LastOrDefault() is { } recording)
+        {
+            ReportAnalysis("Сохраняю конспект…");
+            try { SavedSummary = await recording.SaveSummaryAsync(text); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A storage error must not trigger another paid request or hide a valid answer.
+                SummaryError = "Не удалось сохранить Markdown. " + error.Message;
+            }
+        }
+    }
+
+    /// <summary>Parts arrive on a worker thread. Coalesce them into one UI update at a time.</summary>
+    private AnswerStream OpenStream(ApiProvider provider)
+    {
+        var context = SynchronizationContext.Current;
+        var posted = 0;
+        AnswerStream? stream = null;
+        stream = new AnswerStream(() =>
+        {
+            if (Interlocked.Exchange(ref posted, 1) == 1) return;
+            if (context is null) Show();
+            else context.Post(_ => Show(), null);
+        });
+
+        void Show()
+        {
+            Volatile.Write(ref posted, 0);
+            if (!ReferenceEquals(_stream, stream)) return;
+            var text = stream!.Text;
+            if (text == _streamText) return;
+            _streamText = text;
+            _analysisProgress = $"Получаю ответ {provider}…";
+            Raise(nameof(StreamingAnswer));
+            RaiseResult();
+        }
+
+        _stream = stream;
+        return stream;
+    }
+
+    private void CloseStream()
+    {
+        _stream = null;
+        if (_streamText is null) return;
+        _streamText = null;
+        Raise(nameof(StreamingAnswer));
+        RaiseResult();
     }
 
     private void ScheduleErrorReset()

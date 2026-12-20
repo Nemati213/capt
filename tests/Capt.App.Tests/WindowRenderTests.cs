@@ -935,13 +935,16 @@ public class WindowRenderTests
     {
         public bool Fail { get; set; }
         public Task<string>? Response { get; set; }
+        /// <summary>Plays a provider that streams parts of its answer before it finishes.</summary>
+        public Func<AnswerStream?, CancellationToken, Task<string>>? Stream { get; set; }
 
         public Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
-                                            CancellationToken cancellationToken = default) =>
+                                            CancellationToken cancellationToken = default, AnswerOptions? options = null) =>
             Response?.WaitAsync(cancellationToken) ?? Task.FromResult("Ответ по расшифровке");
 
         public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
-                                         CancellationToken cancellationToken = default) =>
+                                         CancellationToken cancellationToken = default, AnswerOptions? options = null) =>
+            Stream is not null ? Stream(options?.Stream, cancellationToken) :
             Fail
                 ? Task.FromException<string>(new ProviderException("OpenRouter отклонил ключ. Проверьте его в настройках Capt."))
                 : Response?.WaitAsync(cancellationToken) ?? Task.FromResult("На снимке окно редактора кода с ошибкой компиляции в строке 42. " +

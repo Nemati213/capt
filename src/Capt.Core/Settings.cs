@@ -33,6 +33,7 @@ public sealed class AppSettings
     public bool StealthMode { get; set; }
     public bool ReviewProfileOnEntry { get; set; }
     public bool AllowTranscriptSplitting { get; set; }
+    public AnswerLength AnswerLength { get; set; }
 
     public ShortcutMap Shortcuts { get; set; } = new();
 

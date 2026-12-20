@@ -25,28 +25,37 @@ internal sealed class FakeClient : IAnalysisClient
     public Func<CancellationToken, Task<string>>? RespondText { get; set; }
     public List<(string Prompt, string? System, string Model, string Key)> Calls { get; } = [];
     public List<(string Text, string? System, string Model, string Key)> TranscriptCalls { get; } = [];
+    public List<AnswerOptions?> Options { get; } = [];
+    /// <summary>Plays a provider that streams parts of its answer into the given stream.</summary>
+    public Func<AnswerStream?, CancellationToken, Task<string>>? Stream { get; set; }
 
     public Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
-                                        CancellationToken cancellationToken = default)
+                                        CancellationToken cancellationToken = default, AnswerOptions? options = null)
     {
         TranscriptCalls.Add((text, systemPrompt, model, apiKey));
+        Options.Add(options);
+        if (Stream is not null) return Stream(options?.Stream, cancellationToken);
         return RespondText?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
     }
 
     public List<(Screenshot[] Images, string Prompt)> Batches { get; } = [];
 
     public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
-                                           string model, string apiKey, CancellationToken cancellationToken)
+                                           string model, string apiKey, CancellationToken cancellationToken, AnswerOptions? options = null)
     {
         Batches.Add((images.ToArray(), prompt));
         Calls.Add((prompt, systemPrompt, model, apiKey));
+        Options.Add(options);
+        if (Stream is not null) return Stream(options?.Stream, cancellationToken);
         return RespondImage?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
     }
 
     public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
-                                     CancellationToken cancellationToken = default)
+                                     CancellationToken cancellationToken = default, AnswerOptions? options = null)
     {
         Calls.Add((prompt, systemPrompt, model, apiKey));
+        Options.Add(options);
+        if (Stream is not null) return Stream(options?.Stream, cancellationToken);
         return RespondImage?.Invoke(cancellationToken) ?? Task.FromResult(Respond!());
     }
 }

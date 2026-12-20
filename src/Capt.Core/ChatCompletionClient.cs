@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,18 +11,18 @@ public enum ApiProvider { OpenRouter, Gemini }
 public interface IImageAnalysisClient
 {
     Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
-                              CancellationToken cancellationToken = default);
+                              CancellationToken cancellationToken = default, AnswerOptions? options = null);
 }
 
 public interface IAnalysisClient : IImageAnalysisClient
 {
     Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
-        string model, string apiKey, CancellationToken cancellationToken) =>
-        images.Count == 1 ? AnalyzeAsync(images[0].Jpeg, prompt, systemPrompt, model, apiKey, cancellationToken)
+        string model, string apiKey, CancellationToken cancellationToken, AnswerOptions? options = null) =>
+        images.Count == 1 ? AnalyzeAsync(images[0].Jpeg, prompt, systemPrompt, model, apiKey, cancellationToken, options)
             : throw new ProviderException("Клиент не поддерживает несколько снимков в одном запросе.");
 
     Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
-                                  CancellationToken cancellationToken = default);
+                                  CancellationToken cancellationToken = default, AnswerOptions? options = null);
 }
 
 public sealed class ChatCompletionClient : IAnalysisClient
@@ -44,38 +45,44 @@ public sealed class ChatCompletionClient : IAnalysisClient
     private readonly ApiProvider _provider;
     private readonly ModelCapabilities _capabilities;
 
+    /// <summary>Longest pause between two parts of a streamed answer before Capt treats the stream as broken.</summary>
+    internal TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
     public ChatCompletionClient(ApiProvider provider) : this(new SocketsHttpHandler
         { UseCookies = false, AllowAutoRedirect = false }, provider) { }
 
     public ChatCompletionClient(HttpMessageHandler handler, ApiProvider provider = ApiProvider.OpenRouter)
     {
         _provider = provider;
+        // With a stream the timeout covers the wait for headers. Later pauses use IdleTimeout.
         _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
         _capabilities = new ModelCapabilities(_http, provider);
     }
 
     public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model, string apiKey,
-                                     CancellationToken cancellationToken = default) =>
-        SendImagesAsync([jpeg], prompt, systemPrompt, model, apiKey, cancellationToken);
+                                     CancellationToken cancellationToken = default, AnswerOptions? options = null) =>
+        SendImagesAsync([jpeg], prompt, systemPrompt, model, apiKey, options ?? AnswerOptions.Notes, cancellationToken);
 
     public async Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
-                                               CancellationToken cancellationToken = default)
+                                               CancellationToken cancellationToken = default, AnswerOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         cancellationToken.ThrowIfCancellationRequested();
+        options ??= AnswerOptions.Notes;
         CheckSize((long)text.Length + (systemPrompt?.Length ?? 0));
         using var request = await Task.Run(() => BuildRequest([new Part("text", text, null)], systemPrompt,
-            model, apiKey, _provider), cancellationToken).ConfigureAwait(false);
+            model, apiKey, _provider, options), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await SendAsync(request, options.Stream, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
-        string model, string apiKey, CancellationToken cancellationToken) =>
-        SendImagesAsync(images.Select(i => i.Jpeg).ToArray(), prompt, systemPrompt, model, apiKey, cancellationToken);
+        string model, string apiKey, CancellationToken cancellationToken, AnswerOptions? options = null) =>
+        SendImagesAsync(images.Select(i => i.Jpeg).ToArray(), prompt, systemPrompt, model, apiKey,
+            options ?? AnswerOptions.Notes, cancellationToken);
 
     private async Task<string> SendImagesAsync(byte[][] images, string prompt, string? systemPrompt,
-        string model, string apiKey, CancellationToken cancellationToken)
+        string model, string apiKey, AnswerOptions options, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (images.Length == 0 || images.Any(i => i.Length == 0))
@@ -84,9 +91,9 @@ public sealed class ChatCompletionClient : IAnalysisClient
         CheckSize(images.Sum(i => 4L * ((i.LongLength + 2) / 3)) + prompt.Length + (systemPrompt?.Length ?? 0));
         await _capabilities.CheckImagesAsync(model, cancellationToken).ConfigureAwait(false);
         using var request = await Task.Run(() => BuildImages(images, prompt, systemPrompt,
-            model, apiKey, _provider), cancellationToken).ConfigureAwait(false);
+            model, apiKey, _provider, options), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await SendAsync(request, options.Stream, cancellationToken).ConfigureAwait(false);
     }
 
     private static void CheckSize(long bytes)
@@ -96,14 +103,20 @@ public sealed class ChatCompletionClient : IAnalysisClient
                 "Уберите часть снимков или сократите текст.");
     }
 
-    private async Task<string> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<string> SendAsync(HttpRequestMessage request, AnswerStream? stream,
+                                         CancellationToken cancellationToken)
     {
         int status;
         byte[] body;
         try
         {
-            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, stream is null
+                ? HttpCompletionOption.ResponseContentRead : HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
             status = (int)response.StatusCode;
+            if (stream is not null && response.IsSuccessStatusCode &&
+                response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+                return await ReadEventsAsync(response, stream, cancellationToken).ConfigureAwait(false);
             body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -114,15 +127,89 @@ public sealed class ChatCompletionClient : IAnalysisClient
         {
             throw new ProviderException($"Не удалось связаться с {_provider}. {error.Message}");
         }
-        return ParseResponse(status, body, _provider);
+        // A provider or proxy may ignore "stream". Its whole answer then arrives as one part.
+        var (answer, finish) = ParseCompletion(status, body, _provider);
+        if (stream is not null)
+        {
+            stream.Append(answer);
+            if (finish == "length") stream.MarkTruncated();
+        }
+        return answer;
+    }
+
+    private async Task<string> ReadEventsAsync(HttpResponseMessage response, AnswerStream stream,
+                                               CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var finished = false;
+        try
+        {
+            idle.CancelAfter(IdleTimeout);
+            await using var body = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+            using var reader = new StreamReader(body, Encoding.UTF8);
+            var data = new StringBuilder();
+            while (!finished)
+            {
+                idle.CancelAfter(IdleTimeout);
+                var line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false);
+                if (line is null) break;
+                if (line.Length == 0)
+                {
+                    if (data.Length > 0) finished = Dispatch(data.ToString(), stream);
+                    data.Clear();
+                }
+                // Lines starting with ':' are keep-alive comments. Fields other than data are not used.
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    if (data.Length > 0) data.Append('\n');
+                    data.Append(line.AsSpan(line.Length > 5 && line[5] == ' ' ? 6 : 5));
+                }
+            }
+            if (!finished && data.Length > 0) finished = Dispatch(data.ToString(), stream);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ProviderException($"{_provider} перестал присылать ответ.");
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException)
+        {
+            throw new ProviderException($"Связь с {_provider} прервалась. {error.Message}");
+        }
+        if (!finished) throw new ProviderException($"Связь с {_provider} прервалась до конца ответа.");
+        var answer = stream.Text.Trim();
+        if (answer.Length == 0) throw new ProviderException("Модель вернула пустой ответ.");
+        return answer;
+    }
+
+    /// <summary>Applies one server-sent event. Returns true once the answer is finished.</summary>
+    private bool Dispatch(string data, AnswerStream stream)
+    {
+        if (data.Trim() == "[DONE]") return true;
+        StreamChunk? chunk;
+        try { chunk = JsonSerializer.Deserialize<StreamChunk>(data); }
+        catch (JsonException) { chunk = null; }
+        if (chunk is null) throw new ProviderException($"{_provider} прислал часть ответа в неожиданном формате.");
+        if (chunk.Error is { } error)
+            throw ProviderException.RequestFailed(_provider, error.Code ?? 502, error.Message);
+        if (chunk.Choices?.FirstOrDefault() is not { } choice) return false;
+        if (choice.Delta?.Content is { } text) stream.Append(text);
+        switch (choice.FinishReason)
+        {
+            case null: return false;
+            case "error": throw new ProviderException($"{_provider} прервал ответ.");
+            case "length": stream.MarkTruncated(); return true;
+            default: return true;
+        }
     }
 
     internal static HttpRequestMessage BuildRequest(byte[] jpeg, string prompt, string? systemPrompt, string model,
-                                                    string apiKey, ApiProvider provider = ApiProvider.OpenRouter) =>
-        BuildImages([jpeg], prompt, systemPrompt, model, apiKey, provider);
+                                                    string apiKey, ApiProvider provider = ApiProvider.OpenRouter,
+                                                    AnswerOptions? options = null) =>
+        BuildImages([jpeg], prompt, systemPrompt, model, apiKey, provider, options ?? AnswerOptions.Notes);
 
     private static HttpRequestMessage BuildImages(IEnumerable<byte[]> images, string prompt, string? systemPrompt,
-                                                   string model, string apiKey, ApiProvider provider)
+                                                   string model, string apiKey, ApiProvider provider,
+                                                   AnswerOptions options)
     {
         var question = prompt.Trim();
         var userText = question.Length == 0 && systemPrompt is null ? DescribeFallback : question;
@@ -130,17 +217,21 @@ public sealed class ChatCompletionClient : IAnalysisClient
         if (userText.Length > 0) parts.Add(new Part("text", userText, null));
         foreach (var jpeg in images)
             parts.Add(new Part("image_url", null, new ImageUrl("data:image/jpeg;base64," + Convert.ToBase64String(jpeg))));
-        return BuildRequest(parts, systemPrompt, model, apiKey, provider);
+        return BuildRequest(parts, systemPrompt, model, apiKey, provider, options);
     }
 
     private static HttpRequestMessage BuildRequest(List<Part> parts, string? systemPrompt, string model,
-                                                   string apiKey, ApiProvider provider)
+                                                   string apiKey, ApiProvider provider, AnswerOptions options)
     {
         var messages = new List<object>();
-        if (systemPrompt is not null) messages.Add(new SystemMessage(systemPrompt));
+        var system = options.Length.Hint() is { } hint
+            ? string.IsNullOrWhiteSpace(systemPrompt) ? hint : systemPrompt + "\n\n" + hint
+            : systemPrompt;
+        if (system is not null) messages.Add(new SystemMessage(system));
         messages.Add(new UserMessage(parts));
 
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new CompletionRequest(model, messages), JsonOptions);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new CompletionRequest(model, messages,
+            options.Length.MaxTokens(), options.Stream is null ? null : true), JsonOptions);
         CheckSize(payload.LongLength);
         var endpoint = provider switch
         {
@@ -158,7 +249,10 @@ public sealed class ChatCompletionClient : IAnalysisClient
         return request;
     }
 
-    internal static string ParseResponse(int status, byte[] body, ApiProvider provider = ApiProvider.OpenRouter)
+    internal static string ParseResponse(int status, byte[] body, ApiProvider provider = ApiProvider.OpenRouter) =>
+        ParseCompletion(status, body, provider).Text;
+
+    private static (string Text, string? Finish) ParseCompletion(int status, byte[] body, ApiProvider provider)
     {
         CompletionResponse? completion;
         try
@@ -177,17 +271,17 @@ public sealed class ChatCompletionClient : IAnalysisClient
         if (completion is null)
             throw new ProviderException($"{provider} вернул ответ в неожиданном формате.");
 
-        var answer = completion.Choices?.FirstOrDefault()?.Message?.Content?.Trim();
+        var choice = completion.Choices?.FirstOrDefault();
+        var answer = choice?.Message?.Content?.Trim();
         if (string.IsNullOrEmpty(answer)) throw new ProviderException("Модель вернула пустой ответ.");
-        return answer;
+        return (answer, choice!.FinishReason);
     }
 
     private sealed record CompletionRequest(
         [property: JsonPropertyName("model")] string Model,
-        [property: JsonPropertyName("messages")] List<object> Messages)
-    {
-        [JsonPropertyName("max_tokens")] public int MaxTokens => 1200;
-    }
+        [property: JsonPropertyName("messages")] List<object> Messages,
+        [property: JsonPropertyName("max_tokens")] int MaxTokens,
+        [property: JsonPropertyName("stream")] bool? Stream);
 
     private sealed record SystemMessage([property: JsonPropertyName("content")] string Content)
     {
@@ -215,11 +309,24 @@ public sealed class ChatCompletionClient : IAnalysisClient
     private sealed class Choice
     {
         [JsonPropertyName("message")] public ChoiceMessage? Message { get; set; }
+        [JsonPropertyName("finish_reason")] public string? FinishReason { get; set; }
     }
 
     private sealed class ChoiceMessage
     {
         [JsonPropertyName("content")] public string? Content { get; set; }
+    }
+
+    private sealed class StreamChunk
+    {
+        [JsonPropertyName("choices")] public List<StreamChoice>? Choices { get; set; }
+        [JsonPropertyName("error")] public ApiError? Error { get; set; }
+    }
+
+    private sealed class StreamChoice
+    {
+        [JsonPropertyName("delta")] public ChoiceMessage? Delta { get; set; }
+        [JsonPropertyName("finish_reason")] public string? FinishReason { get; set; }
     }
 
     private sealed class ApiError

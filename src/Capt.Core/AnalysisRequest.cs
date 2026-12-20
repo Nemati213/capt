@@ -9,7 +9,22 @@ public abstract record AnalysisSource
     public sealed record Attachments(int ImageCount, IReadOnlyList<RecordingEntry> Recordings) : AnalysisSource;
 }
 
-public sealed record AnalysisResult(AnalysisSource Source, ApiProvider Provider, string Model, string Text);
+/// <summary>Text includes the marker of an incomplete answer, so every output and the summary show it.</summary>
+public sealed record AnalysisResult(AnalysisSource Source, ApiProvider Provider, string Model, string Text)
+{
+    public AnswerEnd End { get; init; }
+    /// <summary>Time from sending to the first part of the answer, when the provider streamed it.</summary>
+    public TimeSpan? FirstChunk { get; init; }
+    public bool IsPartial => End is AnswerEnd.Interrupted or AnswerEnd.Stopped;
+
+    public static string Marker(AnswerEnd end, string? reason = null) => end switch
+    {
+        AnswerEnd.Truncated => "[Ответ обрезан по длине. Выберите более длинный ответ в настройках провайдера.]",
+        AnswerEnd.Stopped => "[Ответ остановлен. Показана полученная часть.]",
+        AnswerEnd.Interrupted => "[Ответ неполный. " + (reason ?? "Связь прервалась.") + "]",
+        _ => ""
+    };
+}
 
 /// <summary>One explicit send and its retries. Never retains credentials.</summary>
 internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provider, string model)
@@ -18,8 +33,12 @@ internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provi
     public ApiProvider Provider { get; protected set; } = provider;
     public string Model { get; protected set; } = model;
 
+    /// <summary>Length chosen when the request was created. A retry keeps it.</summary>
+    public abstract AnswerLength Length { get; }
+
+    /// <summary>Only the final answer goes to <paramref name="stream"/>. Intermediate notes are not shown.</summary>
     public abstract Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
-                                          CancellationToken cancellation);
+                                          AnswerStream? stream, CancellationToken cancellation);
 
     public static string DefaultModel(ApiProvider provider) => provider == ApiProvider.Gemini
         ? ChatCompletionClient.GeminiDefaultModel : ChatCompletionClient.DefaultModel;
@@ -32,10 +51,12 @@ internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provi
 }
 
 internal sealed class ScreenshotAnalysis(Screenshot image, ApiProvider provider, string model,
-                                         string question, string? instruction)
+                                         string question, string? instruction, AnswerLength length = AnswerLength.Normal)
     : AnalysisRequest(new AnalysisSource.Screen(image), provider, model)
 {
+    public override AnswerLength Length => length;
+
     public override Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
-                                           CancellationToken cancellation) =>
-        client.AnalyzeAsync(image.Jpeg, question, instruction, Model, key, cancellation);
+                                           AnswerStream? stream, CancellationToken cancellation) =>
+        client.AnalyzeAsync(image.Jpeg, question, instruction, Model, key, cancellation, new(length, stream));
 }

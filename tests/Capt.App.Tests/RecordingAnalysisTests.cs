@@ -19,7 +19,7 @@ public sealed class RecordingAnalysisTests
         public List<(Screenshot[] Images, string Text, string Model)> Groups { get; } = [];
 
         public Task<string> AnalyzeImagesAsync(IReadOnlyList<Screenshot> images, string prompt, string? systemPrompt,
-            string model, string apiKey, CancellationToken cancellationToken)
+            string model, string apiKey, CancellationToken cancellationToken, AnswerOptions? options = null)
         {
             Groups.Add((images.ToArray(), prompt, model));
             if (RejectGroup) throw new IOException("Provider unavailable");
@@ -27,14 +27,14 @@ public sealed class RecordingAnalysisTests
         }
 
         public Task<string> AnalyzeAsync(byte[] jpeg, string prompt, string? systemPrompt, string model,
-                                         string apiKey, CancellationToken cancellationToken = default)
+                                         string apiKey, CancellationToken cancellationToken = default, AnswerOptions? options = null)
         {
             ImageCalls++;
             return ScreenshotAnswer?.Task ?? Task.FromResult("Снимок");
         }
 
         public Task<string> AnalyzeTextAsync(string text, string? systemPrompt, string model, string apiKey,
-                                             CancellationToken cancellationToken = default)
+                                             CancellationToken cancellationToken = default, AnswerOptions? options = null)
         {
             Calls.Add((text, systemPrompt, model, apiKey));
             return Task.FromResult("Ответ по записи");

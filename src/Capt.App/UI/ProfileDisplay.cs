@@ -38,6 +38,16 @@ internal sealed class ProfileDisplay : IDisposable
 
     private void Refresh(bool replay)
     {
+        _button.SetHidden(_router.Hidden);
+        if (_router.Hidden)
+        {
+            _answerLine.Dismiss();
+            ClearLive();
+            _window?.Hide();
+            _live = _answer = TextDestination.Hidden;
+            _selected = null;
+            return;
+        }
         var liveChanged = _live != _router.Live ||
                           (_router.Live == TextDestination.Window && _window?.IsVisible != true);
         var answerChanged = replay || _answer != _router.Answer || !ReferenceEquals(_selected, _router.Selected);

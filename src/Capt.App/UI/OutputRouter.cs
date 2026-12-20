@@ -43,8 +43,17 @@ internal sealed class OutputRouter : IDisposable
     }
 
     public event Action<bool>? Changed;
+    public bool Hidden { get; private set; }
+
+    public void SetHidden(bool hidden)
+    {
+        if (Hidden == hidden) return;
+        Hidden = hidden;
+        Changed?.Invoke(false);
+    }
+
     public StealthProfile Profile => _settings.Current.ActiveProfile;
-    public bool CanShowLive => _capture.IsStealthEnabled && _entry is not null;
+    public bool CanShowLive => !Hidden && _capture.IsStealthEnabled && _entry is not null;
     public DisplayAnswer? Selected { get; private set; }
     public bool CanGoBack => _previous is not null;
     public bool OnPrevious => _previous is not null && ReferenceEquals(Selected, _previous);
@@ -53,7 +62,7 @@ internal sealed class OutputRouter : IDisposable
     private bool Shared => LiveTarget == Profile.AnswerOutput.Destination;
     public TextDestination Live => Shared && !_preferLive && Selected is not null
         ? TextDestination.Hidden : LiveTarget;
-    public TextDestination Answer => Selected is null || (Shared && _preferLive)
+    public TextDestination Answer => Hidden || Selected is null || (Shared && _preferLive)
         ? TextDestination.Hidden : Profile.AnswerOutput.Destination;
 
     public void SetDestination(bool live, TextDestination destination)

@@ -34,6 +34,14 @@ public sealed partial class StatusButton : IDisposable
     public event Action? Changed;
 
     private string? _selectedAnswer;
+    private bool _hidden;
+
+    public void SetHidden(bool hidden)
+    {
+        _hidden = hidden;
+        if (hidden) Clear();
+    }
+
     public bool IsLive { get; private set; }
     public TextOutputSettings Style => IsLive ? _settings.Current.ActiveProfile.TranscriptOutput : _settings.Current.AnswerOutput;
     public event Action? PassFinished;
@@ -58,14 +66,14 @@ public sealed partial class StatusButton : IDisposable
 
     /// <summary>The answer the button may scroll: Stealth Mode, nothing in progress, no error.</summary>
     public string? AvailableAnswer =>
-        _session is { IsStealthEnabled: true, IsIdle: true } && (_selectedAnswer is not null || _session.StealthStatus != Core.StealthStatus.Failed)
+        !_hidden && _session is { IsStealthEnabled: true, IsIdle: true } && (_selectedAnswer is not null || _session.StealthStatus != Core.StealthStatus.Failed)
             ? _selectedAnswer ?? _session.Answer : null;
 
     public void SelectAnswer(string? text) => _selectedAnswer = text;
 
     public void ShowText(string text, bool live)
     {
-        if (!_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
+        if (_hidden || !_session.IsStealthEnabled || string.IsNullOrWhiteSpace(text)) return;
         CancelAutoStart();
         IsLive = live;
         ScrollingText = Whitespace().Replace(text, " ").Trim();
@@ -155,7 +163,7 @@ public sealed partial class StatusButton : IDisposable
             ScrollingText = null;
         }
         Changed?.Invoke();
-        if (start) _ = AutoStartAsync();
+        if (start && !_hidden) _ = AutoStartAsync();
     }
 
     private async Task AutoStartAsync()

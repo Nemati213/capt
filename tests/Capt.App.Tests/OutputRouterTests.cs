@@ -68,6 +68,62 @@ public class OutputRouterTests
         finally { await recording.FinishAsync(); }
     });
 
+    [Theory]
+    [InlineData(TextDestination.Taskbar, TextDestination.Overlay)]
+    [InlineData(TextDestination.Overlay, TextDestination.Taskbar)]
+    public Task HidingStopsPendingAndActiveTextButRetainsNewSpeechAndAnswers(
+        TextDestination liveTarget, TextDestination answerTarget) => UiThread.Run(async () =>
+    {
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        settings.Current.ActiveProfile.AutoSendScreenshots = true;
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
+        recording.Configure(FakeRecording.Source, "ru");
+        using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
+        using var router = new OutputRouter(session, recording, settings);
+        router.SetDestination(true, liveTarget);
+        router.SetDestination(false, answerTarget);
+        var live = new Line();
+        var answer = new Line();
+        var line = new StealthAnswerLine(answer, settings);
+        using var display = new ProfileDisplay(router, recording, settings, button, line, live);
+        try
+        {
+            await recording.ToggleAsync();
+            fake.Publish!(FakeRecording.Phrase);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            await session.CaptureAsync(false);
+            Assert.True(button.IsAutoStartPending || answer.Text is not null);
+            router.SetHidden(true);
+            Assert.Null(live.Text);
+            Assert.Null(answer.Text);
+            Assert.Null(button.ScrollingText);
+            Assert.False(button.IsAutoStartPending);
+            client.Response = Task.FromResult("Поздний ответ");
+            await session.CaptureAsync(false);
+            fake.Publish(FakeRecording.Phrase with { Text = "Новая фраза" });
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            button.Toggle();
+            router.ShowAnswer();
+            Assert.Null(button.ScrollingText);
+            Assert.False(button.IsAutoStartPending);
+            Assert.Null(live.Text);
+            Assert.Null(answer.Text);
+            Assert.Equal(TextDestination.Hidden, router.Answer);
+            Assert.Equal(TextDestination.Hidden, router.Live);
+            Assert.Contains("Новая фраза", recording.CurrentTranscript);
+            Assert.Equal(0, fake.Stops);
+            var result = session.Result;
+            router.SetHidden(false);
+            Assert.Equal(liveTarget, router.Live);
+            Assert.Equal(answerTarget, router.Answer);
+            Assert.Equal("Поздний ответ", router.Selected?.Text);
+            Assert.Same(result, session.Result);
+            Assert.Contains("Поздний ответ", answer.Text ?? button.ScrollingText);
+        }
+        finally { line.Dismiss(); await recording.FinishAsync(); }
+    });
+
     [Fact]
     public Task LiveOverlayAndTickerSwitchWithoutSendingAndKeepIndependentStyle() => UiThread.Run(async () =>
     {

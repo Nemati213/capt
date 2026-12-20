@@ -10,6 +10,9 @@ public sealed class RequestBuffer
 {
     private readonly List<Screenshot> _images = [];
     private readonly List<BufferedTranscript> _texts = [];
+    // Arrival order across both lists. Restored attachments go before everything still in the buffer.
+    private readonly Dictionary<object, long> _order = new(ReferenceEqualityComparer.Instance);
+    private long _next, _first;
     public IReadOnlyList<Screenshot> Screenshots { get; }
     public IReadOnlyList<BufferedTranscript> Transcripts { get; }
 
@@ -19,27 +22,58 @@ public sealed class RequestBuffer
         Transcripts = _texts.AsReadOnly();
     }
 
-    internal void Add(Screenshot image) => _images.Add(image);
-    internal void Add(BufferedTranscript text) => _texts.Add(text);
-    internal bool Remove(Screenshot image) => _images.Remove(image);
+    internal void Add(Screenshot image)
+    {
+        _images.Add(image);
+        _order[image] = ++_next;
+    }
+
+    internal void Add(BufferedTranscript text)
+    {
+        _texts.Add(text);
+        _order[text] = ++_next;
+    }
+
+    internal bool Remove(Screenshot image)
+    {
+        if (!_images.Remove(image)) return false;
+        _order.Remove(image);
+        return true;
+    }
+
     internal bool Remove(BufferedTranscript text)
     {
         // Equal words from the same recording can belong to distinct attachments.
         var index = _texts.FindIndex(t => ReferenceEquals(t, text));
         if (index < 0) return false;
         _texts.RemoveAt(index);
+        _order.Remove(text);
         return true;
     }
+
     internal void Restore(BufferAnalysis request, RecordingEntry? removed)
     {
-        _images.InsertRange(0, request.Images.Where(image => !_images.Contains(image)));
+        var images = request.Images.Where(image => !_images.Contains(image)).ToList();
         var saved = request.Saved.Where(t => t.Recording.Stem != removed?.Stem).ToList();
         if (request.Fragment is { } fragment && fragment.Recording.Stem != removed?.Stem)
             saved.Add(fragment);
+        _images.InsertRange(0, images);
         _texts.InsertRange(0, saved);
+        foreach (var item in Enumerable.Reverse<object>([.. images, .. saved])) _order[item] = --_first;
     }
-    internal bool Remove(RecordingEntry entry, bool finalOnly) => _texts.RemoveAll(t =>
-        (!finalOnly || t.IsFinal) && string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)) > 0;
+
+    internal bool Remove(RecordingEntry entry, bool finalOnly)
+    {
+        var removed = _texts.Where(t => (!finalOnly || t.IsFinal) &&
+            string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var text in removed) Remove(text);
+        return removed.Count > 0;
+    }
+
+    /// <summary>The most recently added attachment that passes the filter.</summary>
+    internal object? Latest(Func<object, bool> eligible) =>
+        _order.Where(pair => eligible(pair.Key)).OrderByDescending(pair => pair.Value).Select(pair => pair.Key)
+            .FirstOrDefault();
 }
 
 public sealed partial class CaptureSession
@@ -123,6 +157,26 @@ public sealed partial class CaptureSession
         if (text.IsFinal) FinalDiscarded?.Invoke(text.Recording);
         RaiseBuffer();
     }
+
+    /// <summary>The newest screenshot or text that can still leave the buffer without touching a request.</summary>
+    public object? LastAttachment => Buffer.Latest(item => item switch
+    {
+        Screenshot image => CanDiscard(image),
+        BufferedTranscript text => CanDiscard(text),
+        _ => false
+    });
+
+    public bool DiscardLast()
+    {
+        switch (LastAttachment)
+        {
+            case Screenshot image: Discard(image); return true;
+            case BufferedTranscript text: Discard(text); return true;
+            default: return false;
+        }
+    }
+
+    public bool CanClearBuffer => !_stopping && _captureActivity is null && HasAttachments;
 
     public void ClearBuffer()
     {

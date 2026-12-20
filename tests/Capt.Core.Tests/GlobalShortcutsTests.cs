@@ -473,6 +473,47 @@ public class GlobalShortcutsTests
     }
 
     [Fact]
+    public void BufferRequestAndPickerCommandsWorkInBothModesAndLiveTranscriptOnlyInStealth()
+    {
+        var rig = new Rig();
+        rig.Start(false);
+        var shift = HotkeyModifiers.CtrlAlt | HotkeyModifiers.Shift;
+        void Tap(Hotkey key)
+        {
+            var id = rig.Platform.Registered.Single(pair => pair.Value == key).Key;
+            rig.Shortcuts.Handle(id, true);
+            rig.Shortcuts.Handle(id, false);
+        }
+
+        Assert.Null(rig.Shortcuts.ShortcutFor(CaptAction.ToggleLiveTranscript));
+        Assert.False(rig.Platform.Has(ShortcutKey.N));
+        foreach (var stealth in new[] { false, true })
+        {
+            rig.Shortcuts.SetStealthEnabled(stealth);
+            rig.Actions.Clear();
+            Tap(new(ShortcutKey.G, shift));
+            Tap(new(ShortcutKey.Backspace));
+            Tap(new(ShortcutKey.Backspace, shift));
+            Tap(new(ShortcutKey.B, shift));
+            Tap(new(ShortcutKey.F));
+            Tap(new(ShortcutKey.Y));
+            Tap(new(ShortcutKey.Q));
+            Tap(new(ShortcutKey.C));
+            Assert.Equal([CaptAction.RetryRequest, CaptAction.RemoveLastAttachment, CaptAction.ClearBuffer,
+                CaptAction.PickSource, CaptAction.PickProfile, CaptAction.PickInstruction, CaptAction.CancelRequest,
+                CaptAction.CopyAnswer], rig.Actions);
+        }
+        Assert.Equal("Ctrl+Alt+N", rig.Shortcuts.ShortcutFor(CaptAction.ToggleLiveTranscript));
+        rig.Actions.Clear();
+        rig.Tap(ShortcutKey.N);
+        Assert.Equal([CaptAction.ToggleLiveTranscript], rig.Actions);
+        rig.Shortcuts.SetStealthEnabled(false);
+        Assert.False(rig.Platform.Has(ShortcutKey.N));
+        Assert.Equal("Ctrl+Alt+G", rig.Shortcuts.ShortcutFor(CaptAction.SendTranscript));
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
     public void IndependentModeAssignmentsAndCustomChordModifiers()
     {
         var rig = new Rig();

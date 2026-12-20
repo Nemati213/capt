@@ -1,6 +1,9 @@
 namespace Capt.Core;
 
-/// <summary>Commands available from the tray menu, the windows and global shortcuts. Order matches the menu.</summary>
+/// <summary>
+/// Commands available from the tray menu, the windows and global shortcuts. Settings store names, not ordinals.
+/// The order of <see cref="CaptActions.Menu"/> matches the main tray menu.
+/// </summary>
 public enum CaptAction
 {
     HideContent,
@@ -13,12 +16,24 @@ public enum CaptAction
     Settings,
     SaveKey,
     ToggleStealth,
-    Quit
+    Quit,
+    ToggleLiveTranscript,
+    RemoveLastAttachment,
+    ClearBuffer,
+    CancelRequest,
+    RetryRequest,
+    CopyAnswer,
+    PickProfile,
+    PickSource,
+    PickInstruction
 }
 
 public static class CaptActions
 {
     public static readonly IReadOnlyList<CaptAction> All = Enum.GetValues<CaptAction>();
+
+    /// <summary>Commands with their own row in the main tray menu. The rest sit next to related items.</summary>
+    public static readonly IReadOnlyList<CaptAction> Menu = All.Where(a => a <= CaptAction.Quit).ToArray();
 
     public static string Title(this CaptAction action) => action switch
     {
@@ -33,6 +48,15 @@ public static class CaptActions
         CaptAction.SaveKey => "Применить изменения ключа",
         CaptAction.ToggleStealth => "Stealth Mode",
         CaptAction.Quit => "Завершить Capt",
+        CaptAction.ToggleLiveTranscript => "Показать или скрыть расшифровку",
+        CaptAction.RemoveLastAttachment => "Убрать последнее вложение",
+        CaptAction.ClearBuffer => "Очистить буфер…",
+        CaptAction.CancelRequest => "Отменить запрос к ИИ",
+        CaptAction.RetryRequest => "Повторить неудачный запрос",
+        CaptAction.CopyAnswer => "Копировать ответ ИИ",
+        CaptAction.PickProfile => "Выбрать профиль…",
+        CaptAction.PickSource => "Выбрать источник записи…",
+        CaptAction.PickInstruction => "Выбрать инструкцию для текста…",
         _ => action.ToString()
     };
 
@@ -59,6 +83,13 @@ public static class CaptActions
             CaptAction.SendTranscript => session.CanQueueText,
             CaptAction.SaveKey => session.CanSaveKey,
             CaptAction.ToggleStealth => session.CanToggleStealth,
+            CaptAction.ToggleLiveTranscript => session.IsStealthEnabled,
+            CaptAction.RemoveLastAttachment => session.LastAttachment is not null,
+            CaptAction.ClearBuffer => session.CanClearBuffer,
+            CaptAction.CancelRequest => session.CanCancelAnalysis,
+            CaptAction.RetryRequest => session.CanRetryAnalysis,
+            CaptAction.CopyAnswer => session.Answer is not null,
+            CaptAction.PickInstruction => session.IsStealthEnabled || session.IsIdle,
             _ => true
         };
     }

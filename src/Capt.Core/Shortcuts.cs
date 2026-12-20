@@ -87,7 +87,7 @@ public sealed class GlobalShortcuts
 
     private bool Required(ShortcutCommand command)
     {
-        if (command.Stealth is not { } key) return !_stealth || !command.NormalOnly;
+        if (command.Stealth is not { } key) return _stealth ? command.InStealthMode : command.InNormalMode;
         if (!_stealth) return false;
         return key switch
         {

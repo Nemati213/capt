@@ -58,12 +58,22 @@ public enum StealthKey
     MenuAnswer, LessOpaqueMenu, MoreOpaqueMenu, NarrowerMenu, WiderMenu, SlowerMenu, FasterMenu
 }
 
+/// <param name="Since">Layout version that introduced the command. See <see cref="Layout"/>.</param>
 public sealed record ShortcutCommand(string Group, string Title, Hotkey Default, CaptAction? Action = null,
-                                     StealthKey? Stealth = null, Hotkey? Fallback = null)
+                                     StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
+    /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
+    public const int Layout = 2;
+
     public string Id => Action?.ToString() ?? Stealth!.Value.ToString();
     public bool NormalOnly => Action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
         or CaptAction.ToggleStealth or CaptAction.Quit;
+    // The live transcript surfaces exist only in Stealth Mode. Normal mode shows phrases in the workspace.
+    public bool StealthOnly => Stealth != null || Action is CaptAction.ToggleLiveTranscript;
+    public bool InNormalMode => !StealthOnly;
+    public bool InStealthMode => !NormalOnly;
+    public bool SharesModeWith(ShortcutCommand other) =>
+        (InNormalMode && other.InNormalMode) || (InStealthMode && other.InStealthMode);
     public bool IsChord => Stealth is StealthKey.Answer or StealthKey.Corner or StealthKey.Nudge;
 
     public static readonly IReadOnlyList<ShortcutCommand> All =
@@ -74,11 +84,20 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Снимки и запись", CaptAction.Send, ShortcutKey.Enter),
         Main("Снимки и запись", CaptAction.ToggleRecording, ShortcutKey.B),
         Main("Снимки и запись", CaptAction.SendTranscript, ShortcutKey.G),
+        Main("Буфер и ИИ", CaptAction.RemoveLastAttachment, ShortcutKey.Backspace, since: 2),
+        Main("Буфер и ИИ", CaptAction.ClearBuffer, ShortcutKey.Backspace, shift: true, since: 2),
+        Main("Буфер и ИИ", CaptAction.CancelRequest, ShortcutKey.Q, since: 2),
+        Main("Буфер и ИИ", CaptAction.RetryRequest, ShortcutKey.G, shift: true, since: 2),
+        Main("Буфер и ИИ", CaptAction.CopyAnswer, ShortcutKey.C, since: 2),
+        Main("Быстрый выбор", CaptAction.PickProfile, ShortcutKey.F, since: 2),
+        Main("Быстрый выбор", CaptAction.PickSource, ShortcutKey.B, shift: true, since: 2),
+        Main("Быстрый выбор", CaptAction.PickInstruction, ShortcutKey.Y, since: 2),
         Main("Обычный режим", CaptAction.ToggleWindow, ShortcutKey.O),
         Main("Обычный режим", CaptAction.Settings, ShortcutKey.Comma),
         Main("Обычный режим", CaptAction.SaveKey, ShortcutKey.K),
         Main("Обычный режим", CaptAction.ToggleStealth, ShortcutKey.T),
         Main("Обычный режим", CaptAction.Quit, ShortcutKey.U),
+        Main("Stealth Mode · Расшифровка", CaptAction.ToggleLiveTranscript, ShortcutKey.N, since: 2),
         Line(StealthKey.Answer, "Показать ответ при удержании", ShortcutKey.A),
         Line(StealthKey.Previous, "Предыдущая строка", ShortcutKey.K),
         Line(StealthKey.Next, "Следующая строка", ShortcutKey.J),
@@ -98,8 +117,10 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Status(StealthKey.FasterMenu, "Ускорить строку", ShortcutKey.Digit0)
     ];
 
-    private static ShortcutCommand Main(string group, CaptAction action, ShortcutKey key, ShortcutKey? fallback = null) =>
-        new(group, action.Title(), new(key), Action: action, Fallback: fallback is { } f ? new(f) : null);
+    private static ShortcutCommand Main(string group, CaptAction action, ShortcutKey key, ShortcutKey? fallback = null,
+                                        bool shift = false, int since = 1) =>
+        new(group, action.Title(), new(key, shift ? HotkeyModifiers.CtrlAlt | HotkeyModifiers.Shift
+            : HotkeyModifiers.CtrlAlt), Action: action, Fallback: fallback is { } f ? new(f) : null, Since: since);
     private static ShortcutCommand Line(StealthKey id, string title, ShortcutKey key) =>
         new("Stealth Mode · Строка ответа", title, new(key), Stealth: id);
     private static ShortcutCommand Status(StealthKey id, string title, ShortcutKey key) =>
@@ -149,8 +170,7 @@ public sealed class ShortcutMap
             return "Для удержания выберите Ctrl или Alt и клавишу, свободную от навигации.";
         foreach (var other in ShortcutCommand.All)
         {
-            if (other == command || this[other] is not { } binding ||
-                (command.NormalOnly && other.Stealth != null) || (other.NormalOnly && command.Stealth != null)) continue;
+            if (other == command || this[other] is not { } binding || !command.SharesModeWith(other)) continue;
             if (key == binding)
             {
                 duplicate = other;
@@ -179,12 +199,19 @@ public sealed class ShortcutMapConverter : JsonConverter<ShortcutMap>
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return new();
         var result = new ShortcutMap { Enabled = !root.TryGetProperty("Enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False };
+        var layout = root.TryGetProperty("Layout", out var saved) && saved.TryGetInt32(out var number) ? number : 1;
+        var stored = new HashSet<ShortcutCommand>();
         foreach (var command in ShortcutCommand.All)
         {
             if (!root.TryGetProperty(command.Id, out var value)) continue;
+            stored.Add(command);
             if (value.ValueKind == JsonValueKind.Null) result[command] = null;
             else if (value.ValueKind == JsonValueKind.String && Hotkey.TryParse(value.GetString(), out var key)) result[command] = key;
         }
+        // A command added after the saved layout gives its default up to a key the user already chose.
+        foreach (var command in ShortcutCommand.All)
+            if (command.Since > layout && !stored.Contains(command) && result.Problem(command) != null)
+                result[command] = null;
         return ShortcutCommand.All.Any(c => result.Problem(c) != null) ? new() : result;
     }
 
@@ -192,6 +219,7 @@ public sealed class ShortcutMapConverter : JsonConverter<ShortcutMap>
     {
         writer.WriteStartObject();
         writer.WriteBoolean("Enabled", value.Enabled);
+        writer.WriteNumber("Layout", ShortcutCommand.Layout);
         foreach (var command in ShortcutCommand.All)
             if (value[command] != command.Default) writer.WriteString(command.Id, value[command]?.ToString());
         writer.WriteEndObject();

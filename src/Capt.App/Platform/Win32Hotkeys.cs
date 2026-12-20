@@ -6,13 +6,13 @@ using Capt.Core;
 namespace Capt.App.Platform;
 
 /// <summary>
-/// Ctrl+Alt hotkeys through RegisterHotKey. Windows owns each combination exclusively, like Carbon's
+/// Global hotkeys through RegisterHotKey. Windows owns each combination exclusively, like Carbon's
 /// kEventHotKeyExclusive, and reports only the press. The release is detected by polling the key state,
 /// so no system-wide keyboard hook is installed.
 /// </summary>
 internal sealed class Win32Hotkeys : IHotkeyPlatform, IDisposable
 {
-    private const uint ModAlt = 0x0001, ModControl = 0x0002, ModNoRepeat = 0x4000;
+    private const uint ModNoRepeat = 0x4000;
     private const int VkControl = 0x11, VkMenu = 0x12;
 
     private readonly HwndSource _window;
@@ -37,22 +37,27 @@ internal sealed class Win32Hotkeys : IHotkeyPlatform, IDisposable
     /// <summary>Receives (id, pressed) for every hotkey event.</summary>
     public void SetHandler(Action<int, bool> handler) => _handler = handler;
 
-    public bool Register(int id, ShortcutKey key)
+    public bool Register(int id, ShortcutKey key) => Register(id, new Hotkey(key));
+
+    public bool Register(int id, Hotkey key)
     {
-        var vk = VirtualKey(key);
-        // Ctrl+Alt is AltGr. Never take a combination that types a character, such as € or ś.
-        if (TypesCharacter(vk)) return false;
-        if (!RegisterHotKey(_window.Handle, id, ModControl | ModAlt | ModNoRepeat, (uint)vk)) return false;
+        if (!key.IsValid || TypesCharacter(key)) return false;
+        var vk = (int)key.Key;
+        if (!RegisterHotKey(_window.Handle, id, (uint)key.Modifiers | ModNoRepeat, (uint)vk)) return false;
         _keys[id] = vk;
         return true;
     }
 
     public void Unregister(int id)
     {
+        _held.Remove(id);
         if (_keys.Remove(id)) UnregisterHotKey(_window.Handle, id);
     }
 
-    public bool AreModifiersDown() => IsDown(VkControl) && IsDown(VkMenu);
+    public bool AreModifiersDown(HotkeyModifiers modifiers) =>
+        (!modifiers.HasFlag(HotkeyModifiers.Ctrl) || IsDown(VkControl)) &&
+        (!modifiers.HasFlag(HotkeyModifiers.Alt) || IsDown(VkMenu)) &&
+        (!modifiers.HasFlag(HotkeyModifiers.Shift) || IsDown(0x10));
 
     private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -72,7 +77,6 @@ internal sealed class Win32Hotkeys : IHotkeyPlatform, IDisposable
         {
             if (IsDown(vk)) continue;
             _held.Remove(id);
-            // Delivered even if the id was unregistered meanwhile; GlobalShortcuts ignores stale releases.
             _handler?.Invoke(id, false);
         }
         if (_held.Count == 0) _releaseWatch.Stop();
@@ -80,22 +84,24 @@ internal sealed class Win32Hotkeys : IHotkeyPlatform, IDisposable
 
     private static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    /// <summary>Whether Ctrl+Alt+<paramref name="vk"/> types a character or a dead key in any installed keyboard layout.</summary>
-    internal static bool TypesCharacter(int vk)
+    // Do not steal text input through AltGr, including its shifted layer.
+    internal static bool TypesCharacter(Hotkey key)
     {
+        if (!key.Modifiers.HasFlag(HotkeyModifiers.CtrlAlt)) return false;
         var count = GetKeyboardLayoutList(0, null);
         if (count <= 0) return false;
         var layouts = new IntPtr[count];
         count = GetKeyboardLayoutList(count, layouts);
         for (var index = 0; index < count; index++)
-            if (TypesCharacter(vk, layouts[index])) return true;
+            if (TypesCharacter((int)key.Key, layouts[index], key.Modifiers.HasFlag(HotkeyModifiers.Shift))) return true;
         return false;
     }
 
-    internal static bool TypesCharacter(int vk, IntPtr layout)
+    internal static bool TypesCharacter(int vk, IntPtr layout, bool shift = false)
     {
         const uint KeepKeyboardState = 0x4; // Leaves dead-key state untouched (Windows 10 1607 and later).
         var state = new byte[256];
+        if (shift) state[0x10] = 0x80;
         state[VkControl] = 0x80;
         state[VkMenu] = 0x80;
         var buffer = new char[8];
@@ -105,25 +111,6 @@ internal sealed class Win32Hotkeys : IHotkeyPlatform, IDisposable
         // Control characters are not typed text.
         return buffer.Take(Math.Min(length, buffer.Length)).Any(character => character >= 0x20 && character != 0x7F);
     }
-
-    private static int VirtualKey(ShortcutKey key) => key switch
-    {
-        ShortcutKey.Enter => 0x0D,
-        ShortcutKey.Comma => 0xBC,
-        ShortcutKey.Period => 0xBE,
-        ShortcutKey.Minus => 0xBD,
-        ShortcutKey.Equal => 0xBB,
-        ShortcutKey.LeftBracket => 0xDB,
-        ShortcutKey.RightBracket => 0xDD,
-        ShortcutKey.Semicolon => 0xBA,
-        ShortcutKey.Digit9 => 0x39,
-        ShortcutKey.Digit0 => 0x30,
-        ShortcutKey.Left => 0x25,
-        ShortcutKey.Up => 0x26,
-        ShortcutKey.Right => 0x27,
-        ShortcutKey.Down => 0x28,
-        _ => key.ToString()[0] // Letters: the virtual key equals the uppercase character.
-    };
 
     public void Dispose()
     {

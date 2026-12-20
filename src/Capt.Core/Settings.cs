@@ -31,6 +31,8 @@ public sealed class AppSettings
     public bool ReviewProfileOnEntry { get; set; }
     public bool AllowTranscriptSplitting { get; set; }
 
+    public ShortcutMap Shortcuts { get; set; } = new();
+
     public bool EnableCaptureProtection { get; set; } = true;
 
     public SystemPromptPreferences SystemPrompts { get; set; } = new();
@@ -71,6 +73,12 @@ public interface ISettingsStore
 
     /// <summary>Applies the change and writes it to disk.</summary>
     void Update(Action<AppSettings> change);
+
+    bool TrySaveShortcuts(ShortcutMap map)
+    {
+        Update(settings => settings.Shortcuts = map);
+        return true;
+    }
 }
 
 public sealed class JsonSettingsStore : ISettingsStore
@@ -100,6 +108,15 @@ public sealed class JsonSettingsStore : ISettingsStore
         Write();
     }
 
+    public bool TrySaveShortcuts(ShortcutMap map)
+    {
+        var previous = Current.Shortcuts;
+        Current.Shortcuts = map;
+        if (Write()) return true;
+        Current.Shortcuts = previous;
+        return false;
+    }
+
     private static AppSettings Read(string path)
     {
         try
@@ -111,6 +128,7 @@ public sealed class JsonSettingsStore : ISettingsStore
             if (root.ValueKind != JsonValueKind.Object) return new();
             var settings = root.Deserialize<AppSettings>(JsonOptions)!;
             // Recreate collections so a damaged file cannot leave nulls or a case-sensitive dictionary behind.
+            settings.Shortcuts ??= new();
             settings.SystemPrompts ??= new();
             settings.SystemPrompts.Prompts = (settings.SystemPrompts.Prompts ?? [])
                 .Where(prompt => prompt is not null).ToList();
@@ -168,7 +186,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
     }
 
-    private void Write()
+    private bool Write()
     {
         try
         {
@@ -176,10 +194,11 @@ public sealed class JsonSettingsStore : ISettingsStore
             var temporary = _path + ".tmp";
             File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(Current, JsonOptions));
             File.Move(temporary, _path, overwrite: true);
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // Like UserDefaults, a failed write keeps the in-memory value for this session.
+            return false;
         }
     }
 }

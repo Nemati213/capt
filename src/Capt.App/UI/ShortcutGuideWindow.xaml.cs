@@ -8,10 +8,17 @@ namespace Capt.App.UI;
 
 internal partial class ShortcutGuideWindow : CaptWindow
 {
-    private const string P = CaptActions.Prefix;
+    private readonly ISettingsStore _settings;
+
+    private string Label(CaptAction action) => _settings.Current.Shortcuts.Label(action) ?? "Нет сочетания";
+    private string KeyFor(StealthKey key) =>
+        _settings.Current.Shortcuts.Active(ShortcutCommand.For(key))?.ToString() ?? "Нет сочетания";
+
+    internal void RefreshShortcuts() => Render(StealthTab.IsChecked == true);
 
     public ShortcutGuideWindow(ISettingsStore settings)
     {
+        _settings = settings;
         InitializeComponent();
         WindowPlacement.Attach(this, "CaptShortcutGuide", settings);
         Render(stealth: false);
@@ -26,20 +33,20 @@ internal partial class ShortcutGuideWindow : CaptWindow
     {
         Sections.Children.Clear();
         Section("Приватность", "",
-                (CaptAction.HideContent.Shortcut(), "Сразу скрыть все окна и строки Capt. Запись продолжится. " +
+                (Label(CaptAction.HideContent), "Сразу скрыть все окна и строки Capt. Запись продолжится. " +
                  "Чтобы вернуть текст, выберите «Возобновить показ» в трее."));
         Section("Съёмка", "",
-                (CaptAction.CaptureRegion.Shortcut(), "Выделить область мышью."),
-                (CaptAction.CaptureScreen.Shortcut(), "Снять основной экран."),
-                (CaptAction.Send.Shortcut(), "Отправить выбранный снимок с вопросом. В Stealth Mode доступно для снимков из буфера."),
+                (Label(CaptAction.CaptureRegion), "Выделить область мышью."),
+                (Label(CaptAction.CaptureScreen), "Снять основной экран."),
+                (Label(CaptAction.Send), "Отправить выбранный снимок с вопросом. В Stealth Mode доступно для снимков из буфера."),
                 ("Esc", "Отменить выделение. Также работает правая кнопка мыши."));
-        Note($"Если R или S заняты, Capt пробует {P}E или {P}D соответственно. " +
+        Note("Если заняты стандартные клавиши снимков, Capt пробует свободные Ctrl+Alt+E и Ctrl+Alt+D. " +
              "Действующие сочетания указаны в меню значка Capt в трее.");
 
         Section("Запись звука", "",
-                (CaptAction.ToggleRecording.Shortcut(), "Начать или остановить запись приложения из профиля. " +
+                (Label(CaptAction.ToggleRecording), "Начать или остановить запись приложения из профиля. " +
                  "Если источник не найден или совпадений несколько, выберите процесс. Уточнение текста не прерывается."),
-                (CaptAction.SendTranscript.Shortcut(), "Собрать снимки и тексты из буфера. Во время записи добавить новые фразы до нажатия. " +
+                (Label(CaptAction.SendTranscript), "Собрать снимки и тексты из буфера. Во время записи добавить новые фразы до нажатия. " +
                  (stealth ? "Для запроса с речью используется провайдер текста из профиля." : "Следующие снимки попадут в новый запрос.")));
 
         if (stealth)
@@ -47,30 +54,30 @@ internal partial class ShortcutGuideWindow : CaptWindow
             Note("Автоотправка снимков включается отдельно в профиле. Количество вложений видно в трее. " +
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "",
-                    ($"{P}A", "Удерживайте, чтобы видеть строку ответа."),
-                    ($"{P}J / {P}K", "Следующая / предыдущая строка при показе или закреплении."),
-                    ($"{P}A + ← ↑ / ↓ →", "Удерживая сочетание, листайте назад / вперёд. H и L работают так же."),
-                    ($"{P}P", "Закрепить строку на 20 секунд. Нажмите ещё раз, чтобы снять закрепление."),
-                    ($"{P};", "Продлить закрепление на 30 секунд."),
-                    ($"{P}L", "При закреплении начать перелистывание с шагом в две секунды."));
+                    (KeyFor(StealthKey.Answer), "Удерживайте, чтобы видеть строку ответа."),
+                    ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка при показе или закреплении."),
+                    ($"{KeyFor(StealthKey.Answer)} + ← ↑ / ↓ →", "Удерживая сочетание, листайте назад / вперёд. H и L работают так же."),
+                    (KeyFor(StealthKey.Pin), "Закрепить строку на 20 секунд. Нажмите ещё раз, чтобы снять закрепление."),
+                    (KeyFor(StealthKey.ExtendPin), "Продлить закрепление на 30 секунд."),
+                    (KeyFor(StealthKey.Scroll), "При закреплении начать перелистывание с шагом в две секунды."));
             Section("Положение и вид строки", "",
-                    ($"{P}Z + стрелка", "Изменить общий угол и сбросить позиции отдельных приложений."),
-                    ($"{P}X + стрелка", "Сдвинуть строку на 5% по выбранной оси для текущего приложения."),
-                    ($"{P}[ / {P}]", "Уменьшить / увеличить непрозрачность текста на 10 п. п."));
+                    ($"{KeyFor(StealthKey.Corner)} + стрелка", "Изменить общий угол и сбросить позиции отдельных приложений."),
+                    ($"{KeyFor(StealthKey.Nudge)} + стрелка", "Сдвинуть строку на 5% по выбранной оси для текущего приложения."),
+                    ($"{KeyFor(StealthKey.LessOpaque)} / {KeyFor(StealthKey.MoreOpaque)}", "Уменьшить / увеличить непрозрачность текста на 10 п. п."));
             Section("Кнопка Capt на панели задач", "",
-                    ($"{P}M", "Запустить или остановить бегущую строку с ответом."),
-                    ($"{P}, / {P}.", "Уменьшить / увеличить непрозрачность значка, статуса и бегущей строки."),
-                    ($"{P}- / {P}=", "Сузить / расширить кнопку на 10 единиц."),
-                    ($"{P}9 / {P}0", "Замедлить / ускорить бегущую строку."));
+                    (KeyFor(StealthKey.MenuAnswer), "Запустить или остановить бегущую строку с ответом."),
+                    ($"{KeyFor(StealthKey.LessOpaqueMenu)} / {KeyFor(StealthKey.MoreOpaqueMenu)}", "Уменьшить / увеличить непрозрачность значка, статуса и бегущей строки."),
+                    ($"{KeyFor(StealthKey.NarrowerMenu)} / {KeyFor(StealthKey.WiderMenu)}", "Сузить / расширить кнопку на 10 единиц."),
+                    ($"{KeyFor(StealthKey.SlowerMenu)} / {KeyFor(StealthKey.FasterMenu)}", "Замедлить / ускорить бегущую строку."));
         }
         else
         {
             Section("Окна и отправка", "",
-                    (CaptAction.ToggleWindow.Shortcut(), "Показать или скрыть основное окно."),
-                    (CaptAction.Settings.Shortcut(), "Открыть настройки."),
-                    (CaptAction.SaveKey.Shortcut(), "Сохранить ключ выбранного провайдера."),
-                    (CaptAction.ToggleStealth.Shortcut(), "Включить Stealth Mode или проверить профиль перед входом."),
-                    (CaptAction.Quit.Shortcut(), "Завершить Capt."));
+                    (Label(CaptAction.ToggleWindow), "Показать или скрыть основное окно."),
+                    (Label(CaptAction.Settings), "Открыть настройки."),
+                    (Label(CaptAction.SaveKey), "Сохранить ключ выбранного провайдера."),
+                    (Label(CaptAction.ToggleStealth), "Включить Stealth Mode или проверить профиль перед входом."),
+                    (Label(CaptAction.Quit), "Завершить Capt."));
         }
     }
 
@@ -104,7 +111,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 Padding = new Thickness(7, 3, 7, 3),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
-                Child = new TextBlock { Text = keys, FontFamily = new FontFamily("Consolas"), FontWeight = FontWeights.Medium }
+                MaxWidth = 188,
+                Child = new TextBlock { Text = keys, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontWeight = FontWeights.Medium }
             };
             var text = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 3, 0, 0) };
             Grid.SetColumn(text, 1);

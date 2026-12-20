@@ -51,7 +51,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _session = new CaptureSession(_settings, openRouter, gemini, new GdiScreenCapture(), new RegionPicker());
         _analysis = new RecordingAnalysis(_session, _recording, PrepareAnalysisAnswer);
         _ticker = new TickerPresenter(_session);
-        _shortcuts = new GlobalShortcuts(_hotkeys);
+        _shortcuts = new GlobalShortcuts(_hotkeys, map: _settings.Current.Shortcuts);
         _hotkeys.SetHandler(_shortcuts.Handle);
         _answerLineView = new AnswerLineView(_settings);
         _answerLine = new StealthAnswerLine(_answerLineView, _settings);
@@ -229,7 +229,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         switch (stealthEvent)
         {
             case StealthEvent.AnswerShortcutPressed:
-                // Ctrl+Alt+A, P or M cancels the automatic pass of the answer through the Capt button.
+                // Manual reading cancels the automatic pass of the answer through the Capt button.
                 _statusButton.CancelAutoStart();
                 break;
             case StealthEvent.ShowAnswer:
@@ -356,10 +356,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private MenuState MenuStateNow() => new(
         IsEnabled: CanPerform,
-        // In Stealth Mode the comma adjusts the status strip, so Settings shows no shortcut.
-        ShortcutFor: action => _session.IsStealthEnabled && action == CaptAction.Settings
-            ? null
-            : _shortcuts.ShortcutFor(action),
+        ShortcutFor: _shortcuts.ShortcutFor,
         Unavailable: _shortcuts.Unavailable,
         IsWorkspaceFocused: IsWorkspaceFocused,
         IsStealthEnabled: _session.IsStealthEnabled,

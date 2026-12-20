@@ -6,11 +6,11 @@ public class GlobalShortcutsTests
 {
     private sealed class FakePlatform : IHotkeyPlatform
     {
-        public Dictionary<int, ShortcutKey> Registered { get; } = [];
-        public HashSet<ShortcutKey> Taken { get; } = [];
+        public Dictionary<int, Hotkey> Registered { get; } = [];
+        public HashSet<Hotkey> Taken { get; } = [];
         public bool ModifiersDown { get; set; } = true;
 
-        public bool Register(int id, ShortcutKey key)
+        public bool Register(int id, Hotkey key)
         {
             if (Taken.Contains(key) || Registered.ContainsValue(key)) return false;
             Registered[id] = key;
@@ -19,11 +19,11 @@ public class GlobalShortcutsTests
 
         public void Unregister(int id) => Registered.Remove(id);
 
-        public bool AreModifiersDown() => ModifiersDown;
+        public bool AreModifiersDown(HotkeyModifiers modifiers) => ModifiersDown;
 
-        public int IdOf(ShortcutKey key) => Registered.Single(pair => pair.Value == key).Key;
+        public int IdOf(ShortcutKey key) => Registered.Single(pair => pair.Value == new Hotkey(key)).Key;
 
-        public bool Has(ShortcutKey key) => Registered.ContainsValue(key);
+        public bool Has(ShortcutKey key) => Registered.ContainsValue(new Hotkey(key));
     }
 
     private sealed class Rig
@@ -132,7 +132,7 @@ public class GlobalShortcutsTests
     public void UnavailableRecordingShortcutIsReportedAndRetriedInStealth()
     {
         var rig = new Rig();
-        rig.Platform.Taken.Add(ShortcutKey.B);
+        rig.Platform.Taken.Add(new(ShortcutKey.B));
         rig.Start(stealth: true);
         Assert.Equal(["Ctrl+Alt+B"], rig.Shortcuts.Unavailable);
         Assert.Null(rig.Shortcuts.ShortcutFor(CaptAction.ToggleRecording));
@@ -195,8 +195,8 @@ public class GlobalShortcutsTests
     public async Task TakenCaptureKeyFallsBackAndReturns()
     {
         var rig = new Rig();
-        rig.Platform.Taken.Add(ShortcutKey.R);
-        rig.Platform.Taken.Add(ShortcutKey.U);
+        rig.Platform.Taken.Add(new(ShortcutKey.R));
+        rig.Platform.Taken.Add(new(ShortcutKey.U));
         rig.Start(stealth: false);
 
         Assert.Equal("Ctrl+Alt+E", rig.Shortcuts.ShortcutFor(CaptAction.CaptureRegion));
@@ -389,5 +389,166 @@ public class GlobalShortcutsTests
         rig.Start(stealth: true);
         rig.Shortcuts.Stop();
         Assert.Empty(rig.Platform.Registered);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReassignAndDisableWithoutDeliveringOldRelease(bool stealth)
+    {
+        var rig = new Rig();
+        rig.Start(stealth);
+        var old = rig.Platform.IdOf(ShortcutKey.B);
+        rig.Press(ShortcutKey.B);
+        var store = new MemorySettingsStore();
+        var recording = ShortcutCommand.For(CaptAction.ToggleRecording);
+        var send = ShortcutCommand.For(CaptAction.SendTranscript);
+        var map = new ShortcutMap { [recording] = new(ShortcutKey.F8, HotkeyModifiers.Shift), [send] = new(ShortcutKey.B) };
+        Assert.Null(rig.Shortcuts.TryApply(map, store));
+        rig.Shortcuts.Handle(old, false);
+        Assert.Empty(rig.Actions);
+        rig.Tap(ShortcutKey.B);
+        var id = rig.Platform.Registered.Single(pair => pair.Value == map[recording]).Key;
+        rig.Shortcuts.Handle(id, true);
+        rig.Shortcuts.Handle(id, false);
+        Assert.Equal([CaptAction.SendTranscript, CaptAction.ToggleRecording], rig.Actions);
+        Assert.Equal("Shift+F8", rig.Shortcuts.ShortcutFor(CaptAction.ToggleRecording));
+        map[recording] = null;
+        Assert.Null(rig.Shortcuts.TryApply(map, store));
+        Assert.Null(rig.Shortcuts.ShortcutFor(CaptAction.ToggleRecording));
+        Assert.Empty(rig.Shortcuts.Unavailable);
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
+    public void FailedApplyRollsBackNewRegistrationsAndKeepsSettings()
+    {
+        var rig = new Rig();
+        rig.Start(false);
+        var map = new ShortcutMap
+        {
+            [ShortcutCommand.For(CaptAction.HideContent)] = new(ShortcutKey.F7),
+            [ShortcutCommand.For(StealthKey.Pin)] = new(ShortcutKey.F8)
+        };
+        rig.Platform.Taken.Add(new(ShortcutKey.F8));
+        var store = new MemorySettingsStore();
+        Assert.Contains("F8", rig.Shortcuts.TryApply(map, store));
+        Assert.Equal(0, store.Writes);
+        Assert.False(rig.Platform.Has(ShortcutKey.F7));
+        rig.Press(ShortcutKey.V);
+        Assert.Equal([CaptAction.HideContent], rig.Actions);
+        rig.Platform.Taken.Clear();
+        var invalidPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        File.WriteAllText(invalidPath, "");
+        try
+        {
+            var disk = new JsonSettingsStore(Path.Combine(invalidPath, "settings.json"));
+            Assert.NotNull(rig.Shortcuts.TryApply(map, disk));
+            Assert.Equal("Ctrl+Alt+V", disk.Current.Shortcuts.Label(CaptAction.HideContent));
+            Assert.False(rig.Platform.Has(ShortcutKey.F7));
+        }
+        finally { File.Delete(invalidPath); }
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
+    public void EditingSuppressesActionsAndGlobalSwitchPreservesHide()
+    {
+        var rig = new Rig();
+        rig.Start(false);
+        var captured = new List<Hotkey>();
+        rig.Shortcuts.Editing = key => { captured.Add(key); return true; };
+        rig.Press(ShortcutKey.G);
+        rig.Shortcuts.Editing = null;
+        rig.Release(ShortcutKey.G);
+        Assert.Equal([new Hotkey(ShortcutKey.G)], captured);
+        Assert.Empty(rig.Actions);
+        var map = new ShortcutMap { Enabled = false, [ShortcutCommand.For(CaptAction.HideContent)] = new(ShortcutKey.F6) };
+        Assert.Null(rig.Shortcuts.TryApply(map, new MemorySettingsStore()));
+        rig.Shortcuts.SetStealthEnabled(true);
+        Assert.Single(rig.Platform.Registered);
+        rig.Press(ShortcutKey.F6);
+        Assert.Equal([CaptAction.HideContent], rig.Actions);
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
+    public void IndependentModeAssignmentsAndCustomChordModifiers()
+    {
+        var rig = new Rig();
+        rig.Start(false);
+        var map = new ShortcutMap
+        {
+            [ShortcutCommand.For(CaptAction.Settings)] = new(ShortcutKey.I),
+            [ShortcutCommand.For(StealthKey.Answer)] = new(ShortcutKey.F6, HotkeyModifiers.Ctrl)
+        };
+        Assert.Null(rig.Shortcuts.TryApply(map, new MemorySettingsStore()));
+        rig.Tap(ShortcutKey.I);
+        rig.Shortcuts.SetStealthEnabled(true);
+        Assert.False(rig.Platform.Has(ShortcutKey.I));
+        rig.Tap(ShortcutKey.Comma);
+        var id = rig.Platform.Registered.Single(pair => pair.Value.Key == ShortcutKey.F6).Key;
+        rig.Shortcuts.Handle(id, true);
+        var arrow = rig.Platform.Registered.Single(pair => pair.Value.Key == ShortcutKey.Up);
+        Assert.Equal(HotkeyModifiers.Ctrl, arrow.Value.Modifiers);
+        rig.Shortcuts.Handle(arrow.Key, true);
+        rig.Shortcuts.Handle(id, false);
+        Assert.Equal([CaptAction.Settings], rig.Actions);
+        Assert.Contains(new StealthEvent.AdjustMenuOpacity(-1), rig.Events);
+        Assert.Contains(new StealthEvent.Page(ShortcutDirection.Up), rig.Events);
+        Assert.False(rig.Shortcuts.IsChordActive);
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
+    public void DuplicateOrChordConflictCannotBeSavedAndFallbackNeverStealsAKey()
+    {
+        var rig = new Rig();
+        rig.Platform.Taken.Add(new(ShortcutKey.R));
+        rig.Start(false);
+        var recording = ShortcutCommand.For(CaptAction.ToggleRecording);
+        var map = new ShortcutMap { [recording] = new(ShortcutKey.G) };
+        var store = new MemorySettingsStore();
+        Assert.NotNull(rig.Shortcuts.TryApply(map, store));
+        map[recording] = new(ShortcutKey.Left);
+        Assert.NotNull(rig.Shortcuts.TryApply(map, store));
+        Assert.Equal(0, store.Writes);
+        map[recording] = new(ShortcutKey.E);
+        Assert.Null(rig.Shortcuts.TryApply(map, store));
+        Assert.Null(rig.Shortcuts.ShortcutFor(CaptAction.CaptureRegion));
+        rig.Tap(ShortcutKey.E);
+        Assert.Equal([CaptAction.ToggleRecording], rig.Actions);
+        rig.Shortcuts.Stop();
+    }
+
+    [Fact]
+    public void ShortcutSettingsRoundTripWithoutChangingProfiles()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"Provider":1,"Shortcuts":{"Send":123,"ToggleRecording":"broken"}}""");
+            var store = new JsonSettingsStore(path);
+            Assert.Equal("Ctrl+Alt+B", store.Current.Shortcuts.Label(CaptAction.ToggleRecording));
+            var id = store.Current.ActiveProfileId;
+            var map = new ShortcutMap
+            {
+                [ShortcutCommand.For(CaptAction.ToggleRecording)] = new(ShortcutKey.F8, HotkeyModifiers.Shift),
+                [ShortcutCommand.For(StealthKey.Pin)] = null
+            };
+            Assert.True(store.TrySaveShortcuts(map));
+            var loaded = new JsonSettingsStore(path).Current;
+            Assert.Equal(id, loaded.ActiveProfileId);
+            Assert.Equal("Shift+F8", loaded.Shortcuts.Label(CaptAction.ToggleRecording));
+            Assert.Null(loaded.Shortcuts[ShortcutCommand.For(StealthKey.Pin)]);
+            foreach (var key in Enum.GetValues<ShortcutKey>())
+            {
+                var value = new Hotkey(key);
+                if (!value.IsValid) continue;
+                Assert.True(Hotkey.TryParse(value.ToString(), out var parsed));
+                Assert.Equal(value, parsed);
+            }
+        }
+        finally { File.Delete(path); }
     }
 }

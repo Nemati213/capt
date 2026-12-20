@@ -47,8 +47,10 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
     // ComboBox lists live in separate native windows outside Application.Windows.
     public static void RegisterPopups()
     {
-        EventManager.RegisterClassHandler(typeof(ComboBox), FrameworkElement.LoadedEvent,
-            new RoutedEventHandler((sender, _) =>
+        // WPF can skip Loaded for a control with no instance handlers. At first layout the
+        // template exists even for a list opened programmatically without focus or input.
+        EventManager.RegisterClassHandler(typeof(ComboBox), FrameworkElement.SizeChangedEvent,
+            new SizeChangedEventHandler((sender, _) =>
             {
                 var combo = (ComboBox)sender;
                 if (combo.Template?.FindName("PART_Popup", combo) is not Popup { Child: { } child }) return;

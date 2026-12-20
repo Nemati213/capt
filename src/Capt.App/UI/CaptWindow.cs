@@ -37,16 +37,9 @@ internal class CaptWindow : Window
     public void Present()
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Show();
+        if (!Platform.WindowPrivacy.Current.TryShow(this)) return;
         if (ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
             WindowPlacement.FitToWorkArea(this);
         Activate();
-    }
-    
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        // Если глобальная защита активна, применяем её мгновенно при создании HWND
-        Platform.DisplayAffinity.ApplyToWindow(this, Platform.DisplayAffinity.IsGlobalProtectionEnabled);
     }
 }

@@ -50,6 +50,7 @@ internal sealed class SelectionWindow : Window
         if (!stealth) Cursor = Cursors.Cross;
         AutomationProperties.SetName(this, "Выделите область мышью. Escape — отмена.");
 
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _onFinish(null); };
         SourceInitialized += (_, _) => PlaceOnMonitor(applyStyle: true);
         DpiChanged += (_, _) => PlaceOnMonitor(applyStyle: false);
     }
@@ -66,10 +67,9 @@ internal sealed class SelectionWindow : Window
             var style = Native.GetWindowLongPtr(handle, Native.GwlExStyle).ToInt64() | Native.WsExToolWindow;
             if (_stealth) style |= Native.WsExNoActivate;
             Native.SetWindowLongPtr(handle, Native.GwlExStyle, new IntPtr(style));
-            DisplayAffinity.ApplyToWindow(this, DisplayAffinity.IsGlobalProtectionEnabled);
         }
         var bounds = Monitor.Bounds;
-        var flags = Native.SwpShowWindow | (_stealth ? Native.SwpNoActivate : 0);
+        var flags = _stealth ? Native.SwpNoActivate : 0u;
         Native.SetWindowPos(handle, Native.HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, flags);
     }
 

@@ -39,7 +39,17 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
     [InlineData("wgc", true, RenderMode.SoftwareOnly)]
     public Task ExternalCaptureFollowsProtectionWhileWindowStaysVisible(string backend, bool overlay, RenderMode mode) => UiThread.Run(async () =>
     {
-        var workArea = Monitors.All().Single(monitor => monitor.IsPrimary).WorkArea;
+        var monitors = Monitors.All();
+        Assert.NotEmpty(monitors);
+        foreach (var monitor in monitors)
+        {
+            output.WriteLine($"Testing {monitor.Id}, work area {monitor.WorkArea}");
+            await CheckMonitor(monitor.WorkArea, backend, overlay, mode);
+        }
+    });
+
+    private async Task CheckMonitor(PixelRect workArea, string backend, bool overlay, RenderMode mode)
+    {
         var x = workArea.X + workArea.Width / 2;
         var y = workArea.Y + workArea.Height / 2;
         const int sampleSize = CaptureProbe.SampleSize;
@@ -73,28 +83,28 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
             Width = 96,
             Height = 96
         };
-        var wasEnabled = DisplayAffinity.IsGlobalProtectionEnabled;
+        var wasEnabled = WindowPrivacy.Current.Enabled;
         var wasQuitting = CaptWindow.IsQuitting;
         try
         {
-            DisplayAffinity.SetGlobalProtection(false);
+            WindowPrivacy.Current.SetProtection(false);
             var backdropHwnd = await ShowAtAsync(backdrop, x - 80, y - 80, 160);
             await AssertExternalCapture(backend, area, "00FF00", "with only the backdrop visible");
             // Startup applies the saved setting before the workspace or the status overlay has an HWND.
-            DisplayAffinity.SetGlobalProtection(true);
-            Assert.True(DisplayAffinity.TrySetProtection(backdropHwnd, false));
+            WindowPrivacy.Current.SetProtection(true);
+            Assert.Null(DisplayAffinity.Apply(backdropHwnd, false));
             var hwnd = await ShowAtAsync(window, x - 48, y - 48, 96);
             var target = HwndSource.FromHwnd(hwnd).CompositionTarget;
             target.RenderMode = mode;
             output.WriteLine($"Windows {Environment.OSVersion.Version}, WPF rendering tier {RenderCapability.Tier >> 16}, target {target.RenderMode}.");
 
             await AssertExternalCapture(backend, area, "00FF00", "when first shown with protection enabled");
-            DisplayAffinity.SetGlobalProtection(false);
+            WindowPrivacy.Current.SetProtection(false);
             await AssertExternalCapture(backend, area, "FF00FF", "before re-enabling protection");
 
-            DisplayAffinity.SetGlobalProtection(true);
+            WindowPrivacy.Current.SetProtection(true);
             // Leave the fixture backdrop capturable even though it shares the test runner's WPF application.
-            Assert.True(DisplayAffinity.TrySetProtection(backdropHwnd, false));
+            Assert.Null(DisplayAffinity.Apply(backdropHwnd, false));
             Assert.True(GetWindowDisplayAffinity(hwnd, out var affinity),
                 $"GetWindowDisplayAffinity failed: {Marshal.GetLastWin32Error()}");
             Assert.Equal(WdaExcludeFromCapture, affinity);
@@ -103,7 +113,7 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
             Assert.Equal(0, cloaked);
             await AssertExternalCapture(backend, area, "00FF00", "with protection enabled");
 
-            DisplayAffinity.SetGlobalProtection(false);
+            WindowPrivacy.Current.SetProtection(false);
             await AssertExternalCapture(backend, area, "FF00FF", "after disabling protection");
         }
         finally
@@ -117,8 +127,44 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
             finally
             {
                 CaptWindow.IsQuitting = wasQuitting;
-                DisplayAffinity.SetGlobalProtection(wasEnabled);
+                WindowPrivacy.Current.SetProtection(wasEnabled);
             }
+        }
+    }
+
+    [DisplayAffinityTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task NewComboBoxListHasItsOwnProtectionAndClosesOnHide(bool enabled) => UiThread.Run(async () =>
+    {
+        var privacy = WindowPrivacy.Current;
+        var previous = privacy.Enabled;
+        var list = new ComboBox { ItemsSource = new[] { "Тестовый источник" } };
+        var window = new Window
+        {
+            ShowInTaskbar = false, ShowActivated = false, Width = 240, Height = 100, Content = list
+        };
+        try
+        {
+            privacy.SetProtection(enabled);
+            Assert.True(privacy.TryShow(window), privacy.Failure);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            list.IsDropDownOpen = true;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var item = Assert.IsType<ComboBoxItem>(list.ItemContainerGenerator.ContainerFromIndex(0));
+            var source = Assert.IsType<HwndSource>(PresentationSource.FromVisual(item));
+            Assert.NotEqual(new WindowInteropHelper(window).Handle, source.Handle);
+            Assert.True(GetWindowDisplayAffinity(source.Handle, out var affinity));
+            Assert.Equal(enabled ? WdaExcludeFromCapture : 0u, affinity);
+            privacy.Hide();
+            Assert.False(list.IsDropDownOpen);
+            Assert.False(window.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            privacy.SetProtection(previous);
+            privacy.Resume();
         }
     });
 
@@ -126,7 +172,7 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
     {
         var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         window.ContentRendered += (_, _) => rendered.TrySetResult();
-        window.Show();
+        Assert.True(WindowPrivacy.Current.TryShow(window));
         var hwnd = new WindowInteropHelper(window).Handle;
         Assert.True(Native.SetWindowPos(hwnd, Native.HwndTopmost, x, y, size, size, Native.SwpNoActivate));
         await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));

@@ -42,7 +42,7 @@ internal partial class LiveTranscriptWindow : CaptWindow
     {
         SetContent(answer, style);
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Show();
+        if (!WindowPrivacy.Current.TryShow(this)) return;
         WindowPlacement.FitToWorkArea(this);
         if (Monitors.UnderCursor() is { } monitor)
         {

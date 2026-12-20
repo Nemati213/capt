@@ -55,7 +55,6 @@ internal static partial class Native
     public const int WsExToolWindow = 0x00000080;
     public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;
-    public const uint SwpShowWindow = 0x0040;
     public static readonly IntPtr HwndTopmost = new(-1);
     public const int WmHotKey = 0x0312;
     public const uint VkEscape = 0x1B;

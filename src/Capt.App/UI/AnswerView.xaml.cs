@@ -35,7 +35,7 @@ internal partial class AnswerView : UserControl
             _bookmark = reader.CharacterIndex;
             Reader = null;
         };
-        reader.Show();
+        if (!Platform.WindowPrivacy.Current.TryShow(reader)) reader.Close();
     }
 
     private void OnTicker(object sender, RoutedEventArgs e) => Ticker.Open();

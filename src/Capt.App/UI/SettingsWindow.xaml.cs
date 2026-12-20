@@ -29,7 +29,9 @@ internal partial class SettingsWindow : CaptWindow
         session.PropertyChanged += OnSessionChanged;
         IsVisibleChanged += async (_, e) =>
         {
-            if ((bool)e.NewValue) await _session.LoadApiKeyIfNeededAsync();
+            if (!(bool)e.NewValue) return;
+            CaptureProtectionBox.IsChecked = settings.Current.EnableCaptureProtection;
+            await _session.LoadApiKeyIfNeededAsync();
         };
         RefreshKey();
         RefreshPrompts();
@@ -40,7 +42,7 @@ internal partial class SettingsWindow : CaptWindow
         var enable = CaptureProtectionBox.IsChecked == true;
         if (enable == _settings.Current.EnableCaptureProtection) return;
         _settings.Update(settings => settings.EnableCaptureProtection = enable);
-        Platform.DisplayAffinity.SetGlobalProtection(enable);
+        Platform.WindowPrivacy.Current.SetProtection(enable);
     }
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
@@ -120,14 +122,13 @@ internal partial class SettingsWindow : CaptWindow
     private void EditPrompt(SystemPrompt prompt)
     {
         var editor = new PromptEditorWindow(prompt) { Owner = this };
-        if (editor.ShowDialog() == true) _session.SaveSystemPrompt(editor.Prompt);
+        if (Platform.WindowPrivacy.Current.ShowDialog(editor)) _session.SaveSystemPrompt(editor.Prompt);
     }
 
     private void OnDeletePrompt(object sender, RoutedEventArgs e)
     {
         if (_session.ActiveSystemPrompt is not { } prompt) return;
-        var answer = MessageBox.Show(this, $"Удалить системный промпт «{prompt.Name}»?", "Capt",
-                                     MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-        if (answer == MessageBoxResult.OK) _session.DeleteSystemPrompt(prompt.Id);
+        if (PrivateDialog.Confirm(this, "Capt", $"Удалить системный промпт «{prompt.Name}»?", "Удалить"))
+            _session.DeleteSystemPrompt(prompt.Id);
     }
 }

@@ -3,7 +3,7 @@ namespace Capt.Core;
 /// <summary>Keys Capt binds after the Ctrl+Alt prefix.</summary>
 public enum ShortcutKey
 {
-    O, R, S, Enter, Comma, K, T, U, E, D, G, B,
+    V, O, R, S, Enter, Comma, K, T, U, E, D, G, B,
     A, Z, X, Left, Down, Up, Right, H, J, L, P,
     LeftBracket, RightBracket, M, Period, Semicolon, Minus, Equal, Digit9, Digit0
 }
@@ -214,6 +214,11 @@ public sealed class GlobalShortcuts
         if (ActionFor(id) is { } action)
         {
             if (!_registered.ContainsKey(action)) return;
+            if (action == CaptAction.HideContent)
+            {
+                if (pressed) _onAction?.Invoke(action);
+                return;
+            }
             if (action == CaptAction.SaveKey && _isStealthEnabled)
             {
                 // K shares its registration with paging back in Stealth Mode.
@@ -443,6 +448,7 @@ public sealed class GlobalShortcuts
 
     private static ShortcutKey PrimaryKey(CaptAction action) => action switch
     {
+        CaptAction.HideContent => ShortcutKey.V,
         CaptAction.ToggleWindow => ShortcutKey.O,
         CaptAction.CaptureRegion => ShortcutKey.R,
         CaptAction.CaptureScreen => ShortcutKey.S,

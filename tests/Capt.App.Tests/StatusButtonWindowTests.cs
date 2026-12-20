@@ -26,7 +26,7 @@ public class StatusButtonWindowTests
         var (session, settings, _) = WindowRenderTests.CreateSession(stealth: true);
         settings.Current.ActiveProfile.AutoSendScreenshots = true;
         using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
-        var previous = DisplayAffinity.IsGlobalProtectionEnabled;
+        var previous = WindowPrivacy.Current.Enabled;
         StatusButtonWindow? window = null;
         var backdrop = new Window
         {
@@ -38,10 +38,10 @@ public class StatusButtonWindowTests
         {
             await session.CaptureAsync(false);
             Assert.Equal(StealthStatus.Ready, button.Status);
-            DisplayAffinity.SetGlobalProtection(true);
+            WindowPrivacy.Current.SetProtection(true);
             window = new StatusButtonWindow(button, session, () => { }) { Background = Brushes.Magenta };
             // Also exercise HWND creation on desktops where the real taskbar is hidden.
-            if (!window.IsVisible) window.Show();
+            if (!window.IsVisible) Assert.True(WindowPrivacy.Current.TryShow(window));
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var hwnd = new WindowInteropHelper(window).Handle;
             Assert.True(GetWindowDisplayAffinity(hwnd, out var affinity));
@@ -52,19 +52,19 @@ public class StatusButtonWindowTests
             backdrop.Show();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var behind = new WindowInteropHelper(backdrop).Handle;
-            Assert.True(DisplayAffinity.TrySetProtection(behind, false));
+            Assert.Null(DisplayAffinity.Apply(behind, false));
             Assert.True(Native.SetWindowPos(behind, hwnd, frame.X, frame.Y, frame.Width, frame.Height, Native.SwpNoActivate));
             const int size = CaptureProbe.SampleSize;
             var area = new PixelRect(frame.X + 3, frame.Y + 3, size, size);
             await DisplayAffinityCaptureTests.AssertExternalCapture(backend, area, "00FF00", "of the protected Rdy button");
-            DisplayAffinity.SetGlobalProtection(false);
+            WindowPrivacy.Current.SetProtection(false);
             await DisplayAffinityCaptureTests.AssertExternalCapture(backend, area, "FF00FF", "of the unprotected Rdy button");
         }
         finally
         {
             window?.Close();
             backdrop.Close();
-            DisplayAffinity.SetGlobalProtection(previous);
+            WindowPrivacy.Current.SetProtection(previous);
         }
     });
 

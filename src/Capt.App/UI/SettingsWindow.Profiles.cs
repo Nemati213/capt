@@ -96,8 +96,7 @@ internal partial class SettingsWindow
     {
         var current = _settings.Current.ActiveProfile;
         if (_settings.Current.Profiles.Count <= 1 ||
-            MessageBox.Show(this, $"Удалить профиль «{current.Name}»? Записи сохранятся.", "Capt",
-                MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+            !PrivateDialog.Confirm(this, "Capt", $"Удалить профиль «{current.Name}»? Записи сохранятся.", "Удалить")) return;
         ChangeProfile(settings =>
         {
             settings.Profiles.Remove(current);

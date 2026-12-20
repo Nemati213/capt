@@ -50,7 +50,8 @@ internal sealed class RegionPicker : IRegionPicker
             SystemEvents.DisplaySettingsChanged += displaysChanged;
             var cursor = Monitors.UnderCursor();
             var keyWindow = windows.FirstOrDefault(window => window.Monitor.Id == cursor?.Id) ?? windows[0];
-            foreach (var window in windows) window.Show();
+            foreach (var window in windows)
+                if (!WindowPrivacy.Current.TryShow(window)) return null;
 
             if (stealth)
             {

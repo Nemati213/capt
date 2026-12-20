@@ -56,7 +56,7 @@ public class CaptActionTests
     }
 
     [Fact]
-    public async Task OnlyQuitWhileSelecting()
+    public async Task OnlyHideAndQuitWhileSelecting()
     {
         var harness = new Harness();
         var session = harness.Create();
@@ -67,7 +67,7 @@ public class CaptActionTests
         var capture = blocked.CaptureAsync(true);
         Assert.True(blocked.IsSelecting);
         foreach (var action in CaptActions.All)
-            Assert.Equal(action == CaptAction.Quit, action.IsEnabled(blocked));
+            Assert.Equal(action is CaptAction.HideContent or CaptAction.Quit, action.IsEnabled(blocked));
 
         picker.Finish(null);
         Assert.False(await capture);

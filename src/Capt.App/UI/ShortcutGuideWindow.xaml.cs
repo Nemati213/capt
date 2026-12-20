@@ -25,6 +25,9 @@ internal partial class ShortcutGuideWindow : CaptWindow
     private void Render(bool stealth)
     {
         Sections.Children.Clear();
+        Section("Приватность", "",
+                (CaptAction.HideContent.Shortcut(), "Сразу скрыть все окна и строки Capt. Запись продолжится. " +
+                 "Чтобы вернуть текст, выберите «Возобновить показ» в трее."));
         Section("Съёмка", "",
                 (CaptAction.CaptureRegion.Shortcut(), "Выделить область мышью."),
                 (CaptAction.CaptureScreen.Shortcut(), "Снять основной экран."),

@@ -31,6 +31,7 @@ internal static class UiThread
         var thread = new Thread(() =>
         {
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            Platform.WindowPrivacy.RegisterPopups();
             ready.SetResult(Dispatcher.CurrentDispatcher);
             Dispatcher.Run();
         })

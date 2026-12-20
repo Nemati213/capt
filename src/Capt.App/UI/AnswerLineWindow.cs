@@ -48,7 +48,6 @@ internal sealed class AnswerLineWindow : Window
             var style = Native.GetWindowLongPtr(handle, Native.GwlExStyle).ToInt64() |
                         Native.WsExNoActivate | Native.WsExTransparent | Native.WsExToolWindow;
             Native.SetWindowLongPtr(handle, Native.GwlExStyle, new IntPtr(style));
-            DisplayAffinity.ApplyToWindow(this, DisplayAffinity.IsGlobalProtectionEnabled);
         };
     }
 
@@ -65,11 +64,11 @@ internal sealed class AnswerLineWindow : Window
         _palette = _tint == TextTint.Automatic ? palette : AnswerPalette.LightOnDark;
         _opacity = opacity;
         AutomationProperties.SetName(this, line);
-        if (!IsVisible) Show();
+        if (!IsVisible && !WindowPrivacy.Current.TryShow(this)) return;
         // The second call settles the size after WPF has applied the new display's DPI.
         for (var pass = 0; pass < 2; pass++)
             Native.SetWindowPos(Handle, Native.HwndTopmost, frame.X, frame.Y, frame.Width, frame.Height,
-                                Native.SwpNoActivate | Native.SwpShowWindow);
+                                Native.SwpNoActivate);
         InvalidateVisual();
     }
 

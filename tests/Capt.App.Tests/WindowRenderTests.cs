@@ -746,7 +746,7 @@ public class WindowRenderTests
         return (session, settings, client);
     }
 
-    private static void EnsureAppResources()
+    internal static void EnsureAppResources()
     {
         if (Application.Current.Resources.Contains("CaptWindow")) return;
         Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -761,7 +761,7 @@ public class WindowRenderTests
         window.ShowActivated = false;
         window.Left = -20000; // Keeps the window off the visible desktop.
         window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Show();
+        Assert.True(Platform.WindowPrivacy.Current.TryShow(window));
         window.UpdateLayout();
         // The template root sits at the client origin, so content margins are kept.
         var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);

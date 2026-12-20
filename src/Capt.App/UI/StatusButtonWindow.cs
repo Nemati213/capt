@@ -71,7 +71,6 @@ internal sealed class StatusButtonWindow : Window
             var style = Native.GetWindowLongPtr(Handle, Native.GwlExStyle).ToInt64() |
                         Native.WsExNoActivate | Native.WsExToolWindow;
             Native.SetWindowLongPtr(Handle, Native.GwlExStyle, new IntPtr(style));
-            DisplayAffinity.ApplyToWindow(this, DisplayAffinity.IsGlobalProtectionEnabled);
             OwnWindows.ShownDuringSelection.Add(Handle);
         };
         Closed += (_, _) => OwnWindows.ShownDuringSelection.Remove(Handle);
@@ -108,23 +107,23 @@ internal sealed class StatusButtonWindow : Window
     /// <summary>Shows, places or hides the button and starts or stops the scrolling answer.</summary>
     public void Refresh()
     {
-        if (!_session.IsStealthEnabled || Taskbar.Primary() is not { } taskbar ||
+        if (WindowPrivacy.Current.Hidden || !_session.IsStealthEnabled || Taskbar.Primary() is not { } taskbar ||
             Monitors.ForWindow(taskbar.Handle) is not { } monitor ||
             // Like the macOS menu bar, the button gives way to full-screen apps.
             Desktop.HasFullScreenWindow(monitor.Bounds))
         {
             StopScrolling();
-            _watch.IsEnabled = _session.IsStealthEnabled;
+            _watch.IsEnabled = _session.IsStealthEnabled && !WindowPrivacy.Current.Hidden;
             if (IsVisible) Hide();
             return;
         }
 
         _lightTaskbar = StatusIconRenderer.IsTaskbarLight();
         _frame = StatusButtonPlacement.Frame(taskbar.Bounds, taskbar.NotifyArea, Desktop.Scale(monitor), _button.Width);
-        if (!IsVisible) Show();
+        if (!IsVisible && !WindowPrivacy.Current.TryShow(this)) return;
         for (var pass = 0; pass < 2; pass++) // The second pass settles the size after a DPI change.
             Native.SetWindowPos(Handle, Native.HwndTopmost, _frame.X, _frame.Y, _frame.Width, _frame.Height,
-                                Native.SwpNoActivate | Native.SwpShowWindow);
+                                Native.SwpNoActivate);
         _watch.Start();
 
         if (_button.ScrollingText != _scrolling)

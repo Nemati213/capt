@@ -66,10 +66,13 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     public void Start()
     {
-        DisplayAffinity.SetGlobalProtection(_settings.Current.EnableCaptureProtection);
+        WindowPrivacy.RegisterPopups();
+        WindowPrivacy.Current.Warning += OnPrivacyWarning;
+        WindowPrivacy.Current.Changed += OnPrivacyChanged;
+        WindowPrivacy.Current.SetProtection(_settings.Current.EnableCaptureProtection);
         _shortcuts.Start(_session.IsStealthEnabled, OnShortcut, PerformStealthEvent);
         _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen,
-            _statusButton.Toggle, _recording, _outputs, _analysis);
+            _statusButton.Toggle, _recording, _outputs, _analysis, ResumeContent, DisableProtection);
         // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
         // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
         _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu(), _recording);
@@ -82,8 +85,58 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (!_session.IsStealthEnabled) _ = _session.LoadApiKeyIfNeededAsync();
     }
 
+    private void OnPrivacyWarning(string error)
+    {
+        // Leave the native window creation/visibility callback before opening a modal warning.
+        var protection = WindowPrivacy.Current.Enabled;
+        Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            if (_quitting || WindowPrivacy.Current.Failure != error) return;
+            var text = protection
+                ? "Windows не подтвердила защиту от захвата. Окна Capt скрыты. " +
+                  "Для повторной проверки выберите «Возобновить показ» в трее."
+                : "Windows не подтвердила отключение защиты. Часть окон может остаться скрытой от захвата.";
+            MessageBox.Show($"{text}\n\n{error}\nWindows {Environment.OSVersion.Version}", "Capt · Защита окон",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        });
+    }
+
+    private void OnPrivacyChanged()
+    {
+        var hidden = WindowPrivacy.Current.Hidden;
+        if (hidden)
+        {
+            CancelStealthChord();
+            _ticker.Window?.Close();
+        }
+        _outputs.SetHidden(hidden);
+        _statusWindow?.Refresh();
+    }
+
+    private void DisableProtection()
+    {
+        var privacy = WindowPrivacy.Current;
+        if (!privacy.Hidden || privacy.Failure is null || !privacy.Enabled) return;
+        if (MessageBox.Show("Отключить защиту для всех профилей? После возобновления показа окна Capt " +
+                "могут быть видны участникам демонстрации экрана.", "Capt · Защита окон",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _settings.Update(settings => settings.EnableCaptureProtection = false);
+        privacy.SetProtection(false);
+    }
+
+    private void ResumeContent()
+    {
+        if (_quitting || !WindowPrivacy.Current.Hidden) return;
+        if (WindowPrivacy.Current.Resume()) Reopen();
+    }
+
     private void OnSystemChanged(object? sender, EventArgs e) =>
-        Application.Current?.Dispatcher.BeginInvoke(CancelStealthChord);
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            CancelStealthChord();
+            var privacy = WindowPrivacy.Current;
+            if (!_quitting && privacy.Enabled && !privacy.Hidden) privacy.SetProtection(true);
+        });
 
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e) => OnSystemChanged(sender, e);
 
@@ -101,6 +154,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private bool CanPerform(CaptAction action) => !_quitting && action switch
     {
+        _ when WindowPrivacy.Current.Hidden && action != CaptAction.Quit =>
+            action == CaptAction.ToggleRecording && _recording.Phase == RecordingPhase.Recording,
         CaptAction.SendTranscript => _recording.CanSend(_session),
         CaptAction.ToggleRecording => _recording.CanToggle && action.IsEnabled(_session),
         _ => action.IsEnabled(_session)
@@ -108,7 +163,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private void ShowRecordingSources()
     {
-        if (_quitting) return;
+        if (_quitting || WindowPrivacy.Current.Hidden) return;
         _sourceWindow ??= new RecordingSourceWindow(_recording);
         _sourceWindow.Topmost = _session.IsStealthEnabled;
         _sourceWindow.Present();
@@ -119,6 +174,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (!CanPerform(action)) return;
         switch (action)
         {
+            case CaptAction.HideContent:
+                WindowPrivacy.Current.Hide();
+                break;
             case CaptAction.ToggleWindow:
                 if (IsWorkspaceFocused && _workspace is not null) _workspace.Hide();
                 else ShowWorkspace();
@@ -167,6 +225,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     /// <summary>Stealth Mode shortcut events, as in performStealthEvent of CaptApp.swift.</summary>
     private bool PerformStealthEvent(StealthEvent stealthEvent)
     {
+        if (WindowPrivacy.Current.Hidden) return false;
         switch (stealthEvent)
         {
             case StealthEvent.AnswerShortcutPressed:
@@ -231,7 +290,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _guide.Present();
     }
 
-    private bool CanShowShortcutGuide => !_session.IsStealthEnabled && !_session.IsSelecting;
+    private bool CanShowShortcutGuide => !WindowPrivacy.Current.Hidden && !_session.IsStealthEnabled && !_session.IsSelecting;
 
     public void ShowAnswerWindow()
     {
@@ -240,7 +299,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerWindow.Present();
     }
 
-    private bool CanShowAnswerWindow => !_session.IsStealthEnabled && !_session.IsSelecting;
+    private bool CanShowAnswerWindow => !WindowPrivacy.Current.Hidden && !_session.IsStealthEnabled && !_session.IsSelecting;
 
     /// <summary>Shows the main window outside Stealth Mode. Also used when Capt is launched again.</summary>
     public void Reopen()
@@ -250,7 +309,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private void ShowWorkspace()
     {
-        if (_session.IsStealthEnabled) return;
+        if (_session.IsStealthEnabled || WindowPrivacy.Current.Hidden) return;
         if (_workspace is null)
         {
             _workspace = new WorkspaceWindow(_session, this, _settings, _ticker, _recording);
@@ -334,6 +393,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         _session.StopAnalysis();
         _analysis.Dispose();
+        WindowPrivacy.Current.Warning -= OnPrivacyWarning;
+        WindowPrivacy.Current.Changed -= OnPrivacyChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _foreground?.Dispose();

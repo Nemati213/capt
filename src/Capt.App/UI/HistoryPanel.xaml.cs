@@ -149,6 +149,9 @@ internal partial class HistoryPanel : UserControl
     private async void OnExport(object sender, RoutedEventArgs e)
     {
         if (_text is not { } text || Entry is not { } entry || Document is not { } doc) return;
+        if (Platform.WindowPrivacy.Current.Enabled && !PrivateDialog.Confirm(Window.GetWindow(this),
+                "Экспорт в Markdown", "Системное окно сохранения может показать зрителям имена файлов и папок. " +
+                "Откройте его после завершения демонстрации экрана.", "Открыть")) return;
         var dialog = new SaveFileDialog
         {
             Title = "Экспорт в Markdown", Filter = "Markdown (*.md)|*.md", DefaultExt = ".md",
@@ -177,11 +180,10 @@ internal partial class HistoryPanel : UserControl
         {
             var files = entry.FilesForRemoval();
             if (files.Count == 0) { Refresh(); return; }
-            var choice = MessageBox.Show(Window.GetWindow(this),
+            var confirmed = PrivateDialog.Confirm(Window.GetWindow(this), "Удаление записи",
                 $"Переместить запись от {entry.Title} в корзину?\n\n" +
-                string.Join("\n", files.Select(Path.GetFileName)), "Удаление записи",
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (choice != MessageBoxResult.Yes || !Session.CanRemoveRecording(entry) || entry != Entry) return;
+                string.Join("\n", files.Select(Path.GetFileName)), "В корзину");
+            if (!confirmed || !Session.CanRemoveRecording(entry) || entry != Entry) return;
             if (!files.SequenceEqual(entry.FilesForRemoval()))
                 throw new IOException("Состав записи изменился. Обновите список.");
             foreach (var path in files)
@@ -193,7 +195,7 @@ internal partial class HistoryPanel : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or Win32Exception)
         {
             Refresh();
-            MessageBox.Show(Window.GetWindow(this), "Удаление не завершено. " + ex.Message, "История");
+            Notice.Text = "Удаление не завершено. " + ex.Message;
         }
     }
 }

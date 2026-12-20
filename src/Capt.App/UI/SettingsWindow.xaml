@@ -156,6 +156,8 @@
                        Text="{Binding ScreenshotHint}" />
             <CheckBox x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
                       Checked="OnCaptureProtectionChanged" Unchecked="OnCaptureProtectionChanged" />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
+                       Text="Ctrl+Alt+V скрывает окна до возобновления показа в трее. Защита Windows работает не со всеми способами захвата." />
             <DockPanel Margin="0,8,0,0">
                 <Button x:Name="EnterButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
                         Content="Войти в Stealth Mode" Click="OnEnter" IsEnabled="{Binding CanToggleStealth}" />

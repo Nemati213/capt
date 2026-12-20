@@ -17,6 +17,9 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ContextMenuStrip _menu = new();
     private readonly Dictionary<CaptAction, Forms.ToolStripMenuItem> _actionItems = [];
+    private readonly Forms.ToolStripMenuItem _privacyStatus = new() { Enabled = false };
+    private readonly Forms.ToolStripMenuItem _resume = new("Возобновить показ");
+    private readonly Forms.ToolStripMenuItem _disableProtection = new("Отключить защиту окон…");
     private readonly Forms.ToolStripMenuItem _guideItem;
     private readonly Forms.ToolStripMenuItem _answerItem;
     private readonly Forms.ToolStripMenuItem _unavailableItem = new() { Enabled = false };
@@ -48,7 +51,8 @@ internal sealed class TrayIcon : IDisposable
     private RecordingPhase _phase;
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
-                    Action toggleMenuAnswer, RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis)
+                    Action toggleMenuAnswer, RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis,
+                    Action resume, Action disableProtection)
     {
         _state = state;
         _stealth = state().IsStealthEnabled;
@@ -77,6 +81,9 @@ internal sealed class TrayIcon : IDisposable
         _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
         _answerItem = new Forms.ToolStripMenuItem("Окно ответа", null, (_, _) => showAnswer());
 
+        _resume.Click += (_, _) => resume();
+        _disableProtection.Click += (_, _) => disableProtection();
+        _menu.Items.AddRange([_privacyStatus, _resume, _disableProtection]);
         foreach (var action in CaptActions.All)
         {
             if (action == CaptAction.ToggleRecording)
@@ -111,7 +118,19 @@ internal sealed class TrayIcon : IDisposable
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
         }
         _menu.Items.Add(_unavailableItem);
-        _menu.Opening += (_, _) => Refresh();
+        foreach (var menu in new[] { _menu, _outputItem.DropDown, _liveTarget.DropDown, _answerTarget.DropDown })
+            menu.Opening += (_, _) =>
+            {
+                var privacy = WindowPrivacy.Current;
+                var error = DisplayAffinity.Apply(menu.Handle, privacy.Enabled);
+                if (menu == _menu)
+                {
+                    _menuProtected = privacy.Enabled && error is null;
+                    Refresh();
+                    if (privacy.Enabled && !_menuProtected)
+                        _privacyStatus.Text = "Меню видно при захвате · подробности скрыты";
+                }
+            };
 
         _appIcon = LoadIcon();
         _icon = new Forms.NotifyIcon
@@ -132,7 +151,7 @@ internal sealed class TrayIcon : IDisposable
         };
         // The text colour follows the taskbar theme.
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        DisplayAffinity.ProtectionChanged += Redraw;
+        WindowPrivacy.Current.Changed += PrivacyChanged;
         RefreshRecording();
     }
 
@@ -150,10 +169,17 @@ internal sealed class TrayIcon : IDisposable
         Redraw();
     }
 
+    private void PrivacyChanged()
+    {
+        if (_menu.Visible) _menu.Close();
+        Redraw();
+    }
+
     private void Redraw()
     {
         // Explorer draws the notification icon outside Capt's protected windows.
-        var status = DisplayAffinity.IsGlobalProtectionEnabled ? null : _status;
+        var privacy = WindowPrivacy.Current;
+        var status = privacy.Hidden || privacy.Enabled ? null : _status;
         var code = _stealth ? status?.Code() : _recording.StatusCode;
         var previous = _statusIcon;
         _statusIcon = code is null ? null : StatusIconRenderer.Render(code, Forms.SystemInformation.SmallIconSize,
@@ -177,15 +203,19 @@ internal sealed class TrayIcon : IDisposable
             ?.Invoke(_icon, null);
     }
 
+    private bool _menuProtected;
+
     private void RefreshRecording()
     {
-        _recordStatus.Text = _recording.Status.Replace("&", "&&");
+        var privateMenu = WindowPrivacy.Current.Hidden || (WindowPrivacy.Current.Enabled && !_menuProtected);
+        _recordStatus.Text = privateMenu ? "" : _recording.Status.Replace("&", "&&");
+        _recordStatus.Visible = !privateMenu;
         _keepLocal.Visible = _recording.AnalyzeAfterStop;
         var item = _actionItems[CaptAction.ToggleRecording];
         _skipItem.Visible = _recording.Phase == RecordingPhase.Refining;
         item.Visible = _recording.Phase != RecordingPhase.Refining;
         item.Enabled = _recording.CanToggle;
-        item.Text = _recording.Source is { } source
+        item.Text = privateMenu ? _recording.CommandTitle : _recording.Source is { } source
             ? $"{_recording.CommandTitle} · {source.Title.Replace("&", "&&")}"
             : "Выбрать источник для записи…";
         if (_phase == _recording.Phase) return;
@@ -216,16 +246,22 @@ internal sealed class TrayIcon : IDisposable
     {
         RefreshRecording();
         var state = _state();
+        var privacy = WindowPrivacy.Current;
+        var hidden = privacy.Hidden;
+        _privacyStatus.Text = privacy.Failure is not null ? "Защита окон · ошибка Windows"
+            : hidden ? "Окна Capt скрыты" : privacy.Enabled ? "Защита окон включена" : "Защита окон отключена";
+        _resume.Visible = hidden;
+        _disableProtection.Visible = hidden && privacy.Enabled && privacy.Failure is not null;
         _guideItem.Enabled = state.CanShowGuide;
         _answerItem.Enabled = state.CanShowAnswer;
-        _outputItem.Visible = state.IsStealthEnabled;
+        _outputItem.Visible = !hidden && state.IsStealthEnabled;
         _liveItem.Visible = _outputs.CanShowLive;
         _liveItem.Text = _outputs.Live != TextDestination.Hidden ? "Скрыть расшифровку" : "Показать расшифровку";
-        _showAnswer.Visible = state.IsStealthEnabled && _outputs.Selected is not null;
-        _switchAnswer.Visible = state.IsStealthEnabled && _outputs.CanGoBack;
+        _showAnswer.Visible = !hidden && state.IsStealthEnabled && _outputs.Selected is not null;
+        _switchAnswer.Visible = !hidden && state.IsStealthEnabled && _outputs.CanGoBack;
         _switchAnswer.Text = _outputs.OnPrevious ? "К последнему ответу" : "К предыдущему ответу";
         _cancelItem.Visible = state.CanCancelAnalysis;
-        _retryItem.Visible = state.RetryLabel is not null;
+        _retryItem.Visible = !hidden && state.RetryLabel is not null;
         _retryItem.Text = state.RetryLabel ?? "";
         _cancelWaiting.Visible = _analysis.WaitingCount > 0;
         _analysisStatus.Visible = state.AnalysisProgress is not null || _analysis.WaitingCount > 0;
@@ -233,7 +269,7 @@ internal sealed class TrayIcon : IDisposable
             : $"{state.AnalysisProgress} · В очереди: {_analysis.WaitingCount}";
         _queueNotice.Visible = state.QueueNotice is not null;
         _queueNotice.Text = state.QueueNotice is null ? "" : "Проблема при обработке очереди";
-        _queueNotice.ToolTipText = state.QueueNotice ?? "";
+        _queueNotice.ToolTipText = privacy.Enabled || hidden ? "" : state.QueueNotice ?? "";
         _bufferStatus.Text = state.BufferLabel;
         foreach (var (action, item) in _actionItems)
         {
@@ -246,7 +282,7 @@ internal sealed class TrayIcon : IDisposable
             else if (action == CaptAction.ToggleStealth)
                 item.Checked = state.IsStealthEnabled;
         }
-        _menuAnswerItem.Visible = state.IsStealthEnabled;
+        _menuAnswerItem.Visible = !hidden && state.IsStealthEnabled;
         _menuAnswerItem.Enabled = state.CanScrollAnswer;
         _menuAnswerItem.Text = state.IsAnswerScrolling ? "Остановить бегущую строку" : "Показать ответ в кнопке Capt";
         _menuAnswerItem.ShortcutKeyDisplayString = state.MenuAnswerShortcut ?? "";
@@ -266,7 +302,7 @@ internal sealed class TrayIcon : IDisposable
     {
         _recording.Changed -= RefreshRecording;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-        DisplayAffinity.ProtectionChanged -= Redraw;
+        WindowPrivacy.Current.Changed -= PrivacyChanged;
         _icon.Visible = false;
         _icon.Dispose();
         _menu.Dispose();

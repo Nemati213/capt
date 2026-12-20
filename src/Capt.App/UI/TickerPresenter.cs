@@ -40,7 +40,7 @@ internal sealed class TickerPresenter : IDisposable
         var window = new TickerWindow(_session, _session.Answer);
         Window = window;
         window.Closed += (_, _) => Window = null;
-        window.Show();
+        if (!Platform.WindowPrivacy.Current.TryShow(window)) window.Close();
     }
 
     public void Dispose()

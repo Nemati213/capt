@@ -54,6 +54,22 @@ public class GlobalShortcutsTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HideRunsImmediatelyAndNeverOnRelease(bool stealth)
+    {
+        var rig = new Rig();
+        rig.Start(stealth);
+        Assert.Equal("Ctrl+Alt+V", rig.Shortcuts.ShortcutFor(CaptAction.HideContent));
+        rig.Press(ShortcutKey.V);
+        Assert.Equal([CaptAction.HideContent], rig.Actions);
+        rig.Shortcuts.SetStealthEnabled(!stealth);
+        rig.Release(ShortcutKey.V);
+        Assert.Single(rig.Actions);
+        rig.Shortcuts.Stop();
+    }
+
     [Fact]
     public void NormalCommandsRunOnRelease()
     {

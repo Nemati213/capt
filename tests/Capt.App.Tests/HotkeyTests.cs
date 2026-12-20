@@ -24,11 +24,11 @@ public class HotkeyTests
 
             try
             {
-                SendChord(vk, holdMilliseconds: 0);
+                Input.HoldChord(vk);
                 await Task.Delay(100);
                 Assert.Equal([(77, true)], received); // Still held.
             }
-            finally { ReleaseChord(vk); }
+            finally { Input.ReleaseChord(vk); }
             for (var attempt = 0; attempt < 20 && received.Count < 2; attempt++) await Task.Delay(50);
             Assert.True(received.Count == 2,
                         $"async=0x{GetAsyncKeyState(vk):X} ctrl=0x{GetAsyncKeyState(0x11):X} alt=0x{GetAsyncKeyState(0x12):X}");
@@ -53,48 +53,22 @@ public class HotkeyTests
         });
     }
 
-    private const ushort VkControl = 0x11, VkMenu = 0x12;
-    private const uint KeyUp = 0x0002;
-
-    private static void SendChord(ushort key, int holdMilliseconds)
+    [Fact]
+    public Task RapidSendShortcutsReportEachReleaseOnce() => UiThread.Run(async () =>
     {
-        Send(VkControl, 0);
-        Send(VkMenu, 0);
-        Send(key, 0);
-        if (holdMilliseconds > 0) Thread.Sleep(holdMilliseconds);
-    }
-
-    private static void ReleaseChord(ushort key)
-    {
-        Send(key, KeyUp);
-        Send(VkMenu, KeyUp);
-        Send(VkControl, KeyUp);
-    }
-
-    private static void Send(ushort key, uint flags)
-    {
-        var input = new INPUT { Type = 1, Keyboard = new KEYBDINPUT { Key = key, Flags = flags } };
-        SendInput(1, [input], Marshal.SizeOf<INPUT>());
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KEYBDINPUT
-    {
-        public ushort Key, Scan;
-        public uint Flags, Time;
-        public IntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
-    private struct INPUT
-    {
-        [FieldOffset(0)] public uint Type;
-        [FieldOffset(8)] public KEYBDINPUT Keyboard;
-    }
+        using var hotkeys = new Win32Hotkeys();
+        var events = new List<bool>();
+        hotkeys.SetHandler((_, pressed) => events.Add(pressed));
+        Assert.True(hotkeys.Register(77, ShortcutKey.G), "Ctrl+Alt+G is unavailable.");
+        for (var i = 0; i < 3; i++)
+        {
+            try { Input.HoldChord('G'); }
+            finally { Input.ReleaseChord('G'); }
+            await Task.Delay(100);
+        }
+        Assert.Equal([true, false, true, false, true, false], events);
+    });
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
-
-    [DllImport("user32.dll")]
-    private static extern uint SendInput(uint count, INPUT[] inputs, int size);
 }

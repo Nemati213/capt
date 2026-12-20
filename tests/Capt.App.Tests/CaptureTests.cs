@@ -135,7 +135,9 @@ public class CaptureTests
         Input.MoveTo(point.X, point.Y);
         try
         {
-            var picking = UiThread.Run(() => new RegionPicker().SelectAsync(stealth, _ => { }));
+            var picking = UiThread.Run(() => !stealth && how == "escape"
+                ? PickWithShortcutAsync()
+                : new RegionPicker().SelectAsync(stealth, _ => { }));
             Assert.True(await WaitForPicker(point.X, point.Y), "Selection window did not cover the pointer.");
 
             if (how == "escape" && !stealth)
@@ -155,6 +157,20 @@ public class CaptureTests
             await CloseLeftoverPicker();
             Input.MoveTo(original.X, original.Y);
         }
+    }
+
+    // Windows can deny foreground activation to a background test runner. Open the picker
+    // from a real registered hotkey release, as Capt does when another app has focus.
+    private static async Task<CaptureRegion?> PickWithShortcutAsync()
+    {
+        using var hotkeys = new Win32Hotkeys();
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hotkeys.SetHandler((_, pressed) => { if (!pressed) released.TrySetResult(); });
+        Assert.True(hotkeys.Register(1, ShortcutKey.R), "Ctrl+Alt+R is unavailable.");
+        try { Input.HoldChord('R'); }
+        finally { Input.ReleaseChord('R'); }
+        await released.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        return await new RegionPicker().SelectAsync(false, _ => { });
     }
 
     private static async Task<bool> WaitForPicker(int x, int y)

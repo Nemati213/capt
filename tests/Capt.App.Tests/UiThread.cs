@@ -46,6 +46,22 @@ internal static class Input
 {
     private const uint LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010;
     private const uint KeyUp = 0x0002;
+    private const ushort VkControl = 0x11, VkMenu = 0x12;
+
+    // Call only after registering the shortcut in this test process.
+    public static void HoldChord(ushort key)
+    {
+        Key(VkControl, 0);
+        Key(VkMenu, 0);
+        Key(key, 0);
+    }
+
+    public static void ReleaseChord(ushort key)
+    {
+        Key(key, KeyUp);
+        Key(VkMenu, KeyUp);
+        Key(VkControl, KeyUp);
+    }
 
     public static (int X, int Y) Cursor
     {

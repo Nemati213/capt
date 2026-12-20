@@ -29,6 +29,19 @@ public class AltGrTests
         Assert.False(Win32Hotkeys.TypesCharacter(0x0D, layout)); // Enter.
     }
 
+    /// <summary>Every default and fallback of the catalog, including Shift variants, stays free on both layouts.</summary>
+    [Theory]
+    [InlineData(Russian)]
+    [InlineData(EnglishUs)]
+    public void DefaultShortcutsTypeNoCharacters(int language)
+    {
+        if (Installed(language) is not { } layout) return;
+        foreach (var command in Capt.Core.ShortcutCommand.All)
+            foreach (var key in new[] { command.Default, command.Fallback }.OfType<Capt.Core.Hotkey>())
+                Assert.False(Win32Hotkeys.TypesCharacter((int)key.Key, layout, key.Modifiers.HasFlag(Capt.Core.HotkeyModifiers.Shift)),
+                    $"{key} ({command.Title}) types a character on layout 0x{language:X4}.");
+    }
+
     private static IntPtr? Installed(int language)
     {
         var layouts = new IntPtr[GetKeyboardLayoutList(0, null)];

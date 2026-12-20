@@ -47,7 +47,7 @@ internal static class Input
 {
     private const uint LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010;
     private const uint KeyUp = 0x0002;
-    private const ushort VkControl = 0x11, VkMenu = 0x12;
+    private const ushort VkControl = 0x11, VkMenu = 0x12, VkShift = 0x10;
 
     // Call only after registering the shortcut in this test process.
     public static void HoldChord(ushort key)
@@ -56,6 +56,30 @@ internal static class Input
         Key(VkMenu, 0);
         Key(key, 0);
     }
+
+    /// <summary>Ctrl+Alt(+Shift)+key, pressed and released. Call only after this process owns the combination.</summary>
+    public static void Chord(ushort key, bool shift = false)
+    {
+        Key(VkControl, 0);
+        Key(VkMenu, 0);
+        if (shift) Key(VkShift, 0);
+        Key(key, Extended(key));
+        Key(key, Extended(key) | KeyUp);
+        if (shift) Key(VkShift, KeyUp);
+        Key(VkMenu, KeyUp);
+        Key(VkControl, KeyUp);
+    }
+
+    /// <summary>One key without modifiers. Call only when Capt's own window is in the foreground.</summary>
+    public static async Task Tap(ushort key)
+    {
+        Key(key, Extended(key));
+        Key(key, Extended(key) | KeyUp);
+        await Task.Delay(120);
+    }
+
+    // Navigation keys sit on the extended block. Without the flag Windows may read them as the numeric keypad.
+    private static uint Extended(ushort key) => key is >= 0x21 and <= 0x28 or 0x2D or 0x2E ? 1u : 0u;
 
     public static void ReleaseChord(ushort key)
     {

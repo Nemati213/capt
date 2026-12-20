@@ -300,4 +300,50 @@ public sealed class KeyboardCommandsTests
         Assert.False(button.ShowNotice("Запрос отменён"));
         Assert.False(button.IsNotice);
     }
+
+    /// <summary>Stage 10.8: a settings file written by 1.0.9 or 10.2 loads, keeps its keys and survives a restart.</summary>
+    [Fact]
+    public void SettingsFromEarlierVersionsKeepTheirKeysAcrossRestarts()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var path = Path.Combine(folder, "settings.json");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var profile = Guid.NewGuid();
+            File.WriteAllText(path, $$"""
+                {
+                  "StealthMode": true,
+                  "Shortcuts": { "Enabled": true, "SendTranscript": "Ctrl+Alt+F", "CaptureRegion": "Ctrl+Alt+Shift+G",
+                                 "MenuAnswer": "Ctrl+Alt+PageUp", "Quit": null },
+                  "Profiles": [ { "Id": "{{profile}}", "Name": "Лекции", "ProcessName": "chrome" } ],
+                  "ActiveProfileId": "{{profile}}"
+                }
+                """);
+            var store = new JsonSettingsStore(path);
+            var map = store.Current.Shortcuts;
+            Assert.Equal("Ctrl+Alt+F", map.Label(CaptAction.SendTranscript));
+            Assert.Equal("Ctrl+Alt+Shift+G", map.Label(CaptAction.CaptureRegion));
+            Assert.Equal("Ctrl+Alt+PageUp", map.Active(ShortcutCommand.For(StealthKey.MenuAnswer))?.ToString());
+            Assert.Null(map.Label(CaptAction.Quit));
+            // New commands whose defaults the user already took stay unassigned; the rest get their defaults.
+            Assert.Null(map.Label(CaptAction.PickProfile));
+            Assert.Null(map.Label(CaptAction.RetryRequest));
+            Assert.Null(map.Label(CaptAction.PreviousAnswer));
+            Assert.Equal("Ctrl+Alt+PageDown", map.Label(CaptAction.NextAnswer));
+            Assert.Equal("Ctrl+Alt+Q", map.Label(CaptAction.CancelRequest));
+            foreach (var command in ShortcutCommand.All) Assert.Null(map.Problem(command));
+            Assert.Equal(CommandFeedback.Notification, store.Current.CommandFeedback);
+            Assert.Equal("Лекции", store.Current.ActiveProfile.Name);
+
+            store.Update(settings => settings.CommandFeedback = CommandFeedback.ErrorsOnly);
+            var restarted = new JsonSettingsStore(path).Current;
+            Assert.Equal(CommandFeedback.ErrorsOnly, restarted.CommandFeedback);
+            Assert.Contains($"\"Layout\": {ShortcutCommand.Layout}", File.ReadAllText(path));
+            foreach (var command in ShortcutCommand.All)
+                Assert.Equal(map[command], restarted.Shortcuts[command]);
+            Assert.Equal(profile, restarted.ActiveProfileId);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 }

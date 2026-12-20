@@ -49,7 +49,7 @@ internal partial class BufferPanel : UserControl
     {
         if (e.PropertyName == nameof(CaptureSession.Buffer)) RefreshItems();
         else if (e.PropertyName is nameof(CaptureSession.AnalysisProgress) or nameof(CaptureSession.WaitingCount)
-            or nameof(CaptureSession.HasAttachments) or nameof(CaptureSession.QueueNotice)) RefreshStatus();
+            or nameof(CaptureSession.ScreenshotHint) or nameof(CaptureSession.HasAttachments) or nameof(CaptureSession.QueueNotice)) RefreshStatus();
     }
 
     private static string Time(double seconds)
@@ -123,9 +123,11 @@ internal partial class BufferPanel : UserControl
         RecordingBar.Visibility = Show(_recording.Phase != RecordingPhase.Idle);
         Exclude.Visibility = Show(_recording.CanExcludePending);
         var interval = _recording.CurrentInterval is { } live ? " · " + Interval(live) : "";
+        var shortcut = _session.ShortcutOrTitle(CaptAction.SendTranscript);
+        Send.ToolTip = $"{shortcut} · Отправить вложения и новые фразы до нажатия";
         RecordingInfo.Text = _recording.Phase switch
         {
-            RecordingPhase.Recording => "Идёт запись" + interval + " · Ctrl+Alt+G отправит новые фразы до нажатия",
+            RecordingPhase.Recording => "Идёт запись" + interval + $" · {shortcut} отправит новые фразы до нажатия",
             RecordingPhase.Starting => "Запуск записи…",
             RecordingPhase.Skipping => "Сохраняю исходную расшифровку…",
             _ when _recording.AnalyzeAfterStop => "Распознаю речь для отправки" + interval,
@@ -140,7 +142,7 @@ internal partial class BufferPanel : UserControl
         if (_session.ActiveSpeechInterval is { } speech) parts.Add(Interval(speech));
         if (_session.WaitingLabel is { } waiting) parts.Add(waiting);
         ProgressDetail.Text = parts.Count > 0 ? string.Join(" · ", parts)
-            : "Ctrl+Alt+G · Вложения и новые фразы одним запросом";
+            : $"{shortcut} · Вложения и новые фразы одним запросом";
     }
 
     private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;

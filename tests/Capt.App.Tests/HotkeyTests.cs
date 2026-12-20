@@ -39,6 +39,20 @@ public class HotkeyTests
     }
 
     [Fact]
+    public Task ChangedModifiersHaveIndependentWindowsRegistrations() => UiThread.Run(() =>
+    {
+        using var first = new Win32Hotkeys();
+        using var second = new Win32Hotkeys();
+        var key = new Hotkey(ShortcutKey.F18, HotkeyModifiers.Shift);
+        Assert.True(first.Register(1, key));
+        Assert.True(second.Register(2, key with { Modifiers = HotkeyModifiers.Ctrl }));
+        Assert.False(second.Register(3, key));
+        first.Unregister(1);
+        Assert.True(second.Register(3, key));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public async Task SecondOwnerIsRefused()
     {
         await UiThread.Run(() =>

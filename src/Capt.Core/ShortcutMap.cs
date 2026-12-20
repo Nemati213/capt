@@ -137,18 +137,25 @@ public sealed class ShortcutMap
     public Hotkey? Active(ShortcutCommand command) => Enabled || command.Action == CaptAction.HideContent ? this[command] : null;
     public string? Label(CaptAction action) => Active(ShortcutCommand.For(action))?.ToString();
 
-    public string? Problem(ShortcutCommand command)
+    public string? Problem(ShortcutCommand command) => Problem(command, out _);
+
+    public string? Problem(ShortcutCommand command, out ShortcutCommand? duplicate)
     {
+        duplicate = null;
         if (this[command] is not { } key)
             return command.Action == CaptAction.HideContent ? "Назначьте клавиши для экстренного скрытия." : null;
-        if (!key.IsValid) return "Используйте Ctrl или Alt либо функциональную клавишу. F12 зарезервирована.";
+        if (!key.IsValid) return "Сочетание не поддерживается. Используйте Ctrl или Alt либо клавишу F1–F11 или F13–F24.";
         if (command.IsChord && ((key.Modifiers & HotkeyModifiers.CtrlAlt) == 0 || command.Directions.Contains(key.Key)))
             return "Для удержания выберите Ctrl или Alt и клавишу, свободную от навигации.";
         foreach (var other in ShortcutCommand.All)
         {
             if (other == command || this[other] is not { } binding ||
                 (command.NormalOnly && other.Stealth != null) || (other.NormalOnly && command.Stealth != null)) continue;
-            if (key == binding) return $"Уже назначено команде «{other.Title}» ({other.Group}).";
+            if (key == binding)
+            {
+                duplicate = other;
+                return $"Уже назначено команде «{other.Title}» ({other.Group}).";
+            }
             if (ConflictsWithDirection(command, key, other, binding) || ConflictsWithDirection(other, binding, command, key))
                 return $"Конфликт с управлением стрелками или H/L при удержании. Проверьте «{other.Title}».";
         }

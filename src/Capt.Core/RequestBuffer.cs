@@ -98,7 +98,12 @@ public sealed partial class CaptureSession
         (!AutoSendScreenshots && ScreenshotBufferFull ? " · Лимит снимков исчерпан" : "");
     public string ScreenshotHint => AutoSendScreenshots
         ? $"Новые снимки сразу отправляются в {Provider}."
-        : $"Ctrl+Alt+Enter — выбранный снимок в {Provider}. Ctrl+Alt+G — весь буфер и новые фразы.";
+        : $"{ShortcutOrTitle(CaptAction.Send)} — выбранный снимок в {Provider}. " +
+          $"{ShortcutOrTitle(CaptAction.SendTranscript)} — весь буфер и новые фразы.";
+
+    public void RefreshShortcutHints() => Raise(nameof(ScreenshotHint));
+
+    public string ShortcutOrTitle(CaptAction action) => _settings.Current.Shortcuts.Label(action) ?? $"«{action.Title()}»";
 
     public event Action<RecordingEntry>? FinalDiscarded;
     public bool CanDiscardScreenshot => Screenshot is { } image && CanDiscard(image);

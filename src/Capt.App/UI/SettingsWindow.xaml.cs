@@ -14,7 +14,7 @@ internal partial class SettingsWindow : CaptWindow
     private readonly ISettingsStore _settings;
     private bool _updating;
 
-    public SettingsWindow(CaptureSession session, ISettingsStore settings, RecordingSession recording)
+    public SettingsWindow(CaptureSession session, ISettingsStore settings, RecordingSession recording, GlobalShortcuts shortcuts)
     {
         _session = session;
         _settings = settings;
@@ -24,12 +24,19 @@ internal partial class SettingsWindow : CaptWindow
         ProviderPicker.ItemsSource = Enum.GetValues<ApiProvider>();
         ProviderPicker.SelectedItem = session.Provider;
         InitializeProfiles();
+        Hotkeys.Attach(settings, shortcuts);
+        Hotkeys.Saved += RefreshShortcuts;
+        RefreshShortcuts();
         CaptureProtectionBox.IsChecked = settings.Current.EnableCaptureProtection;
 
         session.PropertyChanged += OnSessionChanged;
         IsVisibleChanged += async (_, e) =>
         {
-            if (!(bool)e.NewValue) return;
+            if (!(bool)e.NewValue)
+            {
+                Hotkeys.Discard();
+                return;
+            }
             CaptureProtectionBox.IsChecked = settings.Current.EnableCaptureProtection;
             await _session.LoadApiKeyIfNeededAsync();
         };
@@ -37,6 +44,13 @@ internal partial class SettingsWindow : CaptWindow
         RefreshPrompts();
     }
     
+    private void RefreshShortcuts()
+    {
+        PrivacyHint.Text = $"{_settings.Current.Shortcuts.Label(CaptAction.HideContent)} скрывает окна до возобновления показа в трее. " +
+            "Защита Windows работает не со всеми способами захвата.";
+        _session.RefreshShortcutHints();
+    }
+
     private void OnCaptureProtectionChanged(object sender, RoutedEventArgs e)
     {
         var enable = CaptureProtectionBox.IsChecked == true;

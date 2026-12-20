@@ -594,7 +594,7 @@ public class WindowRenderTests
         var recording = new RecordingSession(fake.Start, settings: settings, listSources: () => [FakeRecording.Source]);
         var panel = new TranscriptionPanel();
         panel.Attach(recording);
-        var window = new SettingsWindow(session, settings, recording);
+        var window = new SettingsWindow(session, settings, recording, new GlobalShortcuts(new TestHotkeys()));
         try
         {
             await session.LoadApiKeyIfNeededAsync();
@@ -696,6 +696,63 @@ public class WindowRenderTests
     });
 
     [Fact]
+    public Task ShortcutEditorChangesOnlyOnSaveAndReportsConflicts() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession();
+        var shortcuts = new GlobalShortcuts(new TestHotkeys());
+        shortcuts.Start(false, _ => { }, _ => true);
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), shortcuts);
+        window.HotkeysTab.IsSelected = true;
+        var editor = window.Hotkeys;
+        var command = ShortcutCommand.For(CaptAction.SendTranscript);
+        try
+        {
+            Render(window, "hotkeys.png");
+            Assert.Equal(ShortcutCommand.All.Count, editor.Rows.Items.Count);
+            editor.Search.Text = "Ctrl + Alt + G";
+            Assert.Single(editor.Rows.Items);
+            editor.BeginEdit(command);
+            editor.SetCandidate(new(ShortcutKey.B));
+            Assert.False(editor.ApplyButton.IsEnabled);
+            Assert.Contains("запись", editor.Feedback.Text);
+            Render(window, "hotkeys-conflict.png");
+            Assert.True(editor.ReassignButton.IsVisible);
+            editor.ReassignButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            editor.Search.Clear();
+            var recording = editor.Rows.Items.Cast<HotkeyEditor.Row>().Single(r => r.Command.Action == CaptAction.ToggleRecording);
+            Assert.Null(recording.Key);
+            editor.Discard();
+            editor.BeginEdit(command);
+            editor.SetCandidate(new(ShortcutKey.V));
+            Assert.False(editor.ReassignButton.IsVisible);
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.SetCandidate(new(ShortcutKey.F9));
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.SetCandidate(new(ShortcutKey.F8, HotkeyModifiers.Shift));
+            Assert.True(editor.ApplyButton.IsEnabled);
+            editor.ApplyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Equal("Ctrl+Alt+G", settings.Current.Shortcuts.Label(CaptAction.SendTranscript));
+            editor.SaveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Equal("Shift+F8", shortcuts.ShortcutFor(CaptAction.SendTranscript));
+            Assert.Contains("Shift+F8", session.ScreenshotHint);
+            Assert.Equal("Ctrl+Alt+B", shortcuts.ShortcutFor(CaptAction.ToggleRecording));
+            editor.Search.Clear();
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            Render(window, "hotkeys-small.png");
+            Assert.Equal(0, editor.Scroller.ScrollableWidth);
+            Assert.True(editor.Scroller.ScrollableHeight > 0);
+            await Task.Yield();
+        }
+        finally
+        {
+            shortcuts.Stop();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public async Task SettingsAndGuide()
     {
         await UiThread.Run(async () =>
@@ -703,7 +760,7 @@ public class WindowRenderTests
             EnsureAppResources();
             var (session, settings, _) = CreateSession();
             session.SaveSystemPrompt(new SystemPrompt { Name = "Код", Text = "Объясняй код." });
-            var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings));
+            var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(new TestHotkeys()));
             await session.LoadApiKeyIfNeededAsync();
             Render(window, "settings.png");
             Assert.False(window.AllowSplittingBox.IsChecked);
@@ -780,6 +837,13 @@ public class WindowRenderTests
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(OutputDirectory, name));
         encoder.Save(file);
+    }
+
+    private sealed class TestHotkeys : IHotkeyPlatform
+    {
+        public bool Register(int id, Hotkey key) => key.Key != ShortcutKey.F9;
+        public void Unregister(int id) { }
+        public bool AreModifiersDown(HotkeyModifiers modifiers) => false;
     }
 
     internal sealed class NoCommands : ICaptCommands

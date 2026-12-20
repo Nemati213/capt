@@ -21,12 +21,22 @@ internal partial class TranscriptionPanel : UserControl
         Refresh();
     }
 
+    private string? _recordingShortcut;
+    internal string RecordingShortcut
+    {
+        set
+        {
+            _recordingShortcut = value;
+            RecordButton.ToolTip = _session.CanToggle ? value : null;
+        }
+    }
+
     private void Refresh()
     {
         Status.Text = _session.Status;
         RecordButton.IsEnabled = _session.CanExecute;
         RecordButton.Content = _session.CommandTitle;
-        RecordButton.ToolTip = _session.CanToggle ? CaptAction.ToggleRecording.Shortcut() : null;
+        RecordButton.ToolTip = _session.CanToggle ? _recordingShortcut : null;
     }
 
     private void UpdateText(string? addition)

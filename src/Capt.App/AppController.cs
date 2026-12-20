@@ -341,7 +341,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_session.IsStealthEnabled) return;
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_session, _settings, _recording);
+            _settingsWindow = new SettingsWindow(_session, _settings, _recording, _shortcuts);
+            _settingsWindow.Hotkeys.Saved += () => _guide?.RefreshShortcuts();
             _settingsWindow.EnterStealth += ToggleStealth;
         }
         if (reviewProfile) _settingsWindow.ProfilesTab.IsSelected = true;

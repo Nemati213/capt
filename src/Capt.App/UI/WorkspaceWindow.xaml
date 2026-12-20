@@ -138,7 +138,7 @@
         <DockPanel>
             <DockPanel DockPanel.Dock="Bottom" Margin="20,0,20,12">
                 <Button x:Name="SendTranscriptButton" DockPanel.Dock="Right" Click="OnSendTranscript" Style="{StaticResource AccentButton}"
-                        Content="Отправить буфер" ToolTip="Ctrl+Alt+G отправляет снимки и тексты из буфера вместе с новыми фразами до нажатия. После остановки добавляется остаток расшифровки." />
+                        Content="Отправить буфер" ToolTip="Команда отправляет снимки и тексты из буфера вместе с новыми фразами до нажатия. После остановки добавляется остаток расшифровки." />
                 <Button DockPanel.Dock="Right" Content="Отменить запрос" Click="OnCancelAnalysis" Margin="0,0,8,0"
                         Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
                 <Button DockPanel.Dock="Right" Content="Открыть ответ" Click="OnShowAnswer" Margin="0,0,8,0" />
@@ -147,7 +147,7 @@
                     <ComboBox x:Name="TemplatePicker" Width="184" Margin="0,0,12,0"
                           ItemsSource="{Binding TranscriptTemplates}" DisplayMemberPath="Title"
                           SelectedItem="{Binding SelectedTemplate, Mode=TwoWay}"
-                          AutomationProperties.Name="Формат ответа ИИ" ToolTip="«По настройкам» использует активную инструкцию или краткое резюме. Выбор действует и для Ctrl+Alt+G." />
+                          AutomationProperties.Name="Формат ответа ИИ" ToolTip="«По настройкам» использует активную инструкцию или краткое резюме. Выбор действует и при отправке буфера." />
                     <TextBlock VerticalAlignment="Center" Text="{Binding Provider}" Foreground="{StaticResource SecondaryTextBrush}" />
                 </StackPanel>
                 <TextBlock VerticalAlignment="Center" Text="{Binding AnalysisProgress}" TextTrimming="CharacterEllipsis"

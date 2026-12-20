@@ -26,8 +26,7 @@ internal partial class WorkspaceWindow : CaptWindow
         History.Live = recording;
         History.OpenAnswer = commands.ShowAnswerWindow;
         DataContext = session;
-        SettingsButton.ToolTip = $"Настройки Capt ({CaptAction.Settings.Shortcut()})";
-        SendButton.ToolTip = $"Отправить снимок ({CaptAction.Send.Shortcut()})";
+        RefreshShortcuts();
         WindowPlacement.Attach(this, "CaptWorkspace", settings);
 
         session.PropertyChanged += OnSessionChanged;
@@ -36,7 +35,20 @@ internal partial class WorkspaceWindow : CaptWindow
         Refresh();
     }
 
-    private void OnSessionChanged(object? sender, PropertyChangedEventArgs e) => Refresh();
+    private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CaptureSession.ScreenshotHint)) RefreshShortcuts();
+        Refresh();
+    }
+
+    private void RefreshShortcuts()
+    {
+        SettingsButton.ToolTip = $"Настройки Capt · {_session.ShortcutOrTitle(CaptAction.Settings)}";
+        SendButton.ToolTip = $"Отправить снимок · {_session.ShortcutOrTitle(CaptAction.Send)}";
+        SendTranscriptButton.ToolTip = $"{_session.ShortcutOrTitle(CaptAction.SendTranscript)} · Снимки, тексты и новые фразы до нажатия. " +
+            "После остановки добавляется остаток расшифровки.";
+        Transcription.RecordingShortcut = _session.ShortcutOrTitle(CaptAction.ToggleRecording);
+    }
 
     private void RefreshTranscriptButton() =>
         SendTranscriptButton.IsEnabled = _recording.CanSend(_session);

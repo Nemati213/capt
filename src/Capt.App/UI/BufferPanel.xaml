@@ -11,7 +11,7 @@
                 BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
             <DockPanel>
                 <Button DockPanel.Dock="Right" x:Name="Send" Content="Отправить буфер" Click="OnSend"
-                        ToolTip="Ctrl+Alt+G · Отправить вложения и новые фразы до нажатия"
+                        ToolTip="Отправить вложения и новые фразы до нажатия"
                         Style="{StaticResource AccentButton}" Margin="8,0,0,0" />
                 <Button DockPanel.Dock="Right" Content="Открыть ответ" Click="OnAnswer" Margin="8,0,0,0" />
                 <StackPanel VerticalAlignment="Center">
@@ -86,7 +86,7 @@
                                Foreground="{StaticResource SecondaryTextBrush}" />
                     <TextBlock Text="Буфер пуст" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center" Margin="0,12,0,6" />
                     <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
-                               Text="Здесь появятся снимки и расшифровки с выключенной автоотправкой. Во время записи Ctrl+Alt+G добавит к запросу новые фразы." />
+                               Text="Здесь появятся снимки и расшифровки с выключенной автоотправкой. Во время записи команда «Отправить буфер» добавит к запросу новые фразы." />
                 </StackPanel>
             </Border>
             <DockPanel Grid.Column="1" x:Name="Details" Margin="18,14,18,12" Visibility="Collapsed">

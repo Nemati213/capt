@@ -161,6 +161,8 @@ public sealed partial class CaptureSession : ObservableObject
         Raise(nameof(Provider));
         Raise(nameof(ScreenshotHint));
         Raise(nameof(DefaultModel));
+        Raise(nameof(FallbackModel));
+        Raise(nameof(FallbackHint));
         Raise(nameof(Model));
         await LoadApiKeyIfNeededAsync();
     }
@@ -178,6 +180,7 @@ public sealed partial class CaptureSession : ObservableObject
                 else settings.OpenRouterModel = value;
             });
             Raise(nameof(Model));
+            Raise(nameof(FallbackHint));
         }
     }
 
@@ -279,6 +282,7 @@ public sealed partial class CaptureSession : ObservableObject
         Raise(nameof(CanCancelAnalysis));
         Raise(nameof(CancelAnalysisLabel));
         Raise(nameof(CanRetryAnalysis));
+        Raise(nameof(CanRetryWithFallback));
         Raise(nameof(AnalysisProgress));
         Raise(nameof(RetryLabel));
     }
@@ -634,15 +638,16 @@ public sealed partial class CaptureSession : ObservableObject
         RaiseResult();
     }
 
-    private async Task RunAnalysisAsync(AnalysisRequest job, Action? starting)
+    private async Task RunAnalysisAsync(AnalysisRequest job, Action? starting, string? fallbackModel)
     {
         var rejected = false;
         using var cancellation = new CancellationTokenSource();
         var provider = job.Provider;
+        var model = fallbackModel ?? job.Model;
         var connection = ConnectionFor(provider);
         AnswerStream? stream = null;
         _analysisCancellation = cancellation;
-        _analysisProgress = $"Ожидаем ответ {provider}…";
+        _analysisProgress = fallbackModel is null ? $"Ожидаем ответ {provider}…" : $"Запасная модель · {provider}…";
         if (IsStealthEnabled)
         {
             CancelErrorReset();
@@ -670,28 +675,29 @@ public sealed partial class CaptureSession : ObservableObject
                 throw new ProviderException((provider == Provider ? KeyStoreError : null) ??
                     $"Сохраните ключ {provider} в настройках Capt.");
             stream = OpenStream(provider);
-            var answer = await job.RunAsync(connection.Client, key, ReportAnalysis, stream, cancellation.Token);
+            var answer = await job.RunAsync(connection.Client, key, model, ReportAnalysis, stream, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             _analysisCancellation = null;
-            await AcceptAsync(job, answer, stream.Truncated ? AnswerEnd.Truncated : AnswerEnd.Complete, stream.FirstChunk);
+            await AcceptAsync(job, model, answer, stream.Truncated ? AnswerEnd.Truncated : AnswerEnd.Complete, stream.FirstChunk);
         }
         catch (Exception) when (cancellation.IsCancellationRequested)
         {
             // Stopping a streamed answer keeps what has arrived. Nothing else is sent.
-            if (stream is { HasText: true }) await AcceptAsync(job, stream.Text, AnswerEnd.Stopped, stream.FirstChunk);
+            if (stream is { HasText: true }) await AcceptAsync(job, model, stream.Text, AnswerEnd.Stopped, stream.FirstChunk);
             else _analysisCancelled = true;
         }
         catch (RequestValidationException error)
         {
-            rejected = true;
+            // An unsupported fallback does not invalidate the original request or return its inputs twice.
+            rejected = fallbackModel is null;
             ErrorMessage = error.Message;
-            if (job is BufferAnalysis buffer && RestoreAttachments(buffer))
+            if (rejected && job is BufferAnalysis buffer && RestoreAttachments(buffer))
                 ErrorMessage += " Вложения возвращены в буфер профиля.";
         }
         catch (Exception error)
         {
             if (stream is { HasText: true })
-                await AcceptAsync(job, stream.Text, AnswerEnd.Interrupted, stream.FirstChunk, error.Message);
+                await AcceptAsync(job, model, stream.Text, AnswerEnd.Interrupted, stream.FirstChunk, error.Message);
             else ErrorMessage = error.Message;
         }
         finally
@@ -702,7 +708,11 @@ public sealed partial class CaptureSession : ObservableObject
             var failed = Result is null or { IsPartial: true };
             if (!_stopping && !rejected && failed && (job is not TranscriptAnalysis { FromProfile: false } manual ||
                                    manual.Target == ManualTarget))
+            {
                 _retry = job;
+                _fallbackAttempt = fallbackModel is not null || (stream is not null && !cancellation.IsCancellationRequested)
+                    ? new object() : null;
+            }
             if (HasWaiting && (failed || SummaryError is not null))
             {
                 var source = SourceTitle(job.Source);
@@ -715,12 +725,12 @@ public sealed partial class CaptureSession : ObservableObject
         }
     }
 
-    private async Task AcceptAsync(AnalysisRequest job, string text, AnswerEnd end, TimeSpan? firstChunk,
+    private async Task AcceptAsync(AnalysisRequest job, string model, string text, AnswerEnd end, TimeSpan? firstChunk,
                                    string? reason = null)
     {
         text = text.Trim();
         if (end != AnswerEnd.Complete) text += "\n\n" + AnalysisResult.Marker(end, reason);
-        Result = new AnalysisResult(job.Source, job.Provider, job.Model, text) { End = end, FirstChunk = firstChunk };
+        Result = new AnalysisResult(job.Source, job.Provider, model, text) { End = end, FirstChunk = firstChunk };
         var recordings = Recordings(job.Source);
         if (!Result.IsPartial)
         {
@@ -820,5 +830,6 @@ public sealed partial class CaptureSession : ObservableObject
         Raise(nameof(CanSaveKey));
         Raise(nameof(CanSend));
         Raise(nameof(CanRetryAnalysis));
+        Raise(nameof(CanRetryWithFallback));
     }
 }

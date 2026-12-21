@@ -30,6 +30,8 @@ public sealed class AppSettings
     public string? OpenRouterModel { get; set; }
     public ApiProvider Provider { get; set; } = ApiProvider.OpenRouter;
     public string? GeminiModel { get; set; }
+    public string? OpenRouterFallbackModel { get; set; }
+    public string? GeminiFallbackModel { get; set; }
     public bool StealthMode { get; set; }
     public bool ReviewProfileOnEntry { get; set; }
     public bool AllowTranscriptSplitting { get; set; }

@@ -37,7 +37,7 @@ internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provi
     public abstract AnswerLength Length { get; }
 
     /// <summary>Only the final answer goes to <paramref name="stream"/>. Intermediate notes are not shown.</summary>
-    public abstract Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
+    public abstract Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                           AnswerStream? stream, CancellationToken cancellation);
 
     public static string DefaultModel(ApiProvider provider) => provider == ApiProvider.Gemini
@@ -56,7 +56,7 @@ internal sealed class ScreenshotAnalysis(Screenshot image, ApiProvider provider,
 {
     public override AnswerLength Length => length;
 
-    public override Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
+    public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                            AnswerStream? stream, CancellationToken cancellation) =>
-        client.AnalyzeAsync(image.Jpeg, question, instruction, Model, key, cancellation, new(length, stream));
+        client.AnalyzeAsync(image.Jpeg, question, instruction, model, key, cancellation, new(length, stream));
 }

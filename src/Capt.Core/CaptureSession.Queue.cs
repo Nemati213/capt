@@ -3,7 +3,7 @@ namespace Capt.Core;
 // Session mutations and continuations run on the UI thread. Only the provider is serialized.
 public sealed partial class CaptureSession
 {
-    private sealed record PendingAnalysis(AnalysisRequest Job, Action? Starting, Guid? CopyProfile)
+    private sealed record PendingAnalysis(AnalysisRequest Job, Action? Starting, Guid? CopyProfile, string? FallbackModel)
     {
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -105,7 +105,7 @@ public sealed partial class CaptureSession
         RaiseResult();
     }
 
-    private Task EnqueueAnalysis(AnalysisRequest job, Action? starting = null)
+    private Task EnqueueAnalysis(AnalysisRequest job, Action? starting = null, string? fallbackModel = null)
     {
         if (_stopping) return Task.CompletedTask;
         if (job is TranscriptAnalysis text &&
@@ -127,7 +127,7 @@ public sealed partial class CaptureSession
             if (job is not BufferAnalysis { Pending: not null }) ReleaseRetry(keep: job);
         }
         var profile = _settings.Current.ActiveProfile;
-        var item = new PendingAnalysis(job, starting, IsStealthEnabled && profile.CopyAnswers ? profile.Id : null);
+        var item = new PendingAnalysis(job, starting, IsStealthEnabled && profile.CopyAnswers ? profile.Id : null, fallbackModel);
         _waiting.Enqueue(item);
         if (_draining || IsUpdatingKey || _captureActivity is not null) RaiseActivity();
         else StartWaiting();
@@ -214,7 +214,7 @@ public sealed partial class CaptureSession
                 {
                     if (item.Job is BufferAnalysis { Pending: not null } marked &&
                         !await WaitForMarkAsync(marked)) continue;
-                    await RunAnalysisAsync(item.Job, item.Starting);
+                    await RunAnalysisAsync(item.Job, item.Starting, item.FallbackModel);
                 }
                 catch (Exception error)
                 {

@@ -162,6 +162,8 @@ public class SettingsStoreTests
             store.Update(settings =>
             {
                 settings.OpenRouterModel = "m";
+                settings.OpenRouterFallbackModel = "router-backup";
+                settings.GeminiFallbackModel = "gemini-backup";
                 settings.StealthMode = true;
                 settings.EnableCaptureProtection = false;
                 settings.SystemPrompts.Prompts.Add(prompt);
@@ -172,6 +174,8 @@ public class SettingsStoreTests
             var reloaded = new JsonSettingsStore(path).Current;
             Assert.Equal(ApiProvider.Gemini, reloaded.Provider);
             Assert.Equal("m", reloaded.OpenRouterModel);
+            Assert.Equal("router-backup", reloaded.OpenRouterFallbackModel);
+            Assert.Equal("gemini-backup", reloaded.GeminiFallbackModel);
             Assert.True(reloaded.StealthMode);
             Assert.False(reloaded.EnableCaptureProtection);
             Assert.Equal(prompt.Id, reloaded.SystemPrompts.ActiveId);
@@ -182,6 +186,8 @@ public class SettingsStoreTests
             Assert.True(legacy.EnableCaptureProtection);
             Assert.Equal(ApiProvider.OpenRouter, legacy.Provider);
             Assert.Equal("legacy-model", legacy.OpenRouterModel);
+            Assert.Null(legacy.OpenRouterFallbackModel);
+            Assert.Null(legacy.GeminiFallbackModel);
 
             File.WriteAllText(path, "{ broken");
             Assert.False(new JsonSettingsStore(path).Current.StealthMode);

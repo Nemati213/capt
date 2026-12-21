@@ -9,6 +9,7 @@ public class RequestValidationTests
     private sealed class Transport : HttpMessageHandler
     {
         internal int Lookups, Posts;
+        internal HttpStatusCode Status = HttpStatusCode.OK;
         internal string? Payload;
         internal string Catalog = """
             {"data":[
@@ -32,7 +33,7 @@ public class RequestValidationTests
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal("test-key", request.Headers.Authorization?.Parameter);
             Payload = await request.Content!.ReadAsStringAsync(token);
-            return new(HttpStatusCode.OK)
+            return new(Status)
             {
                 Content = new StringContent("""{"choices":[{"message":{"content":"готово"}}]}""")
             };
@@ -71,6 +72,35 @@ public class RequestValidationTests
         await client.AnalyzeAsync([2], "", null, "test/vision", "test-key");
         Assert.Equal(2, http.Lookups);
         Assert.Equal(2, http.Posts);
+    }
+
+    [Theory]
+    [InlineData(ApiProvider.OpenRouter, "test/text", "test/vision")]
+    [InlineData(ApiProvider.Gemini, "gemini-embedding-001", "gemini-2.5-flash")]
+    public async Task FallbackChecksVisionBeforeUploadingAndChangesOnlyWireModel(
+        ApiProvider provider, string invalid, string valid)
+    {
+        var http = new Transport { Status = HttpStatusCode.TooManyRequests };
+        var connection = new ProviderConnection(new FakeKeyStore("test-key"), new ChatCompletionClient(http, provider));
+        var settings = new MemorySettingsStore(new AppSettings { Provider = provider });
+        var session = new CaptureSession(settings, connection, connection, new FakeCapture(), new FakePicker());
+        session.FallbackModel = invalid;
+        await session.CaptureAsync(false);
+        await session.FlushAsync(session.ManualTarget, () => { });
+        var original = http.Payload!;
+        Assert.Contains(session.Model, original);
+        Assert.Equal(1, http.Posts);
+        http.Status = HttpStatusCode.OK;
+        await session.RetryWithFallbackAsync(_ => true);
+        Assert.Equal(1, http.Posts);
+        Assert.True(session.CanRetryAnalysis);
+        Assert.Empty(session.Buffer.Screenshots);
+        session.FallbackModel = valid;
+        await session.RetryWithFallbackAsync(_ => true);
+        Assert.Equal(2, http.Posts);
+        Assert.Equal(original.Replace(session.Model, valid), http.Payload);
+        Assert.Equal(valid, session.Result?.Model);
+        Assert.Equal("готово", session.Answer);
     }
 
     [Fact]

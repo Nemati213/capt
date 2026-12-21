@@ -34,6 +34,8 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     internal const int PartSize = 12_000;
     private readonly string _snapshot = transcript;
     internal bool AfterStop { get; } = afterStop;
+    internal bool MaySplit => Target.AllowSplitting && _snapshot.Length > PartSize;
+    private TranscriptAnalysis? _alternate;
     private List<string>? _parts;
 
     // A final analysis is a separate opt-in, even when it happens to match a live snapshot.
@@ -46,11 +48,19 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
 
     public override AnswerLength Length => Target.Length;
 
-    public override async Task<string> RunAsync(IAnalysisClient client, string key, Action<string> report,
+    public override async Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                                 AnswerStream? stream, CancellationToken cancellation)
     {
+        // Each model resumes its own notes. Never mix generated text across models.
+        if (MaySplit && model != Model)
+        {
+            if (_alternate?.Model != model)
+                _alternate = new TranscriptAnalysis(_snapshot, Target with { Model = model },
+                    ((AnalysisSource.Transcript)Source).Recording, FromProfile, AfterStop);
+            return await _alternate.RunAsync(client, key, model, report, stream, cancellation);
+        }
         _parts ??= Target.AllowSplitting ? Split(_snapshot) : [_snapshot];
-        var (_, model, instruction) = Target;
+        var instruction = Target.Instruction;
         while (_parts.Count > 1)
         {
             var source = _round == 0 ? "расшифровки" : "промежуточных заметок";

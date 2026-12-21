@@ -16,6 +16,12 @@ public class OutputRouterTests
         public void Hide() => Text = null;
     }
 
+    private static async Task Until(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 200 && !condition(); attempt++) await Task.Delay(10);
+        Assert.True(condition());
+    }
+
     [Theory]
     [InlineData(TextDestination.Window)]
     [InlineData(TextDestination.Taskbar)]
@@ -207,7 +213,8 @@ public class OutputRouterTests
         };
 
         var capture = session.CaptureAsync(false);
-        await Dispatcher.Yield(DispatcherPriority.Background);
+        // The key loads asynchronously, so the first part may take more than one dispatcher turn.
+        await Until(() => streamed.Count > 0);
 
         Assert.Equal(["Часть ответа"], streamed);
         Assert.Equal(TextDestination.Window, router.StreamTarget);
@@ -248,7 +255,7 @@ public class OutputRouterTests
         try
         {
             var capture = session.CaptureAsync(false);
-            await Dispatcher.Yield(DispatcherPriority.Background);
+            await Until(() => (target == TextDestination.Overlay ? answer.Text : button.ScrollingText) is not null);
 
             var shown = target == TextDestination.Overlay ? answer.Text : button.ScrollingText;
             Assert.Equal("ИИ по снимку · Первая часть", shown);

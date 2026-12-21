@@ -13,7 +13,7 @@ namespace Capt.App.Tests;
 /// The model comes from CAPT_LIVE_MODEL, then from Capt's settings.
 /// Only synthetic text and a generated gradient are sent. The key is never printed.
 /// </summary>
-public class LiveProviderTests(ITestOutputHelper output)
+public partial class LiveProviderTests(ITestOutputHelper output)
 {
     private static bool Enabled => Environment.GetEnvironmentVariable("CAPT_LIVE_OPENROUTER") == "1";
 
@@ -101,7 +101,7 @@ public class LiveProviderTests(ITestOutputHelper output)
         Assert.True(reaction < TimeSpan.FromSeconds(2), "Чтение потока не прервалось после остановки.");
     }
 
-    /// <summary>Passes the real response through and breaks the connection after a number of bytes.</summary>
+    /// <summary>Passes the real response through and breaks the connection a number of bytes after answer text appears.</summary>
     private sealed class BreakingHandler(int bytes) : DelegatingHandler(new SocketsHttpHandler { UseCookies = false })
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -116,17 +116,27 @@ public class LiveProviderTests(ITestOutputHelper output)
         }
     }
 
-    private sealed class BreakingStream(Stream inner, int limit) : Stream
+    private sealed partial class BreakingStream(Stream inner, int after) : Stream
     {
-        private int _read;
+        private readonly System.Text.StringBuilder _seen = new();
+        private int? _left;
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
         {
-            if (_read >= limit) throw new IOException("Соединение разорвано тестом.");
-            var count = await inner.ReadAsync(buffer[..Math.Min(buffer.Length, limit - _read)], token);
-            _read += count;
+            if (_left <= 0) throw new IOException("Соединение разорвано тестом.");
+            var count = await inner.ReadAsync(_left is { } left ? buffer[..Math.Min(buffer.Length, left)] : buffer, token);
+            if (_left is not null) _left -= count;
+            else
+            {
+                // Service events come first. Start counting once a part with answer text has passed.
+                _seen.Append(System.Text.Encoding.UTF8.GetString(buffer.Span[..count]));
+                if (ContentPart().IsMatch(_seen.ToString())) _left = after;
+            }
             return count;
         }
+
+        [System.Text.RegularExpressions.GeneratedRegex("\"content\":\"[^\"]")]
+        private static partial System.Text.RegularExpressions.Regex ContentPart();
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token) =>
             ReadAsync(buffer.AsMemory(offset, count), token).AsTask();
@@ -151,7 +161,7 @@ public class LiveProviderTests(ITestOutputHelper output)
     public async Task BrokenConnectionKeepsTheReceivedText()
     {
         if (!Enabled) return;
-        var client = new ChatCompletionClient(new BreakingHandler(1500), ApiProvider.OpenRouter);
+        var client = new ChatCompletionClient(new BreakingHandler(1000), ApiProvider.OpenRouter);
         var stream = new AnswerStream();
 
         var error = await Assert.ThrowsAsync<ProviderException>(() => client.AnalyzeTextAsync(

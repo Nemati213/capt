@@ -31,6 +31,18 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="16,14,16,0">
 
+        <Border Style="{StaticResource Group}" Margin="0,0,0,12">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="CloudCheckButton" Content="С запросом к ИИ" Click="OnCheck" />
+                    <Button DockPanel.Dock="Right" x:Name="CheckButton" Content="Без сети" Margin="0,0,8,0" Click="OnCheck" />
+                    <TextBlock Style="{StaticResource GroupTitle}" VerticalAlignment="Center" Text="Проверка готовности" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="Capt проверит клавиши, наличие ключа и распознавание речи. Для проверки модели он отправит тестовую картинку. Запрос может быть платным." />
+                <TextBlock x:Name="CheckReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </Border>
         <TextBlock Style="{StaticResource GroupTitle}" Text="Провайдер" />
 
         <Border Style="{StaticResource Group}">

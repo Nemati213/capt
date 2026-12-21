@@ -849,6 +849,96 @@ public class WindowRenderTests
     });
 
     [Fact]
+    public Task CheckButtonProbesSyntheticImageShortcutsAndLocalWorker() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession();
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings),
+            new GlobalShortcuts(new TestHotkeys()));
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            Render(window, "check-ready.png");
+            window.CloudCheckButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            for (var i = 0; i < 700 && window.CloudCheckButton.Content as string == "Отменить"; i++)
+                await Task.Delay(100);
+            var report = window.CheckReport.Text;
+            Assert.Contains("Клавиши", report);
+            Assert.Contains("ответ за", report);
+            Assert.Contains("Silero", report);
+            Assert.Null(session.Result);
+            Render(window, "check-ready.png");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task LocalCheckReportsBusyKeysAndSkipsSpeechDuringRecording() => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, client) = CreateSession(stealth: true);
+        settings.Current.Shortcuts[ShortcutCommand.For(CaptAction.ToggleRecording)] = new(ShortcutKey.F9);
+        var fake = new FakeRecording();
+        var recording = new RecordingSession(fake.Start, listSources: () => [FakeRecording.Source], settings: settings);
+        var window = new SettingsWindow(session, settings, recording, new GlobalShortcuts(new TestHotkeys()))
+            { Width = 490, Height = 420 };
+        var contacted = false;
+        client.Stream = (_, _) => { contacted = true; return Task.FromResult("OK"); };
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            recording.Configure(FakeRecording.Source, "ru");
+            await recording.ToggleAsync();
+            Render(window, "check-local.png");
+            window.CheckButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            for (var i = 0; i < 100 && !window.CloudCheckButton.IsEnabled; i++) await Task.Delay(50);
+            Assert.Contains("F9", window.CheckReport.Text);
+            Assert.Contains("не проверялся", window.CheckReport.Text);
+            Assert.Contains("пропущено", window.CheckReport.Text);
+            Assert.False(contacted);
+            Assert.Equal(0, fake.Stops);
+            Render(window, "check-local.png");
+        }
+        finally
+        {
+            await recording.FinishAsync();
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData("hide")]
+    [InlineData("model")]
+    [InlineData("button")]
+    public Task CheckButtonDiscardsLateResponse(string reason) => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, client) = CreateSession();
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings),
+            new GlobalShortcuts(new TestHotkeys()));
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<string>();
+        client.Stream = (_, token) => { started.SetResult(token); return late.Task; };
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            Render(window, "check-start.png");
+            window.CloudCheckButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (reason == "hide") window.Hide();
+            else if (reason == "model") session.Model = "new-model";
+            else window.CloudCheckButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            late.SetResult("late");
+            for (var i = 0; i < 100 && !window.CheckButton.IsEnabled; i++) await Task.Delay(50);
+            Assert.True(token.IsCancellationRequested);
+            Assert.True(window.CheckButton.IsEnabled);
+            Assert.Empty(window.CheckReport.Text);
+            Assert.Null(session.Result);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public async Task SettingsAndGuide()
     {
         await UiThread.Run(async () =>

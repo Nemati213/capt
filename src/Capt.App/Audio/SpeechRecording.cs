@@ -32,13 +32,29 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
     private IReadOnlyList<TranscriptLine>? _final;
     public IReadOnlyList<TranscriptLine> Lines => _final ?? live.Lines;
 
+    private static RemotePhraseRecognizer CreateWorker(SpeechModels models, TimeSpan? loadTimeout = null) =>
+        new(Executable, ["--speech-worker", "--turbo", models.Whisper.TurboPath, "--small", models.Whisper.SmallPath],
+            loadTimeout);
+
+    internal static async Task<string> ProbeAsync(CancellationToken cancellation)
+    {
+        var models = SpeechModels.LoadPaths(Path.GetDirectoryName(Executable)!);
+        using var vad = new SileroVad(models.VadPath);
+        var probability = vad.Probability(new float[PhraseSegmenter.FrameSize]);
+        if (probability is not (>= 0 and <= 1)) throw new InvalidDataException();
+        cancellation.ThrowIfCancellationRequested();
+        using var worker = CreateWorker(models, TimeSpan.FromSeconds(45));
+        await worker.StartAsync().WaitAsync(cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        await worker.TranscribeAsync(new float[16000], "ru", cancellation).ConfigureAwait(false);
+        return worker.Backend;
+    }
+
     public static async Task<ISpeechRecording> StartAsync(AudioSource source, string language, string file,
                                                           Action<TranscriptLine> onLine, Action<Exception> onError)
     {
         var models = SpeechModels.LoadPaths(Path.GetDirectoryName(Executable)!);
-        var recognizer = new RemotePhraseRecognizer(Executable,
-            ["--speech-worker", "--turbo", models.Whisper.TurboPath,
-             "--small", models.Whisper.SmallPath]);
+        var recognizer = CreateWorker(models);
         var queue = new TranscriptionQueue(recognizer);
         LiveTranscriber? live = null;
         try

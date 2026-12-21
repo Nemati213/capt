@@ -19,6 +19,7 @@ internal partial class SettingsWindow : CaptWindow
         _session = session;
         _settings = settings;
         _recording = recording;
+        _shortcuts = shortcuts;
         InitializeComponent();
         DataContext = session;
         ProviderPicker.ItemsSource = Enum.GetValues<ApiProvider>();
@@ -37,6 +38,7 @@ internal partial class SettingsWindow : CaptWindow
         {
             if (!(bool)e.NewValue)
             {
+                StopCheck();
                 Hotkeys.Discard();
                 return;
             }
@@ -49,6 +51,7 @@ internal partial class SettingsWindow : CaptWindow
     
     private void RefreshShortcuts()
     {
+        StopCheck();
         PrivacyHint.Text = $"{_settings.Current.Shortcuts.Label(CaptAction.HideContent)} скрывает окна до возобновления показа в трее. " +
             "Защита Windows работает не со всеми способами захвата.";
         _session.RefreshShortcutHints();
@@ -64,6 +67,8 @@ internal partial class SettingsWindow : CaptWindow
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(CaptureSession.Provider) or nameof(CaptureSession.Model)
+            or nameof(CaptureSession.DraftApiKey) or nameof(CaptureSession.IsUpdatingKey)) StopCheck();
         switch (e.PropertyName)
         {
             case nameof(CaptureSession.SystemPrompts) or nameof(CaptureSession.ActiveSystemPrompt):

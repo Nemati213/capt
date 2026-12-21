@@ -162,9 +162,8 @@ public class KeyboardCaptureTests(ITestOutputHelper output)
     {
         var privacy = WindowPrivacy.Current;
         var wasEnabled = privacy.Enabled;
-        var (session, settings, _) = WindowRenderTests.CreateSession(stealth: true);
-        using var button = new StatusButton(session, settings);
-        using var feedback = new CommandFeedbackPresenter(settings, button);
+        var (_, settings, _) = WindowRenderTests.CreateSession();
+        using var feedback = new CommandFeedbackPresenter(settings);
         settings.Current.CommandFeedback = CommandFeedback.Notification;
         Window? backdrop = null;
         try

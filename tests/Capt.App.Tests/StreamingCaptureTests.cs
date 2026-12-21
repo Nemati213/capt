@@ -17,10 +17,10 @@ public class StreamingCaptureTests
     [DisplayAffinityTheory]
     [InlineData(TextDestination.Window, true)]
     [InlineData(TextDestination.Overlay, true)]
-    [InlineData(TextDestination.Taskbar, true)]
+    [InlineData(TextDestination.CursorCard, true)]
     [InlineData(TextDestination.Window, false)]
     [InlineData(TextDestination.Overlay, false)]
-    [InlineData(TextDestination.Taskbar, false)]
+    [InlineData(TextDestination.CursorCard, false)]
     public Task StreamedPartsFollowProtectionAndStayHiddenAfterHideContent(TextDestination target, bool protect) =>
         UiThread.Run(async () =>
     {
@@ -33,19 +33,19 @@ public class StreamingCaptureTests
         settings.Current.AnswerOutput.HideFullScreen = false;
         var recording = new RecordingSession(new FakeRecording().Start, settings: settings,
             listSources: () => [FakeRecording.Source]);
-        using var button = new StatusButton(session, settings, TimeSpan.FromMinutes(1));
-        var buttonWindow = new StatusButtonWindow(button, session, () => { });
+        settings.Current.ActiveProfile.ShowAnswers = AnswerVisibility.Streaming;
+        settings.Current.EnableCaptureProtection = protect;
+        using var indicator = new CursorIndicator(session, recording, settings);
         using var router = new OutputRouter(session, recording, settings);
         router.SetDestination(false, target);
         using var lineView = new AnswerLineView(settings);
         using var liveView = new AnswerLineView(settings, live: true);
         var line = new StealthAnswerLine(lineView, settings, scrollStep: TimeSpan.FromMinutes(1));
-        using var display = new ProfileDisplay(router, recording, settings, button, line, liveView);
+        using var display = new ProfileDisplay(router, recording, settings, line, liveView);
         privacy.Changed += Follow;
         void Follow()
         {
             router.SetHidden(privacy.Hidden);
-            buttonWindow.Refresh();
         }
         AnswerStream? live = null;
         var release = new TaskCompletionSource<string>();
@@ -58,21 +58,37 @@ public class StreamingCaptureTests
         Window? Shown() => target switch
         {
             TextDestination.Window => display.Window,
-            TextDestination.Overlay => lineView.Window,
-            _ => buttonWindow
+            _ => lineView.Window
         };
         bool HasText() => target switch
         {
             TextDestination.Window => display.Window?.Transcript.Text.Contains("Тестовая часть") == true,
-            TextDestination.Overlay => line.IsGrowing,
-            _ => button.ScrollingText?.Contains("Тестовая часть") == true
+            _ => line.IsGrowing
         };
         Task? capture = null;
         try
         {
             privacy.SetProtection(protect);
             capture = session.CaptureAsync(false);
+            await Until(() => session.StreamingAnswer is not null);
+            if (!protect)
+            {
+                Assert.Null(Shown());
+                Assert.Null(indicator.Window);
+                release.SetResult("Готово");
+                await capture;
+                router.ShowAnswer();
+                Assert.Null(Shown());
+                Assert.Null(indicator.Window);
+                return;
+            }
             await Until(HasText);
+            var dot = Assert.IsType<Window>(indicator.Window);
+            Assert.True(dot.IsVisible);
+            Assert.False(dot.ShowInTaskbar);
+            Assert.False(dot.ShowActivated);
+            Assert.True(GetWindowDisplayAffinity(new WindowInteropHelper(dot).Handle, out var dotAffinity));
+            Assert.Equal(WdaExcludeFromCapture, dotAffinity);
             var window = Assert.IsAssignableFrom<Window>(Shown());
             var hwnd = new WindowInteropHelper(window).Handle;
             Assert.True(window.IsVisible);
@@ -84,7 +100,7 @@ public class StreamingCaptureTests
             await Task.Delay(100);
             Assert.False(window.IsVisible);
             Assert.False(line.IsVisible);
-            Assert.Null(button.ScrollingText);
+            Assert.False(dot.IsVisible);
 
             release.SetResult("Тестовая часть ответа и конец.");
             await capture;
@@ -102,7 +118,6 @@ public class StreamingCaptureTests
             try
             {
                 display.Window?.Close();
-                buttonWindow.Close();
             }
             finally
             {

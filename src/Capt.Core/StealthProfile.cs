@@ -1,6 +1,44 @@
 namespace Capt.Core;
 
-public enum TextDestination { Hidden, Window, Overlay, Taskbar }
+public enum TextDestination { Hidden, Window, Overlay, Taskbar, CursorCard } // Taskbar is reserved for old settings.
+public enum AnswerVisibility { Manual, Timed, Streaming, UntilHidden }
+public enum SignalColor { Yellow, Green, Red, Blue, White, Mint, Pink, Orange }
+
+public sealed class CursorSettings
+{
+    public bool Enabled { get; set; } = true;
+    public int Size { get; set; } = 9;
+    public int OffsetX { get; set; } = 16;
+    public int OffsetY { get; set; } = 20;
+    public int Opacity { get; set; } = 10;
+    public SignalColor Waiting { get; set; } = SignalColor.Yellow;
+    public SignalColor Ready { get; set; } = SignalColor.Green;
+    public SignalColor Error { get; set; } = SignalColor.Red;
+    public SignalColor Recording { get; set; } = SignalColor.Blue;
+    public SignalColor Brief { get; set; } = SignalColor.White;
+    public int ReadySeconds { get; set; } = 2;
+    public int ErrorSeconds { get; set; } = 3;
+    public int RecordingSeconds { get; set; } = 1;
+    public int SnapshotMilliseconds { get; set; } = 500;
+
+    internal void Normalize()
+    {
+        Size = Math.Clamp(Size, 4, 20);
+        OffsetX = Math.Clamp(OffsetX, -60, 60);
+        OffsetY = Math.Clamp(OffsetY, -60, 60);
+        Opacity = Math.Clamp(Opacity, 1, 10);
+        if (!Enum.IsDefined(Waiting)) Waiting = SignalColor.Yellow;
+        if (!Enum.IsDefined(Ready)) Ready = SignalColor.Green;
+        if (!Enum.IsDefined(Error)) Error = SignalColor.Red;
+        if (!Enum.IsDefined(Recording)) Recording = SignalColor.Blue;
+        if (!Enum.IsDefined(Brief)) Brief = SignalColor.White;
+        ReadySeconds = Math.Clamp(ReadySeconds, 1, 10);
+        ErrorSeconds = Math.Clamp(ErrorSeconds, 1, 10);
+        RecordingSeconds = Math.Clamp(RecordingSeconds, 1, 10);
+        SnapshotMilliseconds = Math.Clamp(SnapshotMilliseconds, 100, 3000) / 100 * 100;
+    }
+}
+
 public enum TextTint { Automatic, White, Mint, Amber, Sky, Rose }
 public enum AfterStopAction { SaveOnly, SaveAndAnalyze }
 
@@ -18,8 +56,7 @@ public sealed class TextOutputSettings
     public int? FontSize { get; set; }
 
     public int Size(int fallback) => FontSize is >= 10 and <= 18 ? FontSize.Value : fallback;
-    public double Alpha(bool taskbar = false) =>
-        ((taskbar ? StatusItemOpacityStep : TextOpacity) is >= 1 and <= 10 and int value ? value : 10) / 10.0;
+    public double Alpha() => (TextOpacity is >= 1 and <= 10 and int value ? value : 10) / 10.0;
 
     public AnswerCorner Placement() =>
         Enum.TryParse<AnswerCorner>(Corner, true, out var corner) && Enum.IsDefined(corner)
@@ -27,6 +64,11 @@ public sealed class TextOutputSettings
 
     internal void Normalize(TextDestination fallback)
     {
+        if (Destination == TextDestination.Taskbar)
+        {
+            Destination = TextDestination.Overlay;
+            TextOpacity ??= StatusItemOpacityStep;
+        }
         if (!Enum.IsDefined(Destination)) Destination = fallback;
         if (!Enum.IsDefined(Tint)) Tint = TextTint.Automatic;
         if (FontSize is < 10 or > 18) FontSize = null;
@@ -57,8 +99,12 @@ public sealed class StealthProfile
     }
     public ApiProvider? TranscriptProvider { get; set; }
     public string? TemplateId { get; set; }
+    public AnswerVisibility ShowAnswers { get; set; }
+    public int AnswerSeconds { get; set; } = 10;
+    public bool CopyAnswers { get; set; }
+    public CursorSettings Cursor { get; set; } = new();
     public TextOutputSettings TranscriptOutput { get; set; } = new();
-    public TextOutputSettings AnswerOutput { get; set; } = new() { Destination = TextDestination.Taskbar };
+    public TextOutputSettings AnswerOutput { get; set; } = new() { Destination = TextDestination.Overlay };
 
     internal void Normalize()
     {
@@ -69,9 +115,14 @@ public sealed class StealthProfile
         if (TranscriptProvider is null || TemplateId is null || !Enum.IsDefined(AfterStop))
             AfterStop = AfterStopAction.SaveOnly;
         TranscriptOutput ??= new();
-        AnswerOutput ??= new() { Destination = TextDestination.Taskbar };
+        AnswerOutput ??= new() { Destination = TextDestination.Overlay };
         TranscriptOutput.Normalize(TextDestination.Hidden);
-        AnswerOutput.Normalize(TextDestination.Taskbar);
-        if (AnswerOutput.Destination == TextDestination.Hidden) AnswerOutput.Destination = TextDestination.Taskbar;
+        AnswerOutput.Normalize(TextDestination.Overlay);
+        if (TranscriptOutput.Destination == TextDestination.CursorCard) TranscriptOutput.Destination = TextDestination.Hidden;
+        if (!Enum.IsDefined(ShowAnswers)) ShowAnswers = AnswerVisibility.Manual;
+        AnswerSeconds = Math.Clamp(AnswerSeconds, 1, 120);
+        Cursor ??= new();
+        Cursor.Normalize();
+        if (AnswerOutput.Destination == TextDestination.Hidden) AnswerOutput.Destination = TextDestination.Overlay;
     }
 }

@@ -249,6 +249,7 @@ public sealed class StealthAnswerLine
     private long _pinDeadline;
     private CancellationTokenSource? _scroll;
     private bool _growing;
+    private bool _open;
 
     public StealthAnswerLine(IAnswerLineView view, ISettingsStore settings, TimeSpan? pinDuration = null,
                              TimeSpan? pinExtension = null, TimeSpan? scrollStep = null)
@@ -263,7 +264,7 @@ public sealed class StealthAnswerLine
     /// <summary>Raised with true when the line gets pinned and false when the pin ends.</summary>
     public event Action<bool>? PinChanged;
 
-    public bool IsPinned => _pin is not null;
+    public bool IsPinned => _open || _pin is not null;
     public bool IsVisible => _isPreviewHeld || IsPinned;
     public int CurrentLine => _line;
     public bool IsScrolling => _scroll is not null;
@@ -285,6 +286,18 @@ public sealed class StealthAnswerLine
     {
         _isPreviewHeld = false;
         if (!IsPinned) _view.Hide();
+    }
+
+    // A profile output lives until the router closes it. Only the legacy pin uses a deadline.
+    public bool Open(string answer, bool growing, bool automatic)
+    {
+        Dismiss();
+        if (!Show(answer)) return false;
+        _open = true;
+        _growing = growing;
+        PinChanged?.Invoke(true);
+        if (automatic) StartScrolling();
+        return true;
     }
 
     public void TogglePin(string answer)
@@ -400,9 +413,10 @@ public sealed class StealthAnswerLine
     private void EndPin()
     {
         _growing = false;
-        if (_pin is { } pin)
+        if (IsPinned)
         {
-            pin.Cancel();
+            _open = false;
+            _pin?.Cancel();
             _pin = null;
             PinChanged?.Invoke(false);
         }

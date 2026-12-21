@@ -20,15 +20,16 @@ internal partial class SettingsWindow
         TextProvider.ItemsSource = Enum.GetValues<ApiProvider>();
         TextTemplate.ItemsSource = _session.TranscriptTemplates;
         ScreenshotLimitPicker.ItemsSource = Enumerable.Range(1, StealthProfile.MaxScreenshotLimit);
-        var targets = new Dictionary<TextDestination, string>
+        LiveTarget.ItemsSource = OutputRouter.Targets(true).ToDictionary(d => d, AppController.DestinationTitle);
+        AnswerTarget.ItemsSource = OutputRouter.Targets(false).ToDictionary(d => d, AppController.DestinationTitle);
+        AnswerMode.ItemsSource = new Dictionary<AnswerVisibility, string>
         {
-            [TextDestination.Hidden] = "Не показывать",
-            [TextDestination.Window] = "Окно",
-            [TextDestination.Overlay] = "Строка поверх окон",
-            [TextDestination.Taskbar] = "Панель задач"
+            [AnswerVisibility.Manual] = "Только по команде",
+            [AnswerVisibility.Timed] = "После готовности на время",
+            [AnswerVisibility.Streaming] = "С начала генерации до скрытия",
+            [AnswerVisibility.UntilHidden] = "После готовности до скрытия"
         };
-        LiveTarget.ItemsSource = targets;
-        AnswerTarget.ItemsSource = targets.Where(t => t.Key != TextDestination.Hidden).ToArray();
+        AnswerDuration.ItemsSource = Enumerable.Range(1, 120);
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshProfile(); };
         RefreshRecording();
         RefreshProfile();
@@ -68,6 +69,11 @@ internal partial class SettingsWindow
             TextTemplate.SelectedValue = profile.TemplateId ?? _session.SelectedTemplate.Id;
             LiveTarget.SelectedValue = profile.TranscriptOutput.Destination;
             AnswerTarget.SelectedValue = profile.AnswerOutput.Destination;
+            AnswerMode.SelectedValue = profile.ShowAnswers;
+            AnswerDuration.SelectedItem = profile.AnswerSeconds;
+            AnswerDuration.IsEnabled = profile.ShowAnswers == AnswerVisibility.Timed;
+            CopyAnswers.IsChecked = profile.CopyAnswers;
+            CursorEditor.LoadProfile(_settings);
             HideFullScreenBox.IsChecked = profile.AnswerOutput.HideFullScreen;
             LoadStyles(profile);
         }
@@ -144,10 +150,15 @@ internal partial class SettingsWindow
     private void OnOutputChanged(object sender, RoutedEventArgs e)
     {
         if (_readingProfile || LiveTarget.SelectedValue is not TextDestination live ||
-            AnswerTarget.SelectedValue is not TextDestination answer) return;
+            AnswerTarget.SelectedValue is not TextDestination answer ||
+            AnswerMode.SelectedValue is not AnswerVisibility mode || AnswerDuration.SelectedItem is not int seconds) return;
         _settings.Update(settings =>
         {
             var profile = settings.ActiveProfile;
+            profile.ShowAnswers = mode;
+            profile.AnswerSeconds = seconds;
+            profile.CopyAnswers = CopyAnswers.IsChecked == true;
+            AnswerDuration.IsEnabled = mode == AnswerVisibility.Timed;
             profile.TranscriptOutput.Destination = live;
             profile.AnswerOutput.Destination = answer;
             profile.AnswerOutput.HideFullScreen = HideFullScreenBox.IsChecked == true;

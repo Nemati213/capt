@@ -16,14 +16,12 @@ namespace Capt.App.UI;
 internal sealed class CommandFeedbackPresenter : IDisposable
 {
     private readonly ISettingsStore _settings;
-    private readonly StatusButton _button;
     private readonly WindowPrivacy _privacy;
     private FeedbackToast? _toast;
 
-    public CommandFeedbackPresenter(ISettingsStore settings, StatusButton button, WindowPrivacy? privacy = null)
+    public CommandFeedbackPresenter(ISettingsStore settings, WindowPrivacy? privacy = null)
     {
         _settings = settings;
-        _button = button;
         _privacy = privacy ?? WindowPrivacy.Current;
         _privacy.Changed += OnPrivacyChanged;
     }
@@ -33,18 +31,14 @@ internal sealed class CommandFeedbackPresenter : IDisposable
 
     public void Report(string? text, bool error = false)
     {
-        if (string.IsNullOrWhiteSpace(text) || _privacy.Hidden) return;
+        if (_settings.Current.StealthMode || string.IsNullOrWhiteSpace(text) || _privacy.Hidden) return;
         var mode = _settings.Current.CommandFeedback;
         if (mode == CommandFeedback.Off || (mode == CommandFeedback.ErrorsOnly && !error)) return;
-        if (mode == CommandFeedback.Taskbar)
-        {
-            if (_button.ShowNotice(text)) { LastShown = text; return; }
-            // Outside Stealth Mode, or while the button reads an answer or phrases: only errors fall back.
-            if (!error) return;
-        }
         _toast ??= new FeedbackToast();
         if (_toast.Display(text, error)) LastShown = text;
     }
+
+    public void Dismiss() => _toast?.Dismiss();
 
     private void OnPrivacyChanged()
     {

@@ -243,10 +243,23 @@
                             <ui:TextStyleEditor x:Name="LiveStyle" Margin="0,0,4,0" />
                             <ui:TextStyleEditor x:Name="AnswerStyle" Margin="4,0,0,0" />
                         </UniformGrid>
-                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                   Text="Если выбрано одно место, новый ответ займёт его первым. Вернуться к расшифровке или предыдущему ответу можно из трея." />
+                        <TextBlock Text="Когда показывать ответ" Margin="0,12,0,4" />
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="сек." VerticalAlignment="Center" Margin="5,0,0,0" />
+                            <ComboBox DockPanel.Dock="Right" x:Name="AnswerDuration" Width="68" Margin="8,0,0,0"
+                                      AutomationProperties.Name="Время показа в секундах" SelectionChanged="OnOutputChanged" />
+                            <ComboBox x:Name="AnswerMode" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                      AutomationProperties.Name="Когда показывать ответ" SelectionChanged="OnOutputChanged" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Text="Новый ответ не заменит открытый. Переключайтесь между ответами горячими клавишами или через трей. Для показа текста и индикатора нужна защита от захвата." />
+                        <CheckBox x:Name="CopyAnswers" Margin="0,10,0,0" Click="OnOutputChanged"
+                                  Content="Копировать ответ в буфер обмена Windows" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Каждый готовый ответ заменит содержимое буфера, даже если ответ скрыт. Вставка — Ctrl+V. Другие приложения могут прочитать буфер." />
                         <CheckBox x:Name="HideFullScreenBox" Content="Скрывать строки поверх полноэкранных окон"
                                   Click="OnOutputChanged" Margin="0,10,0,0" />
+                        <ui:CursorEditor x:Name="CursorEditor" Margin="0,14,0,0" />
                     </StackPanel>
                 </Border>
             </StackPanel>

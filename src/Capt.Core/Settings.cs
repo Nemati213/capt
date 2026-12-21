@@ -134,7 +134,7 @@ public sealed class JsonSettingsStore : ISettingsStore
             var settings = root.Deserialize<AppSettings>(JsonOptions)!;
             // Recreate collections so a damaged file cannot leave nulls or a case-sensitive dictionary behind.
             settings.Shortcuts ??= new();
-            if (!Enum.IsDefined(settings.CommandFeedback)) settings.CommandFeedback = CommandFeedback.Notification;
+            if (settings.CommandFeedback == CommandFeedback.Taskbar || !Enum.IsDefined(settings.CommandFeedback)) settings.CommandFeedback = CommandFeedback.Notification;
             settings.SystemPrompts ??= new();
             settings.SystemPrompts.Prompts = (settings.SystemPrompts.Prompts ?? [])
                 .Where(prompt => prompt is not null).ToList();

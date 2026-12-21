@@ -34,8 +34,8 @@ public class GlobalShortcutsTests
         public bool CanShowAnswer { get; set; } = true;
         public GlobalShortcuts Shortcuts { get; }
 
-        public Rig(bool answerKeysEnabled = true, bool statusKeysEnabled = true) => Shortcuts = new GlobalShortcuts(
-            Platform, TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(10), answerKeysEnabled, statusKeysEnabled);
+        public Rig(bool answerKeysEnabled = true) => Shortcuts = new GlobalShortcuts(
+            Platform, TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(10), answerKeysEnabled);
 
         public void Start(bool stealth) => Shortcuts.Start(stealth, Actions.Add, stealthEvent =>
         {
@@ -158,7 +158,7 @@ public class GlobalShortcutsTests
     [Fact]
     public async Task StealthWithoutAnswerOrStatusKeysLeavesThemFree()
     {
-        var rig = new Rig(answerKeysEnabled: false, statusKeysEnabled: false);
+        var rig = new Rig(answerKeysEnabled: false);
         rig.Start(stealth: true);
         rig.Shortcuts.SetAnswerPinned(true);
         await Task.Delay(100); // Longer than the retry interval: nothing is retried.
@@ -166,7 +166,6 @@ public class GlobalShortcutsTests
         Assert.All(AnswerLineKeys.Concat(StatusKeys),
                    key => Assert.False(rig.Platform.Has(key), $"Ctrl+Alt+{key} is held."));
         Assert.Empty(rig.Shortcuts.Unavailable);
-        Assert.Null(rig.Shortcuts.MenuAnswerShortcut);
 
         // Capture shortcuts still work.
         rig.Tap(ShortcutKey.R);
@@ -176,7 +175,7 @@ public class GlobalShortcutsTests
     [Fact]
     public async Task AnswerLineKeysWithoutStatusKeys()
     {
-        var rig = new Rig(statusKeysEnabled: false);
+        var rig = new Rig();
         rig.Start(stealth: true);
         rig.Shortcuts.SetAnswerPinned(true);
         await Task.Delay(100);
@@ -185,7 +184,6 @@ public class GlobalShortcutsTests
         Assert.All(AnswerLineKeys, key => Assert.True(rig.Platform.Has(key), $"Ctrl+Alt+{key} is free."));
         Assert.All(StatusKeys, key => Assert.False(rig.Platform.Has(key), $"Ctrl+Alt+{key} is held."));
         Assert.Empty(rig.Shortcuts.Unavailable);
-        Assert.Null(rig.Shortcuts.MenuAnswerShortcut);
 
         rig.Tap(ShortcutKey.P);
         Assert.Contains(rig.Events, stealthEvent => stealthEvent is StealthEvent.TogglePin);
@@ -227,7 +225,7 @@ public class GlobalShortcutsTests
         Assert.False(rig.Platform.Has(ShortcutKey.Left)); // Arrows only during a chord.
         Assert.False(rig.Platform.Has(ShortcutKey.Semicolon)); // Only while pinned.
         Assert.Empty(rig.Shortcuts.Unavailable);
-        Assert.Equal("Ctrl+Alt+M", rig.Shortcuts.MenuAnswerShortcut);
+        Assert.False(rig.Platform.Has(ShortcutKey.M));
 
         rig.Shortcuts.SetStealthEnabled(false);
         Assert.True(rig.Platform.Has(ShortcutKey.T));
@@ -241,10 +239,10 @@ public class GlobalShortcutsTests
         rig.Start(stealth: true);
 
         rig.Tap(ShortcutKey.K);
-        rig.Tap(ShortcutKey.Comma);
+        Assert.False(rig.Platform.Has(ShortcutKey.Comma));
 
         Assert.Empty(rig.Actions);
-        Assert.Equal([new StealthEvent.Page(ShortcutDirection.Up), new StealthEvent.AdjustMenuOpacity(-1)], rig.Events);
+        Assert.Equal([new StealthEvent.Page(ShortcutDirection.Up)], rig.Events);
     }
 
     [Fact]
@@ -266,7 +264,6 @@ public class GlobalShortcutsTests
 
         Assert.Equal(
         [
-            new StealthEvent.AnswerShortcutPressed(),
             new StealthEvent.ShowAnswer(),
             new StealthEvent.Page(ShortcutDirection.Right),
             new StealthEvent.Page(ShortcutDirection.Left),
@@ -324,7 +321,24 @@ public class GlobalShortcutsTests
         await Task.Delay(150);
 
         Assert.False(rig.Shortcuts.IsChordActive);
+        Assert.Equal(new StealthEvent.HideAnswer(Tap: true), rig.Events[^1]);
+    }
+
+    [Fact]
+    public async Task AnswerTapHoldAndCancellationAreDistinct()
+    {
+        var rig = new Rig();
+        rig.Start(true);
+        rig.Tap(ShortcutKey.A);
+        Assert.Equal(new StealthEvent.HideAnswer(Tap: true), rig.Events[^1]);
+        rig.Press(ShortcutKey.A);
+        await Task.Delay(390);
+        rig.Release(ShortcutKey.A);
         Assert.Equal(new StealthEvent.HideAnswer(), rig.Events[^1]);
+        rig.Press(ShortcutKey.A);
+        rig.Shortcuts.CancelChord();
+        Assert.Equal(new StealthEvent.HideAnswer(), rig.Events[^1]);
+        rig.Shortcuts.Stop();
     }
 
     [Fact]
@@ -344,7 +358,6 @@ public class GlobalShortcutsTests
 
         Assert.Equal(
         [
-            new StealthEvent.AnswerShortcutPressed(),
             new StealthEvent.TogglePin(),
             new StealthEvent.ExtendPin(),
             new StealthEvent.ScrollAnswer()
@@ -361,24 +374,16 @@ public class GlobalShortcutsTests
 
         foreach (var key in new[]
                  {
-                     ShortcutKey.LeftBracket, ShortcutKey.RightBracket, ShortcutKey.Period, ShortcutKey.Minus,
-                     ShortcutKey.Equal, ShortcutKey.Digit9, ShortcutKey.Digit0, ShortcutKey.J
+                     ShortcutKey.LeftBracket, ShortcutKey.RightBracket, ShortcutKey.J
                  })
             rig.Tap(key);
-        rig.Tap(ShortcutKey.M);
+        Assert.False(rig.Platform.Has(ShortcutKey.M));
 
         Assert.Equal(
         [
             new StealthEvent.AdjustOpacity(-1),
             new StealthEvent.AdjustOpacity(1),
-            new StealthEvent.AdjustMenuOpacity(1),
-            new StealthEvent.AdjustMenuWidth(-1),
-            new StealthEvent.AdjustMenuWidth(1),
-            new StealthEvent.AdjustMenuSpeed(-1),
-            new StealthEvent.AdjustMenuSpeed(1),
             new StealthEvent.Page(ShortcutDirection.Down),
-            new StealthEvent.AnswerShortcutPressed(),
-            new StealthEvent.ToggleMenuAnswer()
         ], rig.Events);
     }
 
@@ -527,7 +532,7 @@ public class GlobalShortcutsTests
         rig.Tap(ShortcutKey.I);
         rig.Shortcuts.SetStealthEnabled(true);
         Assert.False(rig.Platform.Has(ShortcutKey.I));
-        rig.Tap(ShortcutKey.Comma);
+        Assert.False(rig.Platform.Has(ShortcutKey.Comma));
         var id = rig.Platform.Registered.Single(pair => pair.Value.Key == ShortcutKey.F6).Key;
         rig.Shortcuts.Handle(id, true);
         var arrow = rig.Platform.Registered.Single(pair => pair.Value.Key == ShortcutKey.Up);
@@ -535,7 +540,6 @@ public class GlobalShortcutsTests
         rig.Shortcuts.Handle(arrow.Key, true);
         rig.Shortcuts.Handle(id, false);
         Assert.Equal([CaptAction.Settings], rig.Actions);
-        Assert.Contains(new StealthEvent.AdjustMenuOpacity(-1), rig.Events);
         Assert.Contains(new StealthEvent.Page(ShortcutDirection.Up), rig.Events);
         Assert.False(rig.Shortcuts.IsChordActive);
         rig.Shortcuts.Stop();

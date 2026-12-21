@@ -26,9 +26,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private readonly TickerPresenter _ticker;
     private readonly AnswerLineView _answerLineView;
     private readonly StealthAnswerLine _answerLine;
-    private readonly StatusButton _statusButton;
-    private StatusButtonWindow? _statusWindow;
-    private ForegroundWatcher? _foreground;
+    private readonly CursorIndicator _indicator;
+    private bool _wasReading;
     private TrayIcon? _tray;
     private WorkspaceWindow? _workspace;
     private AnswerWindow? _answerWindow;
@@ -59,11 +58,15 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLineView = new AnswerLineView(_settings);
         _answerLine = new StealthAnswerLine(_answerLineView, _settings);
         _answerLine.PinChanged += pinned => _shortcuts.SetAnswerPinned(pinned);
-        _statusButton = new StatusButton(_session, _settings);
-        _feedback = new CommandFeedbackPresenter(_settings, _statusButton);
+        _feedback = new CommandFeedbackPresenter(_settings);
+        _indicator = new CursorIndicator(_session, _recording, _settings);
         _outputs = new OutputRouter(_session, _recording, _settings);
+        _outputs.CopyRequested += text =>
+        {
+            if (!CopyText(text, protect: true)) _indicator.Error();
+        };
         _liveLine = new AnswerLineView(_settings, live: true);
-        _display = new ProfileDisplay(_outputs, _recording, _settings, _statusButton, _answerLine, _liveLine);
+        _display = new ProfileDisplay(_outputs, _recording, _settings, _answerLine, _liveLine);
     }
 
     public CaptureSession Session => _session;
@@ -76,13 +79,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         WindowPrivacy.Current.SetProtection(_settings.Current.EnableCaptureProtection);
         _shortcuts.Start(_session.IsStealthEnabled, OnShortcut, PerformStealthEvent);
         _tray = new TrayIcon(MenuStateNow, Perform, ShowShortcutGuide, ShowAnswerWindow, Reopen,
-            _statusButton.Toggle, _recording, _outputs, _analysis, ResumeContent, DisableProtection);
-        // The Capt button on the taskbar is the macOS status item. The tray icon repeats the status code,
-        // with the same opacity, for when the button cannot show (auto-hiding or missing taskbar).
-        _statusWindow = new StatusButtonWindow(_statusButton, _session, () => _tray?.ShowMenu(), _recording);
-        _statusButton.Changed += () => _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
-        // Like macOS: switching apps, displays or the session closes the answer line and ends a pin.
-        _foreground = new ForegroundWatcher(CancelStealthChord);
+            _recording, _outputs, _analysis, ResumeContent, DisableProtection);
         SystemEvents.DisplaySettingsChanged += OnSystemChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         Reopen();
@@ -114,7 +111,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
             _ticker.Window?.Close();
         }
         _outputs.SetHidden(hidden);
-        _statusWindow?.Refresh();
     }
 
     private void DisableProtection()
@@ -147,13 +143,12 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private void CancelStealthChord()
     {
         _shortcuts.CancelChord();
-        _answerLine.Dismiss();
+        _outputs.HideAnswer();
     }
 
     private void PrepareAnalysisAnswer()
     {
-        if (_session.IsStealthEnabled) CancelStealthChord();
-        else ShowAnswerWindow();
+        if (!_session.IsStealthEnabled) ShowAnswerWindow();
     }
 
     private bool CanPerform(CaptAction action) => !_quitting && action switch
@@ -172,10 +167,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
         CaptAction.PickProfile or CaptAction.PickSource or CaptAction.PickInstruction => !_session.IsSelecting,
         CaptAction.PickOutput => action.IsEnabled(_session),
         CaptAction.ToggleAnswer => _session.IsStealthEnabled
-            ? !_session.IsSelecting && _outputs.Selected is not null
+            ? !_session.IsSelecting && !_outputs.Blocked && (_outputs.Selected is not null || _outputs.IsAnswerShown)
             : action.IsEnabled(_session) && CanShowAnswerWindow,
-        CaptAction.PreviousAnswer => action.IsEnabled(_session) && _outputs.SelectedNumber > 1,
-        CaptAction.NextAnswer => action.IsEnabled(_session) && _outputs.SelectedNumber is > 0 and var n && n < _outputs.AnswerCount,
+        CaptAction.PreviousAnswer => !_outputs.Blocked && action.IsEnabled(_session) && _outputs.SelectedNumber > 1,
+        CaptAction.NextAnswer => !_outputs.Blocked && action.IsEnabled(_session) && _outputs.SelectedNumber is > 0 and var n && n < _outputs.AnswerCount,
         CaptAction.ToggleTicker => action.IsEnabled(_session) || (!_session.IsStealthEnabled && _ticker.Window is not null),
         _ => action.IsEnabled(_session)
     };
@@ -195,7 +190,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private void Report(bool feedback, string? text, bool error = false)
     {
-        if (feedback) _feedback.Report(text, error);
+        if (!feedback) return;
+        if (!_session.IsStealthEnabled) _feedback.Report(text, error);
+        else if (error) _indicator.Error();
     }
 
     private async Task RunAsync(CaptAction action, bool feedback)
@@ -216,11 +213,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 break;
             case CaptAction.CaptureRegion or CaptAction.CaptureScreen:
                 _shortcuts.CancelChord();
-                _answerLine.Dismiss();
-                if (!await _session.CaptureAsync(selectRegion: action == CaptAction.CaptureRegion)) break;
-                ShowWorkspace();
-                if (_session.IsStealthEnabled)
-                    Report(feedback, _session.AutoSendScreenshots ? "Снимок отправлен" : $"Снимок в буфере · {_session.BufferLabel}");
+                var count = _session.Buffer.Screenshots.Count;
+                if (await _session.CaptureAsync(selectRegion: action == CaptAction.CaptureRegion)) ShowWorkspace();
+                else if (_session.Buffer.Screenshots.Count > count) _indicator.Snapshot();
                 break;
             case CaptAction.Send:
                 ShowWorkspace();
@@ -340,12 +335,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
             ShowAnswerWindow();
             return true;
         }
-        // The line over other windows hides by itself, so the command replays it unless it is on screen.
-        var shown = _outputs.Profile.AnswerOutput.Destination == TextDestination.Overlay
-            ? _answerLine.IsVisible : _outputs.IsAnswerShown;
-        if (shown)
+        if (_outputs.IsAnswerShown)
         {
-            _answerLine.Dismiss();
             _outputs.HideAnswer();
             return false;
         }
@@ -366,19 +357,25 @@ internal sealed class AppController : ICaptCommands, IDisposable
         return true;
     }
 
-    private bool CopyAnswer()
+    private bool CopyAnswer() => CopyableAnswer is { } text && CopyText(text, WindowPrivacy.Current.Enabled);
+
+    internal static DataObject ClipboardData(string text, bool protect)
     {
-        if (CopyableAnswer is not { } text) return false;
         var data = new DataObject(DataFormats.UnicodeText, text);
-        if (WindowPrivacy.Current.Enabled)
+        if (protect)
         {
             // Keep the private answer out of Win+V history and the cloud clipboard; pasting still works.
             data.SetData("CanIncludeInClipboardHistory", new System.IO.MemoryStream(BitConverter.GetBytes(0)));
             data.SetData("CanUploadToCloudClipboard", new System.IO.MemoryStream(BitConverter.GetBytes(0)));
         }
+        return data;
+    }
+
+    private static bool CopyText(string text, bool protect)
+    {
         try
         {
-            Clipboard.SetDataObject(data, copy: true);
+            Clipboard.SetDataObject(ClipboardData(text, protect), copy: true);
             return true;
         }
         catch (System.Runtime.InteropServices.ExternalException) { return false; }
@@ -390,7 +387,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         if (WindowPrivacy.Current.Hidden) return;
         _pickerFeedback = feedback;
-        if (_session.IsStealthEnabled) CancelStealthChord();
+        if (_session.IsStealthEnabled) _shortcuts.CancelChord();
         _picker ??= new QuickPickWindow();
         if (kind == CaptAction.PickSource && _recording.CanConfigure) _recording.RefreshSources();
         _picker.Open(kind, () => PickerContent(kind), kind == CaptAction.PickSource ? RefreshPickerSources : null);
@@ -438,8 +435,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
             case CaptAction.PickOutput:
                 var profile = settings.ActiveProfile;
                 return new("Место вывода", $"Сохранится в профиле «{profile.Name}». Запись и запросы не прерываются.",
-                    Enum.GetValues<TextDestination>().Select(d => (Live: true, Target: d))
-                        .Concat(Enum.GetValues<TextDestination>().Where(d => d != TextDestination.Hidden).Select(d => (Live: false, Target: d)))
+                    OutputRouter.Targets(true).Select(d => (Live: true, Target: d))
+                        .Concat(OutputRouter.Targets(false).Select(d => (Live: false, Target: d)))
                         .Select(o => new QuickPickItem($"{(o.Live ? "Расшифровка" : "Ответ ИИ")} · {DestinationTitle(o.Target)}", null,
                             (o.Live ? profile.TranscriptOutput : profile.AnswerOutput).Destination == o.Target,
                             () => SelectOutput(o.Live, o.Target))).ToArray(),
@@ -472,7 +469,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         TextDestination.Hidden => "Не показывать",
         TextDestination.Window => "Окно",
         TextDestination.Overlay => "Строка поверх окон",
-        _ => "Панель задач"
+        TextDestination.CursorCard => "Карточка у курсора",
+        _ => "Не показывать"
     };
 
     private void SelectOutput(bool live, TextDestination destination)
@@ -493,6 +491,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _settings.Update(settings => settings.ActiveProfileId = id);
         _session.RefreshBufferProfile();
         _recording.LoadProfile();
+        _indicator.Clear();
         _outputs.ProfileChanged();
         _settingsWindow?.ProfileChangedElsewhere();
         Report(_pickerFeedback, $"Профиль «{_settings.Current.ActiveProfile.Name}»");
@@ -526,15 +525,13 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (WindowPrivacy.Current.Hidden) return false;
         switch (stealthEvent)
         {
-            case StealthEvent.AnswerShortcutPressed:
-                // Manual reading cancels the automatic pass of the answer through the Capt button.
-                _statusButton.CancelAutoStart();
-                break;
             case StealthEvent.ShowAnswer:
-                // Returning false keeps the chord from starting.
-                return ReadyAnswer is { } preview && _answerLine.BeginPreview(preview);
-            case StealthEvent.HideAnswer:
-                _answerLine.EndPreview();
+                if (!CanPerform(CaptAction.ToggleAnswer)) return false;
+                _wasReading = _outputs.IsAnswerShown;
+                if (!_wasReading) _outputs.ShowAnswer();
+                return _outputs.IsAnswerShown;
+            case StealthEvent.HideAnswer(var tap):
+                if (!tap || _wasReading) _outputs.HideAnswer();
                 break;
             case StealthEvent.Page(var direction):
                 _answerLine.Page(direction);
@@ -546,14 +543,14 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 AnswerPlacement.Nudge(_settings, Desktop.ForegroundAppId(), direction);
                 break;
             case StealthEvent.BeginPositioning:
-                _answerLine.Dismiss();
+                _outputs.HideAnswer();
                 break;
             case StealthEvent.TogglePin:
-                if (ReadyAnswer is not { } pinned) return false;
-                _answerLine.TogglePin(pinned);
+                if (_outputs.IsAnswerShown) _outputs.HideAnswer();
+                else _outputs.ShowAnswer(seconds: 20);
                 break;
             case StealthEvent.ExtendPin:
-                _answerLine.ExtendPin();
+                _outputs.Extend();
                 break;
             case StealthEvent.ScrollAnswer:
                 _answerLine.StartScrolling();
@@ -561,25 +558,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
             case StealthEvent.AdjustOpacity(var steps):
                 _answerLine.AdjustOpacity(steps);
                 break;
-            case StealthEvent.ToggleMenuAnswer:
-                _statusButton.Toggle();
-                break;
-            case StealthEvent.AdjustMenuOpacity(var steps):
-                _statusButton.AdjustOpacity(steps);
-                break;
-            case StealthEvent.AdjustMenuWidth(var steps):
-                _statusButton.AdjustWidth(steps);
-                break;
-            case StealthEvent.AdjustMenuSpeed(var steps):
-                _statusButton.AdjustSpeed(steps);
-                break;
         }
         return true;
     }
-
-    /// <summary>The answer the line may show: Stealth Mode, nothing in progress, and an answer is there.</summary>
-    private string? ReadyAnswer =>
-        _session is { IsStealthEnabled: true, IsIdle: true } ? _outputs.Selected?.Caption ?? _session.Answer : null;
 
     public void ShowShortcutGuide()
     {
@@ -620,7 +601,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         if (!CanPerform(CaptAction.ToggleStealth)) return;
         _session.ToggleStealth();
-        _tray?.SetStatus(_session.StealthStatus, _statusButton.Opacity);
+        _tray?.RefreshMode();
+        _feedback.Dismiss();
         _sourceWindow?.Hide();
         _picker?.Hide();
         _shortcuts.SetStealthEnabled(_session.IsStealthEnabled);
@@ -667,9 +649,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         AnalysisProgress: _session.AnalysisProgress,
         QueueNotice: _session.QueueNotice,
         BufferLabel: _session.BufferLabel,
-        CanScrollAnswer: _statusButton.AvailableAnswer is not null,
-        IsAnswerScrolling: _statusButton.ScrollingText is not null,
-        MenuAnswerShortcut: _shortcuts.MenuAnswerShortcut,
         IsStreaming: _session.StreamingAnswer is not null);
 
     private bool _quitting;
@@ -695,8 +674,6 @@ internal sealed class AppController : ICaptCommands, IDisposable
         WindowPrivacy.Current.Changed -= OnPrivacyChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
-        _foreground?.Dispose();
-        _foreground = null;
         _answerLine.Dismiss();
         _display.Dispose();
         _liveLine.Dispose();
@@ -704,10 +681,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLineView.Dispose();
         _recording.SourceRequired -= ShowRecordingSources;
         _recording.Changed -= ReloadPicker;
-        _statusWindow?.Close();
-        _statusWindow = null;
+        _indicator.Dispose();
         _feedback.Dispose();
-        _statusButton.Dispose();
         _ticker.Dispose();
         _shortcuts.Stop();
         _hotkeys.Dispose();

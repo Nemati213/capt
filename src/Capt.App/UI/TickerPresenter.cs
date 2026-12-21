@@ -4,8 +4,7 @@ using Capt.Core;
 namespace Capt.App.UI;
 
 /// <summary>
-/// Opens the ticker window from the answer views outside Stealth Mode. In Stealth Mode the answer scrolls
-/// through the Capt button instead (StatusButton), which also starts the automatic pass.
+/// Opens the ticker window from the answer views outside Stealth Mode.
 /// </summary>
 internal sealed class TickerPresenter : IDisposable
 {

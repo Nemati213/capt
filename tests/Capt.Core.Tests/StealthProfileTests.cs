@@ -148,6 +148,45 @@ public sealed class StealthProfileTests : IDisposable
         Assert.Equal(AfterStopAction.SaveOnly, settings.ActiveProfile.AfterStop);
         Assert.Equal("ru", settings.ActiveProfile.Language);
         Assert.Equal(TextDestination.Hidden, settings.ActiveProfile.TranscriptOutput.Destination);
-        Assert.Equal(TextDestination.Taskbar, settings.AnswerOutput.Destination);
+        Assert.Equal(TextDestination.Overlay, settings.AnswerOutput.Destination);
+    }
+
+    [Fact]
+    public void TaskbarSettingsMigrateAndCursorPreferencesStayWithProfile()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                { "Profiles": [ { "AnswerOutput": { "Destination": 3, "StatusItemOpacityStep": 6 },
+                    "TranscriptOutput": { "Destination": 3 }, "Cursor": { "Size": 900, "OffsetX": -700 } } ] }
+                """);
+            var store = new JsonSettingsStore(path);
+            var first = store.Current.ActiveProfile;
+            Assert.Equal(TextDestination.Overlay, first.AnswerOutput.Destination);
+            Assert.Equal(0.6, first.AnswerOutput.Alpha());
+            Assert.Equal(TextDestination.Overlay, first.TranscriptOutput.Destination);
+            Assert.Equal(AnswerVisibility.Manual, first.ShowAnswers);
+            Assert.False(first.CopyAnswers);
+            Assert.Equal(20, first.Cursor.Size);
+            Assert.Equal(-60, first.Cursor.OffsetX);
+            store.Update(s =>
+            {
+                first.CopyAnswers = true;
+                first.AnswerOutput.Destination = TextDestination.CursorCard;
+                first.Cursor.Ready = SignalColor.Mint;
+                first.Cursor.Enabled = false;
+                s.AddProfile("Второй");
+            });
+            var profiles = new JsonSettingsStore(path).Current.Profiles;
+            Assert.True(profiles[0].CopyAnswers);
+            Assert.False(profiles[0].Cursor.Enabled);
+            Assert.Equal(SignalColor.Mint, profiles[0].Cursor.Ready);
+            Assert.Equal(TextDestination.CursorCard, profiles[0].AnswerOutput.Destination);
+            Assert.True(profiles[1].Cursor.Enabled);
+            Assert.False(profiles[1].CopyAnswers);
+            Assert.Equal(TextDestination.Overlay, profiles[1].AnswerOutput.Destination);
+        }
+        finally { File.Delete(path); }
     }
 }

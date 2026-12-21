@@ -21,9 +21,8 @@ public interface IHotkeyPlatform
 /// <summary>Events of Stealth Mode shortcuts. The handler returns whether the event took effect.</summary>
 public abstract record StealthEvent
 {
-    public sealed record AnswerShortcutPressed : StealthEvent;
     public sealed record ShowAnswer : StealthEvent;
-    public sealed record HideAnswer : StealthEvent;
+    public sealed record HideAnswer(bool Tap = false) : StealthEvent;
     public sealed record Page(ShortcutDirection Direction) : StealthEvent;
     public sealed record SetCorner(ShortcutDirection Direction) : StealthEvent;
     public sealed record Nudge(ShortcutDirection Direction) : StealthEvent;
@@ -31,11 +30,7 @@ public abstract record StealthEvent
     public sealed record TogglePin : StealthEvent;
     public sealed record ExtendPin : StealthEvent;
     public sealed record ScrollAnswer : StealthEvent;
-    public sealed record ToggleMenuAnswer : StealthEvent;
     public sealed record AdjustOpacity(int Steps) : StealthEvent;
-    public sealed record AdjustMenuOpacity(int Steps) : StealthEvent;
-    public sealed record AdjustMenuWidth(int Steps) : StealthEvent;
-    public sealed record AdjustMenuSpeed(int Steps) : StealthEvent;
 }
 
 /// <summary>Owns registrations on the UI thread. A combination can change targets without releasing it to Windows.</summary>
@@ -43,7 +38,6 @@ public sealed class GlobalShortcuts
 {
     private readonly IHotkeyPlatform _platform;
     private readonly bool _answerKeysEnabled;
-    private readonly bool _statusKeysEnabled;
     private readonly TimeSpan _retryInterval;
     private readonly TimeSpan _chordWatchInterval;
     private ShortcutMap _map;
@@ -57,6 +51,8 @@ public sealed class GlobalShortcuts
     private ShortcutCommand? _chord;
     private bool _stealth;
     private bool _pinned;
+    private long _pressedAt;
+    private bool _navigated;
     private bool _started;
     private CancellationTokenSource? _retry;
     private CancellationTokenSource? _chordWatch;
@@ -64,12 +60,11 @@ public sealed class GlobalShortcuts
     private Func<StealthEvent, bool>? _onStealthEvent;
 
     public GlobalShortcuts(IHotkeyPlatform platform, TimeSpan? retryInterval = null, TimeSpan? chordWatchInterval = null,
-                           bool answerKeysEnabled = true, bool statusKeysEnabled = true, ShortcutMap? map = null)
+                           bool answerKeysEnabled = true, ShortcutMap? map = null)
     {
         _platform = platform;
         _map = map?.Copy() ?? new();
         _answerKeysEnabled = answerKeysEnabled;
-        _statusKeysEnabled = statusKeysEnabled;
         _retryInterval = retryInterval ?? TimeSpan.FromSeconds(3);
         _chordWatchInterval = chordWatchInterval ?? TimeSpan.FromMilliseconds(30);
     }
@@ -77,7 +72,6 @@ public sealed class GlobalShortcuts
     public bool IsChordActive => _chord != null;
     public IReadOnlyList<string> Unavailable => _unavailable;
     public string? ShortcutFor(CaptAction action) => Registered(ShortcutCommand.For(action));
-    public string? MenuAnswerShortcut => Registered(ShortcutCommand.For(StealthKey.MenuAnswer));
 
     // An editor can consume a registered press instead of accidentally running a command.
     public Func<Hotkey, bool>? Editing { get; set; }
@@ -92,7 +86,6 @@ public sealed class GlobalShortcuts
         return key switch
         {
             StealthKey.ExtendPin or StealthKey.Scroll => _answerKeysEnabled && _pinned,
-            >= StealthKey.MenuAnswer => _statusKeysEnabled,
             _ => _answerKeysEnabled
         };
     }
@@ -246,7 +239,7 @@ public sealed class GlobalShortcuts
             {
                 switch (_chord?.Stealth)
                 {
-                    case StealthKey.Answer: Raise(new StealthEvent.Page(direction)); break;
+                    case StealthKey.Answer: _navigated = true; Raise(new StealthEvent.Page(direction)); break;
                     case StealthKey.Corner: Raise(new StealthEvent.SetCorner(direction)); break;
                     case StealthKey.Nudge: Raise(new StealthEvent.Nudge(direction)); break;
                 }
@@ -272,14 +265,11 @@ public sealed class GlobalShortcuts
             return;
         }
 
-        if (pressed && command.Stealth is StealthKey.Answer or StealthKey.Pin or StealthKey.MenuAnswer)
-            Raise(new StealthEvent.AnswerShortcutPressed());
-
         switch (command.Stealth)
         {
             case StealthKey.Answer or StealthKey.Corner or StealthKey.Nudge:
                 if (pressed) BeginChord(command, key.Modifiers);
-                else if (_chord == command) CancelChord();
+                else if (_chord == command) EndChord(released: true);
                 break;
             case StealthKey.Previous when pressed: Raise(new StealthEvent.Page(ShortcutDirection.Up)); break;
             case StealthKey.Next when pressed: Raise(new StealthEvent.Page(ShortcutDirection.Down)); break;
@@ -290,13 +280,6 @@ public sealed class GlobalShortcuts
             case StealthKey.ExtendPin when !pressed: Raise(new StealthEvent.ExtendPin()); break;
             case StealthKey.LessOpaque when !pressed: Raise(new StealthEvent.AdjustOpacity(-1)); break;
             case StealthKey.MoreOpaque when !pressed: Raise(new StealthEvent.AdjustOpacity(1)); break;
-            case StealthKey.MenuAnswer when !pressed: Raise(new StealthEvent.ToggleMenuAnswer()); break;
-            case StealthKey.LessOpaqueMenu when !pressed: Raise(new StealthEvent.AdjustMenuOpacity(-1)); break;
-            case StealthKey.MoreOpaqueMenu when !pressed: Raise(new StealthEvent.AdjustMenuOpacity(1)); break;
-            case StealthKey.NarrowerMenu when !pressed: Raise(new StealthEvent.AdjustMenuWidth(-1)); break;
-            case StealthKey.WiderMenu when !pressed: Raise(new StealthEvent.AdjustMenuWidth(1)); break;
-            case StealthKey.SlowerMenu when !pressed: Raise(new StealthEvent.AdjustMenuSpeed(-1)); break;
-            case StealthKey.FasterMenu when !pressed: Raise(new StealthEvent.AdjustMenuSpeed(1)); break;
         }
     }
 
@@ -304,6 +287,8 @@ public sealed class GlobalShortcuts
     {
         if (_chord?.Stealth == StealthKey.Answer && command != _chord) CancelChord();
         if (_chord != null) return;
+        _pressedAt = Environment.TickCount64;
+        _navigated = false;
         if (command.Stealth == StealthKey.Answer && !Raise(new StealthEvent.ShowAnswer())) return;
         _chord = command;
         if (command.Stealth != StealthKey.Answer) Raise(new StealthEvent.BeginPositioning());
@@ -321,20 +306,22 @@ public sealed class GlobalShortcuts
             catch (TaskCanceledException) { return; }
             if (!token.IsCancellationRequested && !_platform.AreModifiersDown(modifiers))
             {
-                CancelChord();
+                EndChord(released: true);
                 return;
             }
         }
     }
 
-    public void CancelChord()
+    public void CancelChord() => EndChord(released: false);
+
+    private void EndChord(bool released)
     {
         _chordWatch?.Cancel();
         _chordWatch = null;
         var previewing = _chord?.Stealth == StealthKey.Answer;
         _chord = null;
         Refresh();
-        if (previewing) Raise(new StealthEvent.HideAnswer());
+        if (previewing) Raise(new StealthEvent.HideAnswer(released && !_navigated && Environment.TickCount64 - _pressedAt < 350));
     }
 
     public void Stop()

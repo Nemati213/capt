@@ -54,8 +54,7 @@ public readonly record struct Hotkey(ShortcutKey Key, HotkeyModifiers Modifiers 
 
 public enum StealthKey
 {
-    Answer, Corner, Nudge, Previous, Next, Scroll, Pin, ExtendPin, LessOpaque, MoreOpaque,
-    MenuAnswer, LessOpaqueMenu, MoreOpaqueMenu, NarrowerMenu, WiderMenu, SlowerMenu, FasterMenu
+    Answer, Corner, Nudge, Previous, Next, Scroll, Pin, ExtendPin, LessOpaque, MoreOpaque
 }
 
 /// <param name="Since">Layout version that introduced the command. See <see cref="Layout"/>.</param>
@@ -107,7 +106,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Stealth Mode · Вывод", CaptAction.PreviousAnswer, ShortcutKey.PageUp, since: 3),
         Main("Stealth Mode · Вывод", CaptAction.NextAnswer, ShortcutKey.PageDown, since: 3),
         Main("Stealth Mode · Вывод", CaptAction.PickOutput, ShortcutKey.O, shift: true, since: 3),
-        Line(StealthKey.Answer, "Показать ответ при удержании", ShortcutKey.A),
+        Line(StealthKey.Answer, "Показать или скрыть ответ, удерживать для просмотра", ShortcutKey.A),
         Line(StealthKey.Previous, "Предыдущая строка", ShortcutKey.K),
         Line(StealthKey.Next, "Следующая строка", ShortcutKey.J),
         Line(StealthKey.Pin, "Закрепить или открепить ответ", ShortcutKey.P),
@@ -116,14 +115,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Line(StealthKey.Corner, "Выбрать угол со стрелками", ShortcutKey.Z),
         Line(StealthKey.Nudge, "Сдвинуть строку со стрелками", ShortcutKey.X),
         Line(StealthKey.LessOpaque, "Уменьшить непрозрачность", ShortcutKey.LeftBracket),
-        Line(StealthKey.MoreOpaque, "Увеличить непрозрачность", ShortcutKey.RightBracket),
-        Status(StealthKey.MenuAnswer, "Пуск или пауза бегущей строки", ShortcutKey.M),
-        Status(StealthKey.LessOpaqueMenu, "Уменьшить непрозрачность", ShortcutKey.Comma),
-        Status(StealthKey.MoreOpaqueMenu, "Увеличить непрозрачность", ShortcutKey.Period),
-        Status(StealthKey.NarrowerMenu, "Сузить кнопку", ShortcutKey.Minus),
-        Status(StealthKey.WiderMenu, "Расширить кнопку", ShortcutKey.Equal),
-        Status(StealthKey.SlowerMenu, "Замедлить строку", ShortcutKey.Digit9),
-        Status(StealthKey.FasterMenu, "Ускорить строку", ShortcutKey.Digit0)
+        Line(StealthKey.MoreOpaque, "Увеличить непрозрачность", ShortcutKey.RightBracket)
     ];
 
     private static ShortcutCommand Main(string group, CaptAction action, ShortcutKey key, ShortcutKey? fallback = null,
@@ -132,8 +124,6 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
             : HotkeyModifiers.CtrlAlt), Action: action, Fallback: fallback is { } f ? new(f) : null, Since: since);
     private static ShortcutCommand Line(StealthKey id, string title, ShortcutKey key) =>
         new("Stealth Mode · Строка ответа", title, new(key), Stealth: id);
-    private static ShortcutCommand Status(StealthKey id, string title, ShortcutKey key) =>
-        new("Stealth Mode · Панель задач", title, new(key), Stealth: id);
     public static ShortcutCommand For(CaptAction action) => All.Single(c => c.Action == action);
     public static ShortcutCommand For(StealthKey key) => All.Single(c => c.Stealth == key);
 

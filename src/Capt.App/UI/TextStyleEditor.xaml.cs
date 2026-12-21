@@ -10,7 +10,7 @@ internal partial class TextStyleEditor : UserControl
     private ISettingsStore? _store;
     private TextOutputSettings? _output;
     private bool _reading;
-    private bool Taskbar => _output?.Destination == TextDestination.Taskbar;
+    private bool CursorCard => _output?.Destination == TextDestination.CursorCard;
 
     public TextStyleEditor()
     {
@@ -34,11 +34,11 @@ internal partial class TextStyleEditor : UserControl
         _store = store;
         _output = output;
         Tint.SelectedValue = output.Tint;
-        SizePicker.SelectedItem = output.Size(Taskbar ? 12 : output.Destination == TextDestination.Window ? 14 : 13);
-        Alpha.Value = output.Alpha(Taskbar) * 10;
-        Position.IsEnabled = !Taskbar;
-        Position.SelectedValue = Taskbar ? AnswerCorner.BottomRight : output.Placement();
-        Position.ToolTip = Taskbar ? "Положение зависит от панели задач Windows" : null;
+        SizePicker.SelectedItem = output.Size(output.Destination == TextDestination.Window ? 14 : 13);
+        Alpha.Value = output.Alpha() * 10;
+        Position.IsEnabled = !CursorCard;
+        Position.SelectedValue = CursorCard ? AnswerCorner.BottomRight : output.Placement();
+        Position.ToolTip = CursorCard ? "Карточка следует за указателем" : null;
         Sample.Text = sample;
         _reading = false;
         Preview();
@@ -51,11 +51,7 @@ internal partial class TextStyleEditor : UserControl
         {
             if (sender == Tint) _output.Tint = (TextTint)Tint.SelectedValue;
             if (sender == SizePicker) _output.FontSize = (int)SizePicker.SelectedItem;
-            if (sender == Alpha)
-            {
-                if (Taskbar) _output.StatusItemOpacityStep = (int)Alpha.Value;
-                else _output.TextOpacity = (int)Alpha.Value;
-            }
+            if (sender == Alpha) _output.TextOpacity = (int)Alpha.Value;
             if (sender == Position)
             {
                 _output.Corner = Position.SelectedValue.ToString();

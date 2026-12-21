@@ -14,7 +14,7 @@
                            Content="_Результат команды" />
                     <ComboBox x:Name="FeedbackPicker" DisplayMemberPath="Value" SelectedValuePath="Key"
                               SelectionChanged="OnFeedbackChanged" AutomationProperties.Name="Как показывать результат команды"
-                              ToolTip="Сохраняется сразу. При скрытии по Ctrl+Alt+V уведомления не показываются." />
+                              ToolTip="Уведомления действуют только в обычном режиме. В Stealth Mode доступна точка у курсора." />
                 </DockPanel>
                 <DockPanel Margin="0,0,0,6">
                     <CheckBox DockPanel.Dock="Right" x:Name="Unassigned" Content="Без сочетания" VerticalAlignment="Center"

@@ -162,12 +162,7 @@ internal static partial class Native
     public const int WsExTransparent = 0x00000020;
     public const int DwmCloaked = 14;
     public const int DwmExtendedFrameBounds = 9;
-    public const uint EventSystemForeground = 0x0003;
-    public const uint WinEventOutOfContext = 0x0000;
     public const uint ProcessQueryLimitedInformation = 0x1000;
-
-    public delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId,
-                                      uint thread, uint time);
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr window);
@@ -193,34 +188,4 @@ internal static partial class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
     public static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder name,
                                                         ref int size);
-
-    [DllImport("user32.dll")]
-    public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback,
-                                                uint processId, uint threadId, uint flags);
-
-    [DllImport("user32.dll")]
-    public static extern bool UnhookWinEvent(IntPtr hook);
-
-    public const uint AbmGetState = 4;
-    public const int AbsAutoHide = 1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct AppBarData
-    {
-        public int Size;
-        public IntPtr Window;
-        public uint CallbackMessage;
-        public uint Edge;
-        public Rect Bounds;
-        public IntPtr Param;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindow(string className, string? windowName);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? windowName);
-
-    [DllImport("shell32.dll")]
-    public static extern uint SHAppBarMessage(uint message, ref AppBarData data);
 }

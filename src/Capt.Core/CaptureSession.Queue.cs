@@ -3,7 +3,7 @@ namespace Capt.Core;
 // Session mutations and continuations run on the UI thread. Only the provider is serialized.
 public sealed partial class CaptureSession
 {
-    private sealed record PendingAnalysis(AnalysisRequest Job, Action? Starting)
+    private sealed record PendingAnalysis(AnalysisRequest Job, Action? Starting, Guid? CopyProfile)
     {
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -33,6 +33,8 @@ public sealed partial class CaptureSession
         _batch.Add(new(Recordings(job.Source).Select(r => r.Stem).ToArray(), $"{source} · {job.Provider}\n{text}"));
     }
 
+    // A profile selected after enqueue must never opt a pending answer into clipboard export.
+    public Guid? ActiveCopyProfile { get; private set; }
     public int WaitingCount => _waiting.Count;
     public SpeechInterval? ActiveSpeechInterval => (_active as BufferAnalysis)?.Fragment?.Interval;
     public string? ActiveBufferLabel => _active is BufferAnalysis job
@@ -124,7 +126,8 @@ public sealed partial class CaptureSession
             // The new send already froze its own inputs, so restored attachments wait for a later one.
             if (job is not BufferAnalysis { Pending: not null }) ReleaseRetry(keep: job);
         }
-        var item = new PendingAnalysis(job, starting);
+        var profile = _settings.Current.ActiveProfile;
+        var item = new PendingAnalysis(job, starting, IsStealthEnabled && profile.CopyAnswers ? profile.Id : null);
         _waiting.Enqueue(item);
         if (_draining || IsUpdatingKey || _captureActivity is not null) RaiseActivity();
         else StartWaiting();
@@ -206,6 +209,7 @@ public sealed partial class CaptureSession
             while (!_stopping && !IsUpdatingKey && _captureActivity is null && _waiting.TryDequeue(out var item))
             {
                 _active = item.Job;
+                ActiveCopyProfile = item.CopyProfile;
                 try
                 {
                     if (item.Job is BufferAnalysis { Pending: not null } marked &&
@@ -220,6 +224,7 @@ public sealed partial class CaptureSession
                 finally
                 {
                     _active = null;
+                    ActiveCopyProfile = null;
                     RaiseActivity();
                     item.Completion.TrySetResult();
                 }

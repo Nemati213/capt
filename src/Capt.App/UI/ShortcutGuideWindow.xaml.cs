@@ -73,7 +73,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.PickSource), "Открыть список приложений для записи."),
                 (Label(CaptAction.PickInstruction), stealth ? "Выбрать инструкцию для текста в профиле." : "Выбрать инструкцию ручного анализа."),
                 ("↑ ↓ · Enter · 1–9 · Esc", "Перейти, применить, выбрать по номеру или закрыть без изменений. Во время записи профиль и источник не меняются."));
-        Note("Результат команды Capt показывает коротким уведомлением. Вид уведомлений выбирается в настройках на вкладке " +
+        if (stealth) Note("Всплывающие уведомления отключены. Цвета индикатора у курсора можно изменить в профиле.");
+        else Note("Результат команды Capt показывает коротким уведомлением. Вид уведомлений выбирается в настройках на вкладке " +
              "«Горячие клавиши». После скрытия по " + Label(CaptAction.HideContent) + " уведомления не появляются.");
 
         if (stealth)
@@ -81,7 +82,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
             Note("Автоотправка снимков включается отдельно в профиле. Количество вложений видно в трее. " +
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "",
-                    (KeyFor(StealthKey.Answer), "Удерживайте, чтобы видеть строку ответа."),
+                    (KeyFor(StealthKey.Answer), "Нажмите для показа или скрытия. Удерживайте для временного просмотра."),
                     ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка при показе или закреплении."),
                     ($"{KeyFor(StealthKey.Answer)} + ← ↑ / ↓ →", "Удерживая сочетание, листайте назад / вперёд. H и L работают так же."),
                     (KeyFor(StealthKey.Pin), "Закрепить строку на 20 секунд. Нажмите ещё раз, чтобы снять закрепление."),
@@ -91,11 +92,6 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     ($"{KeyFor(StealthKey.Corner)} + стрелка", "Изменить общий угол и сбросить позиции отдельных приложений."),
                     ($"{KeyFor(StealthKey.Nudge)} + стрелка", "Сдвинуть строку на 5% по выбранной оси для текущего приложения."),
                     ($"{KeyFor(StealthKey.LessOpaque)} / {KeyFor(StealthKey.MoreOpaque)}", "Уменьшить / увеличить непрозрачность текста на 10 п. п."));
-            Section("Кнопка Capt на панели задач", "",
-                    (KeyFor(StealthKey.MenuAnswer), "Запустить или остановить бегущую строку с ответом."),
-                    ($"{KeyFor(StealthKey.LessOpaqueMenu)} / {KeyFor(StealthKey.MoreOpaqueMenu)}", "Уменьшить / увеличить непрозрачность значка, статуса и бегущей строки."),
-                    ($"{KeyFor(StealthKey.NarrowerMenu)} / {KeyFor(StealthKey.WiderMenu)}", "Сузить / расширить кнопку на 10 единиц."),
-                    ($"{KeyFor(StealthKey.SlowerMenu)} / {KeyFor(StealthKey.FasterMenu)}", "Замедлить / ускорить бегущую строку."));
         }
         else
         {

@@ -60,38 +60,49 @@ public class AnswerLineTests
     {
         await UiThread.Run(async () =>
         {
-            var settings = new MemorySettingsStore();
-            settings.Current.AnswerOutput.Corner = nameof(AnswerCorner.TopLeft);
-            using var view = new AnswerLineView(settings);
-            var foreground = GetForegroundWindow();
-
-            var lines = view.Prepare("Первая строка ответа. " + string.Concat(Enumerable.Repeat("Ещё текст. ", 30)));
-            Assert.NotNull(lines);
-            Assert.True(lines!.Count > 1);
-            view.Show(lines[0], 0.8);
-            await Task.Delay(150);
-
-            var window = view.Window!;
-            var handle = new WindowInteropHelper(window).Handle;
-            Assert.True(GetWindowRect(handle, out var rect));
-            var monitor = Monitors.UnderCursor()!;
-            var scale = Desktop.Scale(monitor);
-            var margin = (int)Math.Round(AnswerPlacement.MarginDip * scale);
-            Assert.Equal(monitor.WorkArea.X + margin, rect.Left);
-            Assert.Equal(monitor.WorkArea.Y + margin, rect.Top);
-            Assert.Equal((int)Math.Round(AnswerPlacement.HeightDip * scale), rect.Bottom - rect.Top);
-            Assert.False(window.IsActive);
-            Assert.Equal(foreground, GetForegroundWindow());
-            // Click-through and out of Alt+Tab.
-            var style = GetWindowLongPtr(handle, -20).ToInt64();
-            Assert.Equal(0x20, style & 0x20);
-            Assert.Equal(0x80, style & 0x80);
-            Assert.Equal(0x08000000, style & 0x08000000);
-
-            view.Hide();
-            Assert.False(window.IsVisible);
-            return true;
+            var privacy = WindowPrivacy.Current;
+            var wasEnabled = privacy.Enabled;
+            privacy.SetProtection(true);
+            try
+            {
+                await CheckLine();
+            }
+            finally { privacy.SetProtection(wasEnabled); }
         });
+    }
+
+    private static async Task CheckLine()
+    {
+        var settings = new MemorySettingsStore();
+        settings.Current.AnswerOutput.Corner = nameof(AnswerCorner.TopLeft);
+        using var view = new AnswerLineView(settings);
+        var foreground = GetForegroundWindow();
+
+        var lines = view.Prepare("Первая строка ответа. " + string.Concat(Enumerable.Repeat("Ещё текст. ", 30)));
+        Assert.NotNull(lines);
+        Assert.True(lines!.Count > 1);
+        view.Show(lines[0], 0.8);
+        await Task.Delay(150);
+
+        var window = view.Window!;
+        var handle = new WindowInteropHelper(window).Handle;
+        Assert.True(GetWindowRect(handle, out var rect));
+        var monitor = Monitors.UnderCursor()!;
+        var scale = Desktop.Scale(monitor);
+        var margin = (int)Math.Round(AnswerPlacement.MarginDip * scale);
+        Assert.Equal(monitor.WorkArea.X + margin, rect.Left);
+        Assert.Equal(monitor.WorkArea.Y + margin, rect.Top);
+        Assert.Equal((int)Math.Round(AnswerPlacement.HeightDip * scale), rect.Bottom - rect.Top);
+        Assert.False(window.IsActive);
+        Assert.Equal(foreground, GetForegroundWindow());
+        // Click-through and out of Alt+Tab.
+        var style = GetWindowLongPtr(handle, -20).ToInt64();
+        Assert.Equal(0x20, style & 0x20);
+        Assert.Equal(0x80, style & 0x80);
+        Assert.Equal(0x08000000, style & 0x08000000);
+
+        view.Hide();
+        Assert.False(window.IsVisible);
     }
 
     [StructLayout(LayoutKind.Sequential)]

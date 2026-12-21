@@ -26,10 +26,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Func<MenuState> _state;
     private readonly System.Drawing.Icon _appIcon;
     private System.Drawing.Icon? _statusIcon;
-    private StealthStatus? _status;
     private bool _stealth;
-    private double _opacity = 1;
-    private readonly Forms.ToolStripMenuItem _menuAnswerItem;
     private readonly Forms.ToolStripMenuItem _skipItem = new("Оставить исходную") { Visible = false };
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
     private readonly OutputRouter _outputs;
@@ -55,7 +52,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _pickItem = new("Быстрый выбор");
 
     public TrayIcon(Func<MenuState> state, Action<CaptAction> perform, Action showGuide, Action showAnswer, Action reopen,
-                    Action toggleMenuAnswer, RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis,
+                    RecordingSession recording, OutputRouter outputs, RecordingAnalysis analysis,
                     Action resume, Action disableProtection)
     {
         _state = state;
@@ -68,7 +65,7 @@ internal sealed class TrayIcon : IDisposable
         AddDestinations(_answerTarget, false);
         _outputItem.DropDownItems.Add(_liveTarget);
         _outputItem.DropDownItems.Add(_answerTarget);
-        _showAnswer.Click += (_, _) => outputs.ShowAnswer();
+        _showAnswer.Click += (_, _) => perform(CaptAction.ToggleAnswer);
         _switchAnswer.Click += (_, _) => outputs.ShowAnswer(switchAnswer: true);
         _cancelItem = new Forms.ToolStripMenuItem("Отменить запрос к ИИ", null, (_, _) => analysis.CancelCurrent());
         _retryItem = new Forms.ToolStripMenuItem("", null, async (_, _) => await analysis.RetryAsync());
@@ -81,7 +78,6 @@ internal sealed class TrayIcon : IDisposable
             if (recording.Phase == RecordingPhase.Refining) await recording.ExecuteAsync();
         };
         recording.Changed += RefreshRecording;
-        _menuAnswerItem = new Forms.ToolStripMenuItem("", null, (_, _) => toggleMenuAnswer());
         _guideItem = new Forms.ToolStripMenuItem("Памятка по сочетаниям…", null, (_, _) => showGuide());
         _shortcutItems[_cancelItem] = CaptAction.CancelRequest;
         _shortcutItems[_retryItem] = CaptAction.RetryRequest;
@@ -103,7 +99,6 @@ internal sealed class TrayIcon : IDisposable
                 _menu.Items.Add(_skipItem);
             }
             // Like the macOS menu, the scrolling answer sits right before Stealth Mode.
-            if (action == CaptAction.ToggleStealth) _menu.Items.Add(_menuAnswerItem);
             if (action is CaptAction.Settings or CaptAction.ToggleStealth) _menu.Items.Add(new Forms.ToolStripSeparator());
             if (action == CaptAction.Settings) _menu.Items.Add(_guideItem);
             var item = new Forms.ToolStripMenuItem(action.Title(), null, (_, _) => perform(action));
@@ -173,17 +168,9 @@ internal sealed class TrayIcon : IDisposable
         RefreshRecording();
     }
 
-    /// <summary>
-    /// Shows the Stealth status code in place of the Capt icon, or the icon itself for null.
-    /// <paramref name="opacity"/> follows the Capt button (Ctrl+Alt+, and Ctrl+Alt+.).
-    /// </summary>
-    public void SetStatus(StealthStatus? status, double opacity = 1)
+    public void RefreshMode()
     {
-        var stealth = _state().IsStealthEnabled;
-        if (status == _status && opacity == _opacity && _stealth == stealth) return;
-        _stealth = stealth;
-        _status = status;
-        _opacity = opacity;
+        _stealth = _state().IsStealthEnabled;
         Redraw();
     }
 
@@ -196,12 +183,10 @@ internal sealed class TrayIcon : IDisposable
     private void Redraw()
     {
         // Explorer draws the notification icon outside Capt's protected windows.
-        var privacy = WindowPrivacy.Current;
-        var status = privacy.Hidden || privacy.Enabled ? null : _status;
-        var code = _stealth ? status?.Code() : _recording.StatusCode;
+        var code = _stealth ? null : _recording.StatusCode;
         var previous = _statusIcon;
         _statusIcon = code is null ? null : StatusIconRenderer.Render(code, Forms.SystemInformation.SmallIconSize,
-            StatusIconRenderer.IsTaskbarLight(), _stealth ? _opacity : 1);
+            StatusIconRenderer.IsTaskbarLight());
         _icon.Icon = _statusIcon ?? _appIcon;
         _icon.Text = code is null ? "Capt" : $"Capt — {code}";
         previous?.DestroyHandle();
@@ -213,7 +198,7 @@ internal sealed class TrayIcon : IDisposable
             Application.Current?.Dispatcher.BeginInvoke(Redraw);
     }
 
-    public void ShowMenu()
+    private void ShowMenu()
     {
         // NotifyIcon only exposes the right-click menu; this private method is the supported workaround.
         typeof(Forms.NotifyIcon)
@@ -256,17 +241,9 @@ internal sealed class TrayIcon : IDisposable
 
     private void AddDestinations(Forms.ToolStripMenuItem menu, bool live)
     {
-        foreach (var target in Enum.GetValues<TextDestination>())
+        foreach (var target in OutputRouter.Targets(live))
         {
-            if (!live && target == TextDestination.Hidden) continue;
-            var title = target switch
-            {
-                TextDestination.Hidden => "Не показывать",
-                TextDestination.Window => "Окно",
-                TextDestination.Overlay => "Строка поверх окон",
-                _ => "Панель задач"
-            };
-            var item = new Forms.ToolStripMenuItem(title, null, (_, _) => _outputs.SetDestination(live, target));
+            var item = new Forms.ToolStripMenuItem(AppController.DestinationTitle(target), null, (_, _) => _outputs.SetDestination(live, target));
             menu.DropDownItems.Add(item);
             menu.DropDownOpening += (_, _) => item.Checked = target == (live
                 ? _outputs.Profile.TranscriptOutput : _outputs.Profile.AnswerOutput).Destination;
@@ -288,8 +265,9 @@ internal sealed class TrayIcon : IDisposable
         _outputItem.Visible = !hidden && state.IsStealthEnabled;
         _liveItem.Visible = _outputs.CanShowLive;
         _liveItem.Text = _outputs.Live != TextDestination.Hidden ? "Скрыть расшифровку" : "Показать расшифровку";
-        _showAnswer.Visible = !hidden && state.IsStealthEnabled && _outputs.Selected is not null;
-        _switchAnswer.Visible = !hidden && state.IsStealthEnabled && _outputs.CanGoBack;
+        _showAnswer.Visible = !hidden && state.IsStealthEnabled && state.IsEnabled(CaptAction.ToggleAnswer);
+        _showAnswer.Text = _outputs.IsAnswerShown ? "Скрыть ответ ИИ" : "Показать ответ ИИ";
+        _switchAnswer.Visible = !_outputs.Blocked && state.IsStealthEnabled && _outputs.CanGoBack;
         _switchAnswer.Text = _outputs.OnPrevious ? "К последнему ответу" : "К предыдущему ответу";
         _cancelItem.Visible = state.CanCancelAnalysis;
         _cancelItem.Text = state.IsStreaming ? "Остановить ответ ИИ" : "Отменить запрос к ИИ";
@@ -322,11 +300,6 @@ internal sealed class TrayIcon : IDisposable
         _commandItems[CaptAction.CopyAnswer].Visible = !hidden;
         _pickItem.Visible = !hidden;
         foreach (var (item, action) in _shortcutItems) ShowShortcut(item, state.ShortcutFor(action));
-        _menuAnswerItem.Visible = !hidden && state.IsStealthEnabled;
-        _menuAnswerItem.Enabled = state.CanScrollAnswer;
-        _menuAnswerItem.Text = state.IsAnswerScrolling ? "Остановить бегущую строку" : "Показать ответ в кнопке Capt";
-        _menuAnswerItem.ShortcutKeyDisplayString = state.MenuAnswerShortcut ?? "";
-        _menuAnswerItem.ShowShortcutKeys = state.MenuAnswerShortcut is not null;
         _unavailableItem.Visible = state.Unavailable.Count > 0;
         _unavailableItem.Text = $"Недоступны сочетания: {string.Join(", ", state.Unavailable)}";
     }
@@ -451,7 +424,4 @@ internal sealed record MenuState(
     string? AnalysisProgress,
     string? QueueNotice,
     string BufferLabel,
-    bool CanScrollAnswer = false,
-    bool IsAnswerScrolling = false,
-    string? MenuAnswerShortcut = null,
     bool IsStreaming = false);

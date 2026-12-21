@@ -40,7 +40,7 @@ public sealed class KeyboardCommandsTests
         var map = new ShortcutMap { [live] = new(ShortcutKey.O) };
         Assert.Null(map.Problem(live)); // Ctrl+Alt+O shows the window in normal mode only.
         map[live] = new(ShortcutKey.M);
-        Assert.Contains("бегущей строки", map.Problem(live));
+        Assert.Null(map.Problem(live));
         var copy = ShortcutCommand.For(CaptAction.CopyAnswer);
         map = new ShortcutMap { [copy] = new(ShortcutKey.O) };
         Assert.Contains("Показать окно Capt", map.Problem(copy));
@@ -207,10 +207,9 @@ public sealed class KeyboardCommandsTests
         Assert.Equal("Ctrl+Alt+PageUp", map.Label(CaptAction.PreviousAnswer));
         Assert.Equal("Ctrl+Alt+PageDown", map.Label(CaptAction.NextAnswer));
         Assert.Equal("Ctrl+Alt+Shift+O", map.Label(CaptAction.PickOutput));
-        // Normal mode's ticker uses the keys of the Capt button in Stealth Mode.
-        Assert.Equal(map[ShortcutCommand.For(StealthKey.MenuAnswer)], map[ShortcutCommand.For(CaptAction.ToggleTicker)]);
-        Assert.Equal(map[ShortcutCommand.For(StealthKey.SlowerMenu)], map[ShortcutCommand.For(CaptAction.SlowerTicker)]);
-        Assert.Equal(map[ShortcutCommand.For(StealthKey.FasterMenu)], map[ShortcutCommand.For(CaptAction.FasterTicker)]);
+        Assert.Equal("Ctrl+Alt+M", map.Label(CaptAction.ToggleTicker));
+        Assert.Equal("Ctrl+Alt+9", map.Label(CaptAction.SlowerTicker));
+        Assert.Equal("Ctrl+Alt+0", map.Label(CaptAction.FasterTicker));
         foreach (var action in new[] { CaptAction.ToggleTicker, CaptAction.SlowerTicker, CaptAction.FasterTicker })
             Assert.True(ShortcutCommand.For(action).NormalOnly);
         foreach (var action in new[] { CaptAction.PreviousAnswer, CaptAction.NextAnswer, CaptAction.PickOutput })
@@ -270,35 +269,9 @@ public sealed class KeyboardCommandsTests
             var store = new JsonSettingsStore(path);
             Assert.Equal(CommandFeedback.Off, store.Current.CommandFeedback);
             store.Update(settings => settings.CommandFeedback = CommandFeedback.Taskbar);
-            Assert.Equal(CommandFeedback.Taskbar, new JsonSettingsStore(path).Current.CommandFeedback);
+            Assert.Equal(CommandFeedback.Notification, new JsonSettingsStore(path).Current.CommandFeedback);
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
-    }
-
-    [Fact]
-    public async Task ButtonNoticesNeedStealthAndNeverInterruptAnAnswer()
-    {
-        var rig = new Harness();
-        rig.Client.Respond = () => "ответ";
-        var session = rig.Create();
-        using var button = new StatusButton(session, rig.Settings, TimeSpan.FromMinutes(1));
-        Assert.False(button.ShowNotice("Ответ скопирован")); // Normal mode has no Capt button.
-        session.ToggleStealth();
-        rig.Settings.Current.ActiveProfile.AutoSendScreenshots = true;
-        await session.CaptureAsync(false);
-        Assert.True(button.IsAutoStartPending);
-        Assert.False(button.ShowNotice("Ответ скопирован"));
-        button.CancelAutoStart();
-        Assert.True(button.ShowNotice("Ответ   скопирован"));
-        Assert.Equal("Ответ скопирован", button.ScrollingText);
-        Assert.True(button.ShowNotice("Буфер очищен")); // A newer notice replaces the old one.
-        button.SetHidden(true);
-        Assert.Null(button.ScrollingText);
-        Assert.False(button.ShowNotice("Запрос отменён"));
-        button.SetHidden(false);
-        button.ShowText("Речь · фраза", live: true);
-        Assert.False(button.ShowNotice("Запрос отменён"));
-        Assert.False(button.IsNotice);
     }
 
     /// <summary>Stage 10.8: a settings file written by 1.0.9 or 10.2 loads, keeps its keys and survives a restart.</summary>
@@ -324,12 +297,12 @@ public sealed class KeyboardCommandsTests
             var map = store.Current.Shortcuts;
             Assert.Equal("Ctrl+Alt+F", map.Label(CaptAction.SendTranscript));
             Assert.Equal("Ctrl+Alt+Shift+G", map.Label(CaptAction.CaptureRegion));
-            Assert.Equal("Ctrl+Alt+PageUp", map.Active(ShortcutCommand.For(StealthKey.MenuAnswer))?.ToString());
+            Assert.DoesNotContain(ShortcutCommand.All, command => command.Id == "MenuAnswer");
             Assert.Null(map.Label(CaptAction.Quit));
             // New commands whose defaults the user already took stay unassigned; the rest get their defaults.
             Assert.Null(map.Label(CaptAction.PickProfile));
             Assert.Null(map.Label(CaptAction.RetryRequest));
-            Assert.Null(map.Label(CaptAction.PreviousAnswer));
+            Assert.Equal("Ctrl+Alt+PageUp", map.Label(CaptAction.PreviousAnswer));
             Assert.Equal("Ctrl+Alt+PageDown", map.Label(CaptAction.NextAnswer));
             Assert.Equal("Ctrl+Alt+Q", map.Label(CaptAction.CancelRequest));
             foreach (var command in ShortcutCommand.All) Assert.Null(map.Problem(command));

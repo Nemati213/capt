@@ -46,7 +46,6 @@ internal partial class HotkeyEditor : UserControl
         FeedbackPicker.ItemsSource = new Dictionary<CommandFeedback, string>
         {
             [CommandFeedback.Notification] = "Короткое уведомление",
-            [CommandFeedback.Taskbar] = "Строка на кнопке Capt в Stealth Mode",
             [CommandFeedback.ErrorsOnly] = "Только ошибки и недоступные команды",
             [CommandFeedback.Off] = "Не показывать"
         };

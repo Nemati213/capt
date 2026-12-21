@@ -17,6 +17,7 @@ internal sealed class ProfileDisplay : IDisposable
     private readonly Queue<string> _lines = new();
     private readonly Queue<string> _phrases = new();
     private LiveTranscriptWindow? _window;
+    internal LiveTranscriptWindow? Window => _window;
     private TextDestination _live, _answer;
     private DisplayAnswer? _selected;
     private bool _streaming;

@@ -82,6 +82,11 @@ internal sealed class BufferAnalysis : AnalysisRequest
         return _images.Length > 0 || parts.Count > 0;
     }
 
+    public override FollowUpInput Input => _transcript?.Input ?? new(_images,
+        string.Join(Environment.NewLine + Environment.NewLine,
+            new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s))),
+        _text.Length == 0 ? _imageInstruction : _target.Instruction, _saved.Length + (Fragment is null ? 0 : 1));
+
     internal bool MaySplit => _transcript?.MaySplit == true;
 
     public override AnswerLength Length => _target.Length;
@@ -90,9 +95,8 @@ internal sealed class BufferAnalysis : AnalysisRequest
                                           AnswerStream? stream, CancellationToken cancellation)
     {
         if (_transcript is not null) return _transcript.RunAsync(client, key, model, report, stream, cancellation);
-        var prompt = string.Join(Environment.NewLine + Environment.NewLine,
-            new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        return client.AnalyzeImagesAsync(_images, prompt, _text.Length == 0 ? _imageInstruction : _target.Instruction,
+        var input = Input;
+        return client.AnalyzeImagesAsync(_images, input.Question, input.SystemPrompt,
             model, key, cancellation, new(Length, stream));
     }
 }

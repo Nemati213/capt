@@ -205,6 +205,7 @@ public sealed partial class CaptureSession
 
     public void RefreshBufferProfile()
     {
+        if (_previewProfile != _settings.Current.ActiveProfileId) ResetFollowUp();
         foreach (var id in _buffers.Keys.Where(id => !_settings.Current.Profiles.Any(p => p.Id == id)).ToArray())
             _buffers.Remove(id);
         if (_previewProfile != _settings.Current.ActiveProfileId ||

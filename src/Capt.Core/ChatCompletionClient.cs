@@ -229,6 +229,11 @@ public sealed class ChatCompletionClient : IAnalysisClient
             : systemPrompt;
         if (system is not null) messages.Add(new SystemMessage(system));
         messages.Add(new UserMessage(parts));
+        if (options.FollowUp is { } turn)
+        {
+            messages.Add(new AssistantMessage(turn.Answer));
+            messages.Add(new UserMessage([new Part("text", turn.Instruction, null)]));
+        }
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new CompletionRequest(model, messages,
             options.Length.MaxTokens(), options.Stream is null ? null : true), JsonOptions);
@@ -286,6 +291,11 @@ public sealed class ChatCompletionClient : IAnalysisClient
     private sealed record SystemMessage([property: JsonPropertyName("content")] string Content)
     {
         [JsonPropertyName("role")] public string Role => "system";
+    }
+
+    private sealed record AssistantMessage([property: JsonPropertyName("content")] string Content)
+    {
+        [JsonPropertyName("role")] public string Role => "assistant";
     }
 
     private sealed record UserMessage([property: JsonPropertyName("content")] List<Part> Content)

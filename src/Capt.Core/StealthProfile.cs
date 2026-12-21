@@ -102,6 +102,17 @@ public sealed class StealthProfile
     public AnswerVisibility ShowAnswers { get; set; }
     public int AnswerSeconds { get; set; } = 10;
     public bool CopyAnswers { get; set; }
+    public List<SystemPrompt> FollowUps { get; set; } = DefaultFollowUps();
+
+    public static List<SystemPrompt> DefaultFollowUps() =>
+    [
+        new() { Name = "Короче", Text = "Сократи предыдущий ответ до главной мысли. Сохрани важные детали." },
+        new() { Name = "Подробнее", Text = "Разбери предыдущий ответ подробнее. Объясни основные шаги и почему они нужны." },
+        new() { Name = "Объясни проще", Text = "Объясни предыдущий ответ простыми словами для начинающего." },
+        new() { Name = "Продолжи", Text = "Продолжи предыдущий ответ с места остановки. Не повторяй уже сказанное." },
+        new() { Name = "Приведи пример", Text = "Покажи на конкретном примере, как применить предыдущий ответ." },
+        new() { Name = "Проверь ответ", Text = "Сверь предыдущий ответ с исходным заданием. Укажи и исправь ошибки, отметь, что осталось неясным." }
+    ];
     public CursorSettings Cursor { get; set; } = new();
     public TextOutputSettings TranscriptOutput { get; set; } = new();
     public TextOutputSettings AnswerOutput { get; set; } = new() { Destination = TextDestination.Overlay };
@@ -121,6 +132,8 @@ public sealed class StealthProfile
         if (TranscriptOutput.Destination == TextDestination.CursorCard) TranscriptOutput.Destination = TextDestination.Hidden;
         if (!Enum.IsDefined(ShowAnswers)) ShowAnswers = AnswerVisibility.Manual;
         AnswerSeconds = Math.Clamp(AnswerSeconds, 1, 120);
+        FollowUps = (FollowUps ?? DefaultFollowUps()).Where(p => p is not null &&
+            !string.IsNullOrWhiteSpace(p.Name) && !string.IsNullOrWhiteSpace(p.Text)).DistinctBy(p => p.Id).ToList();
         Cursor ??= new();
         Cursor.Normalize();
         if (AnswerOutput.Destination == TextDestination.Hidden) AnswerOutput.Destination = TextDestination.Overlay;

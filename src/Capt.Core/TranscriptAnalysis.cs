@@ -47,6 +47,7 @@ internal sealed class TranscriptAnalysis(string transcript, TranscriptTarget tar
     private int _round;
 
     public override AnswerLength Length => Target.Length;
+    public override FollowUpInput Input => new([], _snapshot, Target.Instruction, 1);
 
     public override async Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                                 AnswerStream? stream, CancellationToken cancellation)

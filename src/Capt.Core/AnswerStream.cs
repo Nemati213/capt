@@ -34,6 +34,7 @@ public static class AnswerLengthExtensions
 public sealed record AnswerOptions(AnswerLength Length = AnswerLength.Normal, AnswerStream? Stream = null)
 {
     public static readonly AnswerOptions Notes = new();
+    internal FollowUpTurn? FollowUp { get; init; }
 }
 
 /// <summary>

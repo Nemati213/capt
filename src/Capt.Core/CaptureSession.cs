@@ -146,6 +146,7 @@ public sealed partial class CaptureSession : ObservableObject
     {
         if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
         if (Provider == provider || !CanChangeProvider) return;
+        ResetFollowUp();
         // A profile request keeps its own provider even when the user edits screenshot settings.
         if (_retry is not TranscriptAnalysis { FromProfile: true })
         {
@@ -283,6 +284,7 @@ public sealed partial class CaptureSession : ObservableObject
         Raise(nameof(CancelAnalysisLabel));
         Raise(nameof(CanRetryAnalysis));
         Raise(nameof(CanRetryWithFallback));
+        Raise(nameof(CanFollowUp));
         Raise(nameof(AnalysisProgress));
         Raise(nameof(RetryLabel));
     }
@@ -322,6 +324,7 @@ public sealed partial class CaptureSession : ObservableObject
         BufferAnalysis buffer => $"Повторить запрос · снимки {buffer.Images.Count} · тексты " +
             $"{buffer.Saved.Count + (buffer.Fragment is null ? 0 : 1)} · {buffer.Provider}",
         TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
+        FollowUpAnalysis turn => $"Повторить уточнение · {turn.Provider}",
         _ => null
     };
 
@@ -469,7 +472,7 @@ public sealed partial class CaptureSession : ObservableObject
             {
                 if (!concurrent)
                 {
-                    ResetAnalysis(keepRetry: _retry is BufferAnalysis);
+                    ResetAnalysis(keepRetry: _retry is BufferAnalysis or FollowUpAnalysis);
                     if (stealth) StealthStatus = null;
                 }
                 Buffer.Add(image);
@@ -483,7 +486,7 @@ public sealed partial class CaptureSession : ObservableObject
             else
             {
                 Screenshot = Buffer.Screenshots.LastOrDefault();
-                ResetAnalysis(keepRetry: _retry is BufferAnalysis);
+                ResetAnalysis(keepRetry: _retry is BufferAnalysis or FollowUpAnalysis);
                 ErrorMessage = message;
                 if (stealth) FinishStealthRequest();
             }
@@ -540,7 +543,7 @@ public sealed partial class CaptureSession : ObservableObject
         {
             if (IsIdle)
             {
-                ResetAnalysis(keepRetry: _retry is BufferAnalysis);
+                ResetAnalysis(keepRetry: _retry is BufferAnalysis or FollowUpAnalysis);
                 ErrorMessage = "Пока нет распознанных фраз.";
             }
             return Task.CompletedTask;
@@ -567,6 +570,7 @@ public sealed partial class CaptureSession : ObservableObject
 
     public void RecordingRemoved(RecordingEntry recording)
     {
+        if (UsesRecording(_context?.Source, recording)) ResetFollowUp();
         RemoveBufferedTranscript(recording);
         if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
@@ -706,7 +710,8 @@ public sealed partial class CaptureSession : ObservableObject
             RememberOutcome(job);
             // A partial answer keeps the request and its attachments for an explicit retry.
             var failed = Result is null or { IsPartial: true };
-            if (!_stopping && !rejected && failed && (job is not TranscriptAnalysis { FromProfile: false } manual ||
+            if (!_stopping && !rejected && failed && (job is not FollowUpAnalysis || job.ContextScope == _contextScope)
+                && (job is not TranscriptAnalysis { FromProfile: false } manual ||
                                    manual.Target == ManualTarget))
             {
                 _retry = job;
@@ -729,8 +734,11 @@ public sealed partial class CaptureSession : ObservableObject
                                    string? reason = null)
     {
         text = text.Trim();
+        if (end is AnswerEnd.Complete or AnswerEnd.Truncated) RememberAnswer(job, model, text);
         if (end != AnswerEnd.Complete) text += "\n\n" + AnalysisResult.Marker(end, reason);
         Result = new AnalysisResult(job.Source, job.Provider, model, text) { End = end, FirstChunk = firstChunk };
+        // A refinement is a separate answer. Leave the saved summary and the live buffer untouched.
+        if (job is FollowUpAnalysis) return;
         var recordings = Recordings(job.Source);
         if (!Result.IsPartial)
         {
@@ -831,5 +839,6 @@ public sealed partial class CaptureSession : ObservableObject
         Raise(nameof(CanSend));
         Raise(nameof(CanRetryAnalysis));
         Raise(nameof(CanRetryWithFallback));
+        Raise(nameof(CanFollowUp));
     }
 }

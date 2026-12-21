@@ -35,6 +35,8 @@ internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provi
 
     /// <summary>Length chosen when the request was created. A retry keeps it.</summary>
     public abstract AnswerLength Length { get; }
+    public abstract FollowUpInput Input { get; }
+    internal long? ContextScope { get; set; }
 
     /// <summary>Only the final answer goes to <paramref name="stream"/>. Intermediate notes are not shown.</summary>
     public abstract Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
@@ -55,6 +57,7 @@ internal sealed class ScreenshotAnalysis(Screenshot image, ApiProvider provider,
     : AnalysisRequest(new AnalysisSource.Screen(image), provider, model)
 {
     public override AnswerLength Length => length;
+    public override FollowUpInput Input => new([image], question, instruction, 0);
 
     public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                            AnswerStream? stream, CancellationToken cancellation) =>

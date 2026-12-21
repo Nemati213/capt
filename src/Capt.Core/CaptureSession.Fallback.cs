@@ -61,6 +61,7 @@ public sealed partial class CaptureSession
         {
             BufferAnalysis b => (b.Images.Count, b.Saved.Count + (b.Fragment is null ? 0 : 1), b.MaySplit),
             TranscriptAnalysis t => (0, 1, t.MaySplit),
+            FollowUpAnalysis f => (f.Input.Images.Count, f.Input.Texts, false),
             _ => (1, 0, false)
         };
         _confirmingFallback = true;

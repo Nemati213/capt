@@ -127,6 +127,7 @@ public sealed partial class CaptureSession
             if (job is not BufferAnalysis { Pending: not null }) ReleaseRetry(keep: job);
         }
         var profile = _settings.Current.ActiveProfile;
+        job.ContextScope ??= _contextScope;
         var item = new PendingAnalysis(job, starting, IsStealthEnabled && profile.CopyAnswers ? profile.Id : null, fallbackModel);
         _waiting.Enqueue(item);
         if (_draining || IsUpdatingKey || _captureActivity is not null) RaiseActivity();
@@ -156,6 +157,7 @@ public sealed partial class CaptureSession
     public void StopAnalysis()
     {
         _stopping = true;
+        ResetFollowUp();
         CancelWaiting();
         CancelAnalysis();
     }

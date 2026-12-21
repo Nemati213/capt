@@ -176,6 +176,46 @@ public class ProviderWorkflowTests
         Assert.Equal(2, transport.Requests);
     }
 
+    [Theory]
+    [InlineData(ApiProvider.Gemini, false)]
+    [InlineData(ApiProvider.OpenRouter, false)]
+    [InlineData(ApiProvider.Gemini, true)]
+    [InlineData(ApiProvider.OpenRouter, true)]
+    public async Task FollowUpUsesAssistantRoleAndReplaysOriginalUserMessage(ApiProvider provider, bool images)
+    {
+        var transport = new TestTransport();
+        var settings = new MemorySettingsStore(new AppSettings { Provider = provider });
+        var connection = new ProviderConnection(new FakeKeyStore("test-key"), new ChatCompletionClient(transport, provider));
+        var session = new CaptureSession(settings, connection, connection, new FakeCapture(), new FakePicker());
+        session.SaveSystemPrompt(new SystemPrompt { Name = "old", Text = "old instruction" });
+        if (images)
+        {
+            session.Prompt = "original question";
+            await session.CaptureAsync(false);
+            await session.CaptureAsync(false);
+            await session.FlushAsync(session.ManualTarget, () => { });
+        }
+        else await session.SendTranscriptAsync("original transcript");
+
+        using var first = System.Text.Json.JsonDocument.Parse(transport.Payload!);
+        var original = first.RootElement.GetProperty("messages");
+        var menu = Assert.IsType<FollowUpMenu>(session.GetFollowUpMenu());
+        session.Prompt = "new question";
+        await session.FollowUpAsync(menu.Id, menu.Commands[1]);
+        using var second = System.Text.Json.JsonDocument.Parse(transport.Payload!);
+        var messages = second.RootElement.GetProperty("messages");
+        Assert.Equal(4, messages.GetArrayLength());
+        Assert.Equal(original[0].GetRawText(), messages[0].GetRawText());
+        Assert.Equal(original[1].GetRawText(), messages[1].GetRawText());
+        Assert.Equal("assistant", messages[2].GetProperty("role").GetString());
+        Assert.Equal("Готово", messages[2].GetProperty("content").GetString());
+        Assert.Equal("user", messages[3].GetProperty("role").GetString());
+        Assert.Equal(menu.Commands[1].Text, messages[3].GetProperty("content")[0].GetProperty("text").GetString());
+        Assert.DoesNotContain("new question", transport.Payload);
+        Assert.True(second.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal(2, transport.Requests);
+    }
+
     private sealed class TestTransport : HttpMessageHandler
     {
         public string? Payload { get; private set; }

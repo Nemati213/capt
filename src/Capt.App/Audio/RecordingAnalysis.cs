@@ -33,6 +33,15 @@ internal sealed class RecordingAnalysis : IDisposable
         return CurrentRequest = _capture.RetryAnalysisAsync();
     }
 
+    public bool CanRetryWithFallback => !_disposed && _capture.CanRetryWithFallback;
+
+    public Task RetryWithFallbackAsync(Func<FallbackOffer, bool> confirm)
+    {
+        if (!CanRetryWithFallback) return Task.CompletedTask;
+        return CurrentRequest = _capture.RetryWithFallbackAsync(
+            offer => confirm(offer) && !_disposed, _prepareAnswer);
+    }
+
     public Task SendCurrentAsync()
     {
         if (_disposed || !_recording.CanSend(_capture))

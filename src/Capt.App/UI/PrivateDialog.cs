@@ -1,14 +1,44 @@
 using System.Windows;
 using System.Windows.Controls;
 using Capt.App.Platform;
+using Capt.Core;
 
 namespace Capt.App.UI;
 
 // Native message boxes do not inherit their owner's display affinity.
 internal static class PrivateDialog
 {
+    internal static bool ConfirmFallback(Window? owner, FallbackOffer offer)
+    {
+        if (WindowPrivacy.Current.Hidden) return false;
+        return WindowPrivacy.Current.ShowDialog(CreateFallbackDialog(owner, offer)) && !WindowPrivacy.Current.Hidden;
+    }
+
+    internal static Window CreateFallbackDialog(Window? owner, FallbackOffer offer)
+    {
+        var cost = offer.MaySplit
+            ? "Длинный текст может потребовать нескольких платных запросов. У каждой модели свои промежуточные заметки."
+            : "Повторный запрос может быть платным.";
+        var message = $"""
+            Повторить исходный запрос через {offer.Provider}?
+
+            Исходная модель · {offer.OriginalModel}
+            Запасная модель · {offer.Model}
+
+            Снимков — {offer.Images}, фрагментов текста — {offer.Texts}.
+            Вопрос и инструкция останутся прежними. Новые вложения останутся в буфере.
+
+            {cost}
+            Основная модель в настройках не изменится.
+            """;
+        return Create(owner, "Capt · Запасная модель", message, "Отправить повторно");
+    }
+
     /// <summary>Without an owner, as for a global shortcut, the dialog stays on top in the middle of the screen.</summary>
-    public static bool Confirm(Window? owner, string title, string message, string accept)
+    public static bool Confirm(Window? owner, string title, string message, string accept) =>
+        WindowPrivacy.Current.ShowDialog(Create(owner, title, message, accept));
+
+    private static Window Create(Window? owner, string title, string message, string accept)
     {
         var panel = new StackPanel { Margin = new Thickness(18) };
         var dialog = new Window
@@ -35,6 +65,6 @@ internal static class PrivateDialog
         buttons.Children.Add(cancel);
         buttons.Children.Add(confirm);
         panel.Children.Add(buttons);
-        return WindowPrivacy.Current.ShowDialog(dialog);
+        return dialog;
     }
 }

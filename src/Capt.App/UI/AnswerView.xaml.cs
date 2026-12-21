@@ -48,6 +48,10 @@ internal partial class AnswerView : UserControl
     private void OnCancelAnalysis(object sender, RoutedEventArgs e) =>
         ((CaptureSession)DataContext).CancelAnalysis();
 
+    private async void OnFallback(object sender, RoutedEventArgs e) =>
+        await ((CaptureSession)DataContext).RetryWithFallbackAsync(
+            offer => PrivateDialog.ConfirmFallback(Window.GetWindow(this), offer));
+
     private async void OnRetryAnalysis(object sender, RoutedEventArgs e) =>
         await ((CaptureSession)DataContext).RetryAnalysisAsync();
 }

@@ -418,6 +418,73 @@ public class WindowRenderTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FallbackConfirmationAndRetryControls(bool stealth) => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, client) = CreateSession(stealth);
+        var recording = new RecordingSession(settings: settings);
+        using var ticker = new TickerPresenter(session);
+        var answer = new AnswerWindow(session, settings, ticker) { Width = 280, Height = 160 };
+        var view = Assert.IsType<AnswerView>(answer.Content);
+        var prepared = 0;
+        using var analysis = new RecordingAnalysis(session, recording, () => prepared++);
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            session.Prompt = "private question";
+            client.Fail = true;
+            await session.CaptureAsync(false);
+            await session.SendAsync();
+            Assert.False(analysis.CanRetryWithFallback);
+            session.FallbackModel = "other/model";
+            Assert.True(analysis.CanRetryWithFallback);
+            if (!stealth)
+            {
+                Render(answer, "fallback-compact.png");
+                Assert.True(view.FallbackButton.IsVisible);
+                Assert.True(view.RetryAnalysisButton.IsVisible);
+                Assert.True(view.Body.ActualHeight > 15);
+                Assert.Equal(view.FallbackButton.TranslatePoint(new Point(), view).Y,
+                    view.RetryAnalysisButton.TranslatePoint(new Point(), view).Y);
+            }
+
+            await analysis.RetryWithFallbackAsync(offer =>
+            {
+                var dialog = PrivateDialog.CreateFallbackDialog(stealth ? null : answer, offer);
+                try
+                {
+                    Render(dialog, "fallback-confirm.png");
+                    var panel = Assert.IsType<System.Windows.Controls.StackPanel>(dialog.Content);
+                    var scroll = Assert.IsType<System.Windows.Controls.ScrollViewer>(panel.Children[0]);
+                    var text = Assert.IsType<System.Windows.Controls.TextBlock>(scroll.Content).Text;
+                    Assert.Contains("other/model", text);
+                    Assert.Contains(session.Model, text);
+                    Assert.Contains("платным", text);
+                    Assert.DoesNotContain("private", text);
+                    Assert.DoesNotContain("sk-test", text);
+                    Assert.False(dialog.ShowInTaskbar);
+                    var buttons = Assert.IsType<System.Windows.Controls.StackPanel>(panel.Children[1]);
+                    var cancel = Assert.IsType<System.Windows.Controls.Button>(buttons.Children[0]);
+                    Assert.True(cancel.IsDefault && cancel.IsCancel);
+                }
+                finally { dialog.Close(); }
+                return false;
+            });
+            Assert.Equal(0, prepared);
+            Assert.True(session.CanRetryAnalysis);
+            client.Fail = false;
+            await analysis.RetryWithFallbackAsync(_ => true);
+            Assert.Equal(1, prepared);
+            Assert.Equal("other/model", session.Result?.Model);
+            Assert.False(analysis.CanRetryWithFallback);
+            Assert.False(view.FallbackButton.IsVisible);
+        }
+        finally { answer.Close(); }
+    });
+
     [Fact]
     public async Task CompactAnswerShowsProgressLongTextErrorAndRetry()
     {
@@ -960,8 +1027,14 @@ public class WindowRenderTests
             Assert.Equal("Удалить ключ", window.SaveKeyButton.Content);
             Assert.True(session.CanSaveKey);
 
+            window.FallbackModelBox.Text = "backup/model";
+            Assert.Equal("backup/model", settings.Current.OpenRouterFallbackModel);
             window.ProviderPicker.SelectedItem = ApiProvider.Gemini;
             Assert.Equal(ApiProvider.Gemini, session.Provider);
+            Assert.Empty(window.FallbackModelBox.Text);
+            window.FallbackModelBox.Text = "second-model";
+            Assert.Equal("second-model", settings.Current.GeminiFallbackModel);
+            Assert.Equal("backup/model", settings.Current.OpenRouterFallbackModel);
             Assert.Equal(ChatCompletionClient.GeminiDefaultModel, window.ModelBox.Text);
             await session.CaptureAsync(false);
             for (var i = 0; i < 100 && session.IsUpdatingKey; i++) await Task.Delay(10);

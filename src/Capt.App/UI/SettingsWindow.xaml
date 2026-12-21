@@ -110,6 +110,13 @@
                            Margin="0,6,0,0"
                            Text="Для снимков нужна модель с поддержкой изображений. Лимит Capt — 20 МБ на запрос с учётом кодирования." />
 
+                <TextBlock Text="Запасная модель (необязательно)" Margin="0,14,0,4" />
+                <TextBox x:Name="FallbackModelBox"
+                         Text="{Binding FallbackModel, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Запасная модель" />
+                <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Text="{Binding FallbackHint}" />
+
                 <CheckBox x:Name="AllowSplittingBox" Margin="0,12,0,0"
                           IsChecked="{Binding AllowTranscriptSplitting, Mode=TwoWay}">
                     <TextBlock TextWrapping="Wrap" Text="Разрешить несколько платных запросов для длинных расшифровок" />

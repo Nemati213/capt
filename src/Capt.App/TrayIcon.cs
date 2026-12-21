@@ -38,6 +38,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _switchAnswer = new();
     private readonly Forms.ToolStripMenuItem _cancelItem;
     private readonly Forms.ToolStripMenuItem _retryItem;
+    private readonly Forms.ToolStripMenuItem _fallbackItem;
     private readonly Forms.ToolStripMenuItem _keepLocal;
     private readonly Forms.ToolStripMenuItem _cancelWaiting;
     private readonly RecordingAnalysis _analysis;
@@ -69,6 +70,8 @@ internal sealed class TrayIcon : IDisposable
         _switchAnswer.Click += (_, _) => outputs.ShowAnswer(switchAnswer: true);
         _cancelItem = new Forms.ToolStripMenuItem("Отменить запрос к ИИ", null, (_, _) => analysis.CancelCurrent());
         _retryItem = new Forms.ToolStripMenuItem("", null, async (_, _) => await analysis.RetryAsync());
+        _fallbackItem = new Forms.ToolStripMenuItem("Повторить с запасной моделью…", null,
+            async (_, _) => await analysis.RetryWithFallbackAsync(offer => PrivateDialog.ConfirmFallback(null, offer)));
         _keepLocal = new Forms.ToolStripMenuItem("Отменить отправку после остановки", null,
             (_, _) => recording.KeepThisRecordingLocal());
         _cancelWaiting = new Forms.ToolStripMenuItem("Отменить все ожидающие отправки", null,
@@ -126,6 +129,7 @@ internal sealed class TrayIcon : IDisposable
                 _menu.Items.Add(_queueNotice);
                 _menu.Items.Add(_cancelItem);
                 _menu.Items.Add(_retryItem);
+                _menu.Items.Add(_fallbackItem);
                 _menu.Items.Add(_cancelWaiting);
             }
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
@@ -273,6 +277,7 @@ internal sealed class TrayIcon : IDisposable
         _cancelItem.Text = state.IsStreaming ? "Остановить ответ ИИ" : "Отменить запрос к ИИ";
         _retryItem.Visible = !hidden && state.RetryLabel is not null;
         _retryItem.Text = state.RetryLabel ?? "";
+        _fallbackItem.Visible = _retryItem.Available && _analysis.CanRetryWithFallback;
         _cancelWaiting.Visible = _analysis.WaitingCount > 0;
         _analysisStatus.Visible = state.AnalysisProgress is not null || _analysis.WaitingCount > 0;
         _analysisStatus.Text = _analysis.WaitingCount == 0 ? state.AnalysisProgress ?? ""

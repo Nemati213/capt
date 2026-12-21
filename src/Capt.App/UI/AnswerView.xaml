@@ -22,10 +22,26 @@
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
                 x:Name="CancelAnalysisButton" Content="{Binding CancelAnalysisLabel}" Click="OnCancelAnalysis"
                 Visibility="{Binding CanCancelAnalysis, Converter={StaticResource VisibleWhen}}" />
-        <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
-                x:Name="RetryAnalysisButton" Content="{Binding RetryLabel}" Click="OnRetryAnalysis"
-                ToolTip="Повторить исходный запрос с прежними настройками. Уже обработанные части текста пропускаются."
-                Visibility="{Binding CanRetryAnalysis, Converter={StaticResource VisibleWhen}}" />
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0"
+                   Visibility="{Binding CanRetryAnalysis, Converter={StaticResource VisibleWhen}}">
+            <Button x:Name="RetryAnalysisButton" Click="OnRetryAnalysis" Padding="7,3"
+                    ToolTip="Повторить исходный запрос с прежними настройками. Уже обработанные части текста пропускаются."
+                    Visibility="{Binding CanRetryAnalysis, Converter={StaticResource VisibleWhen}}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Content" Value="{Binding RetryLabel}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CanRetryWithFallback}" Value="True">
+                                <Setter Property="Content" Value="Повторить" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button x:Name="FallbackButton" Content="Запасная модель…" Click="OnFallback" Margin="6,0,0,0" Padding="7,3"
+                    ToolTip="Выбрать запасную модель для повтора исходного запроса"
+                    Visibility="{Binding CanRetryWithFallback, Converter={StaticResource VisibleWhen}}" />
+        </WrapPanel>
         <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}">
             <WrapPanel Margin="0,4,0,0">
                 <Button x:Name="HintButton" Content="Читать по строкам" Click="OnHint" Margin="0,0,4,0"

@@ -8,6 +8,7 @@ namespace Capt.App.UI;
 internal partial class AnswerView : UserControl
 {
     internal TickerPresenter Ticker { private get; set; } = null!;
+    internal ICaptCommands? Commands { private get; set; }
     private int _bookmark;
     internal LineReaderWindow? Reader { get; private set; }
 
@@ -39,6 +40,8 @@ internal partial class AnswerView : UserControl
         };
         if (!Platform.WindowPrivacy.Current.TryShow(reader)) reader.Close();
     }
+
+    private void OnFollowUp(object sender, RoutedEventArgs e) => Commands?.Perform(CaptAction.PickFollowUp);
 
     private void OnTicker(object sender, RoutedEventArgs e) => Ticker.Open();
 

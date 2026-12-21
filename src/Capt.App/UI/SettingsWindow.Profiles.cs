@@ -73,6 +73,7 @@ internal partial class SettingsWindow
             AnswerDuration.SelectedItem = profile.AnswerSeconds;
             AnswerDuration.IsEnabled = profile.ShowAnswers == AnswerVisibility.Timed;
             CopyAnswers.IsChecked = profile.CopyAnswers;
+            RefreshFollowUps();
             CursorEditor.LoadProfile(_settings);
             HideFullScreenBox.IsChecked = profile.AnswerOutput.HideFullScreen;
             LoadStyles(profile);

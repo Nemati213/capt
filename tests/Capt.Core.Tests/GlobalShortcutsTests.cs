@@ -504,9 +504,11 @@ public class GlobalShortcutsTests
             Tap(new(ShortcutKey.Y));
             Tap(new(ShortcutKey.Q));
             Tap(new(ShortcutKey.C));
+            Tap(new(ShortcutKey.W));
+            Tap(new(ShortcutKey.W, shift));
             Assert.Equal([CaptAction.RetryRequest, CaptAction.RemoveLastAttachment, CaptAction.ClearBuffer,
                 CaptAction.PickSource, CaptAction.PickProfile, CaptAction.PickInstruction, CaptAction.CancelRequest,
-                CaptAction.CopyAnswer], rig.Actions);
+                CaptAction.CopyAnswer, CaptAction.PickFollowUp, CaptAction.ResetFollowUp], rig.Actions);
         }
         Assert.Equal("Ctrl+Alt+N", rig.Shortcuts.ShortcutFor(CaptAction.ToggleLiveTranscript));
         rig.Actions.Clear();

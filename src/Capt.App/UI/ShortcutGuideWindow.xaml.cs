@@ -66,6 +66,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.ClearBuffer), "Очистить буфер активного профиля после подтверждения. WAV, TXT, история и назначенные запросы сохранятся."),
                 (Label(CaptAction.CancelRequest), "Отменить текущий запрос к ИИ. Запись и следующие запросы в очереди продолжатся."),
                 (Label(CaptAction.RetryRequest), "Повторить неудачный или отменённый запрос с прежними вложениями, моделью и инструкцией."),
+                (Label(CaptAction.PickFollowUp), "Выбрать уточнение последнего ответа. Вопрос, вложения и ответ снова отправятся в ИИ."),
+                (Label(CaptAction.ResetFollowUp), "Сбросить контекст уточнений, сохранив ответ и новые вложения."),
                 (Label(CaptAction.CopyAnswer), stealth ? "Скопировать показанный ответ ИИ." : "Скопировать последний ответ ИИ."));
 
         Section("Быстрый выбор", "",

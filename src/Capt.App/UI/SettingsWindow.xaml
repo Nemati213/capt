@@ -245,6 +245,25 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                <TextBlock Style="{StaticResource GroupTitle}" Text="Уточнения последнего ответа" />
+                <Border x:Name="FollowUpEditor" Style="{StaticResource Group}" Margin="0,4,0,12" Padding="10">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Text="В обоих режимах уточнение отправляет исходный вопрос, вложения и последний ответ." />
+                        <ComboBox x:Name="FollowUpList" DisplayMemberPath="Name" AutomationProperties.Name="Команды уточнения" />
+                        <TextBlock Text="{Binding SelectedItem.Text, ElementName=FollowUpList}" TextWrapping="Wrap"
+                                   Style="{StaticResource Caption}" Margin="0,6,0,0" MaxHeight="64" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Content="Добавить…" Padding="5,2" MinHeight="24" Click="OnAddFollowUp" Margin="0,0,6,4" />
+                            <Button Content="Изменить…" Padding="5,2" MinHeight="24" Click="OnEditFollowUp" Margin="0,0,6,4"
+                                    IsEnabled="{Binding HasItems, ElementName=FollowUpList}" />
+                            <Button Content="Удалить…" Padding="5,2" MinHeight="24" Click="OnRemoveFollowUp" Margin="0,0,6,4"
+                                    IsEnabled="{Binding HasItems, ElementName=FollowUpList}" />
+                            <Button Content="Восстановить…" Padding="5,2" MinHeight="24" Click="OnRestoreFollowUps" Margin="0,0,0,4"
+                                    ToolTip="Вернуть шесть стандартных команд" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
                 <Border Style="{StaticResource Group}" Margin="0,4,0,0" Padding="10">
                     <StackPanel>

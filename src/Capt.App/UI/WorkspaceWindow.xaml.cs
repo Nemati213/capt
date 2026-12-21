@@ -20,6 +20,7 @@ internal partial class WorkspaceWindow : CaptWindow
         _commands = commands;
         InitializeComponent();
         Result.Ticker = ticker;
+        Result.Commands = commands;
         _recording = recording;
         Transcription.Attach(recording);
         Attachments.Attach(session, recording, commands, settings);

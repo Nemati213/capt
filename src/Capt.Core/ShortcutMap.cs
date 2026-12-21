@@ -62,7 +62,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
                                      StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
     /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
-    public const int Layout = 3;
+    public const int Layout = 4;
 
     public string Id => Action?.ToString() ?? Stealth!.Value.ToString();
     public bool NormalOnly => Action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
@@ -89,6 +89,8 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Буфер и ИИ", CaptAction.ClearBuffer, ShortcutKey.Backspace, shift: true, since: 2),
         Main("Буфер и ИИ", CaptAction.CancelRequest, ShortcutKey.Q, since: 2),
         Main("Буфер и ИИ", CaptAction.RetryRequest, ShortcutKey.G, shift: true, since: 2),
+        Main("Буфер и ИИ", CaptAction.PickFollowUp, ShortcutKey.W, since: 4),
+        Main("Буфер и ИИ", CaptAction.ResetFollowUp, ShortcutKey.W, shift: true, since: 4),
         Main("Буфер и ИИ", CaptAction.CopyAnswer, ShortcutKey.C, since: 2),
         Main("Быстрый выбор", CaptAction.PickProfile, ShortcutKey.F, since: 2),
         Main("Быстрый выбор", CaptAction.PickSource, ShortcutKey.B, shift: true, since: 2),

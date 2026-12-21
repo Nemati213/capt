@@ -4,11 +4,15 @@
              x:ClassModifier="internal" ClipToBounds="True">
     <Grid>
     <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+            <Button DockPanel.Dock="Right" Content="Уточнить…" MinHeight="24" Margin="6,0,0,0" Padding="6,1"
+                    x:Name="FollowUpButton" Click="OnFollowUp" ToolTip="Выбрать команду для последнего ответа"
+                    Visibility="{Binding CanFollowUp, Converter={StaticResource VisibleWhen}}" />
             <ProgressBar IsIndeterminate="True" Width="40" Height="4" Margin="0,0,10,0"
                          Visibility="{Binding IsSending, Converter={StaticResource VisibleWhen}}" />
             <TextBlock x:Name="Status" Text="{Binding ResultStatus}" Style="{StaticResource Header}"
-                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" ToolTip="{Binding ResultStatus}" />
         </DockPanel>
         <Button DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="0,0,0,4" Click="OnCancelWaiting"
                 Content="{Binding WaitingLabel}" ContentStringFormat="{}{0} · Снять все"
@@ -44,9 +48,9 @@
         </WrapPanel>
         <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}">
             <WrapPanel Margin="0,4,0,0">
-                <Button x:Name="HintButton" Content="Читать по строкам" Click="OnHint" Margin="0,0,4,0"
+                <Button x:Name="HintButton" Padding="5,2" MinHeight="24" Content="Читать по строкам" Click="OnHint" Margin="0,0,4,0"
                         ToolTip="Открыть отдельное окно для чтения" />
-                <Button x:Name="TickerButton" Content="Бегущая строка" Click="OnTicker" />
+                <Button x:Name="TickerButton" Padding="5,2" MinHeight="24" Content="Бегущая строка" Click="OnTicker" />
             </WrapPanel>
         </StackPanel>
         <TextBox x:Name="Body" Text="{Binding ResultText, Mode=OneWay}" IsReadOnly="True"

@@ -44,6 +44,8 @@ internal partial class QuickPickWindow : CaptWindow
     internal void Load(object kind, Func<QuickPickContent> build, Func<bool>? refresh = null)
     {
         Kind = kind;
+        Items.MaxHeight = kind is Capt.Core.CaptAction.PickFollowUp
+            ? Math.Clamp(SystemParameters.WorkArea.Height - 220, 150, 440) : 320;
         _build = build;
         _refresh = refresh;
         Reload(keepSelection: false);

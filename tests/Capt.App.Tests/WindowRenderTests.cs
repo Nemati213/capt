@@ -791,6 +791,78 @@ public class WindowRenderTests
         window.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(window)!, 0, key) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FollowUpPickerSendsOnlyOnSelectionAndRejectsAnExpiredAnswer(bool stealth) => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, client) = CreateSession(stealth);
+        var window = new QuickPickWindow();
+        using var ticker = new TickerPresenter(session);
+        var answer = new AnswerWindow(session, settings, ticker, new NoCommands()) { Width = 280, Height = 160 };
+        var settingsWindow = new SettingsWindow(session, settings, new RecordingSession(settings: settings),
+            new GlobalShortcuts(new TestHotkeys())) { Width = 490, Height = 420 };
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            session.Prompt = "private question";
+            client.Response = Task.FromResult("private answer");
+            await session.CaptureAsync(false);
+            await session.SendAsync();
+            if (!stealth)
+            {
+                Render(answer, "follow-up-compact.png");
+                var view = Assert.IsType<AnswerView>(answer.Content);
+                Assert.True(view.FollowUpButton.IsVisible);
+                Assert.True(view.Body.ActualHeight > 15);
+            }
+            var menu = Assert.IsType<FollowUpMenu>(session.GetFollowUpMenu());
+            var selected = new List<string>();
+            Task? sending = null;
+            QuickPickContent Build() => AppController.FollowUpChoices(session, menu, command =>
+            {
+                selected.Add(command.Name);
+                sending = session.FollowUpAsync(menu.Id, command);
+            });
+            window.Load(CaptAction.PickFollowUp, Build);
+            Render(window, "follow-up-picker.png");
+            Assert.Equal(6, window.Choices.Count);
+            Assert.Contains("платным", window.Hint.Text);
+            Assert.DoesNotContain("private", window.Hint.Text);
+            Press(window, System.Windows.Input.Key.Escape);
+            Assert.Empty(selected);
+
+            window.Load(CaptAction.PickFollowUp, Build);
+            Render(window, "follow-up-picker.png");
+            client.Response = Task.FromResult("simplified");
+            Press(window, System.Windows.Input.Key.D3);
+            await sending!;
+            Assert.Equal(["Объясни проще"], selected);
+            Assert.Equal("simplified", session.Answer);
+            window.Load(CaptAction.PickFollowUp, Build);
+            Assert.True(window.IsBlocked);
+            Assert.False(window.Choose(0));
+            Assert.Single(selected);
+            session.ResetFollowUp();
+            Assert.Equal("simplified", session.Answer);
+            Assert.False(Assert.IsType<AnswerView>(answer.Content).FollowUpButton.IsVisible);
+
+            settingsWindow.ProfilesTab.IsSelected = true;
+            Render(settingsWindow, "follow-up-settings.png");
+            settingsWindow.FollowUpEditor.BringIntoView();
+            Render(settingsWindow, "follow-up-settings.png");
+            Assert.Equal(6, settingsWindow.FollowUpList.Items.Count);
+            Assert.True(settingsWindow.FollowUpList.IsVisible);
+        }
+        finally
+        {
+            settingsWindow.Close();
+            answer.Close();
+            window.Close();
+        }
+    });
+
     [Fact]
     public Task QuickPickChangesNothingUntilEnterOrADigitAndStaysReadOnlyWhileBlocked() => UiThread.Run(() =>
     {

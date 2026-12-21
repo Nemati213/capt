@@ -273,6 +273,12 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 if (CopyAnswer()) Report(feedback, "Ответ скопирован");
                 else Report(feedback, "Буфер обмена занят другой программой. Повторите позже.", error: true);
                 break;
+            case CaptAction.ResetFollowUp:
+                _session.ResetFollowUp();
+                if (_picker?.Kind is CaptAction.PickFollowUp) _picker.Hide();
+                Report(feedback, "Контекст уточнений сброшен");
+                break;
+            case CaptAction.PickFollowUp:
             case CaptAction.PickProfile or CaptAction.PickSource or CaptAction.PickInstruction or CaptAction.PickOutput:
                 ShowPicker(action, feedback);
                 break;
@@ -389,8 +395,29 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _pickerFeedback = feedback;
         if (_session.IsStealthEnabled) _shortcuts.CancelChord();
         _picker ??= new QuickPickWindow();
+        if (kind == CaptAction.PickFollowUp)
+        {
+            if (_session.GetFollowUpMenu() is not { } menu) return;
+            _picker.Open(kind, () => FollowUpChoices(_session, menu, async command =>
+            {
+                if (!CanPerform(CaptAction.PickFollowUp)) return;
+                await Queued(feedback, _session.FollowUpAsync(menu.Id, command, PrepareAnalysisAnswer), "Уточнение в очереди");
+            }));
+            return;
+        }
         if (kind == CaptAction.PickSource && _recording.CanConfigure) _recording.RefreshSources();
         _picker.Open(kind, () => PickerContent(kind), kind == CaptAction.PickSource ? RefreshPickerSources : null);
+    }
+
+    internal static QuickPickContent FollowUpChoices(CaptureSession session, FollowUpMenu menu, Action<SystemPrompt> send)
+    {
+        var current = session.GetFollowUpMenu();
+        var valid = current?.Id == menu.Id && current.Commands.Select(p => (p.Id, p.Name, p.Text))
+            .SequenceEqual(menu.Commands.Select(p => (p.Id, p.Name, p.Text)));
+        return new("Уточнить последний ответ", $"{menu.Provider} · {menu.Model}\n" +
+            $"Повторно отправятся вопрос, ответ и вложения. Снимков — {menu.Images}, текстов — {menu.Texts}. Запрос может быть платным.",
+            menu.Commands.Select(p => new QuickPickItem(p.Name, p.Text, false, () => send(p))).ToArray(),
+            valid ? null : "Ответ или команды изменились. Откройте список заново.");
     }
 
     private bool RefreshPickerSources()
@@ -574,7 +601,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     public void ShowAnswerWindow()
     {
         if (!CanShowAnswerWindow) return;
-        _answerWindow ??= new AnswerWindow(_session, _settings, _ticker);
+        _answerWindow ??= new AnswerWindow(_session, _settings, _ticker, this);
         _answerWindow.Present();
     }
 

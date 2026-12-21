@@ -130,6 +130,8 @@ internal sealed class TrayIcon : IDisposable
                 _menu.Items.Add(_cancelItem);
                 _menu.Items.Add(_retryItem);
                 _menu.Items.Add(_fallbackItem);
+                _menu.Items.Add(Command(CaptAction.PickFollowUp, perform));
+                _menu.Items.Add(Command(CaptAction.ResetFollowUp, perform));
                 _menu.Items.Add(_cancelWaiting);
             }
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
@@ -303,6 +305,8 @@ internal sealed class TrayIcon : IDisposable
             ShowShortcut(item, state.ShortcutFor(action));
         }
         _commandItems[CaptAction.CopyAnswer].Visible = !hidden;
+        _commandItems[CaptAction.PickFollowUp].Visible = !hidden;
+        _commandItems[CaptAction.ResetFollowUp].Visible = !hidden && state.IsEnabled(CaptAction.ResetFollowUp);
         _pickItem.Visible = !hidden;
         foreach (var (item, action) in _shortcutItems) ShowShortcut(item, state.ShortcutFor(action));
         _unavailableItem.Visible = state.Unavailable.Count > 0;

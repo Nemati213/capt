@@ -5,7 +5,7 @@ namespace Capt.App.UI;
 
 internal sealed class AnswerWindow : CaptWindow
 {
-    public AnswerWindow(CaptureSession session, ISettingsStore settings, TickerPresenter ticker)
+    public AnswerWindow(CaptureSession session, ISettingsStore settings, TickerPresenter ticker, ICaptCommands? commands = null)
     {
         Title = "Ответ модели — Capt";
         Width = 420;
@@ -14,7 +14,7 @@ internal sealed class AnswerWindow : CaptWindow
         MinHeight = 160;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = true;
-        Content = new AnswerView { Ticker = ticker, Margin = new Thickness(16) };
+        Content = new AnswerView { Ticker = ticker, Commands = commands, Margin = new Thickness(12, 8, 12, 8) };
         DataContext = session;
         WindowPlacement.Attach(this, "CaptAnswer", settings);
     }

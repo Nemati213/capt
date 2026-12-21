@@ -32,7 +32,9 @@ public enum CaptAction
     PickOutput,
     ToggleTicker,
     SlowerTicker,
-    FasterTicker
+    FasterTicker,
+    PickFollowUp,
+    ResetFollowUp
 }
 
 public static class CaptActions
@@ -61,6 +63,8 @@ public static class CaptActions
         CaptAction.CancelRequest => "Отменить запрос к ИИ",
         CaptAction.RetryRequest => "Повторить неудачный запрос",
         CaptAction.CopyAnswer => "Копировать ответ ИИ",
+        CaptAction.PickFollowUp => "Уточнить последний ответ…",
+        CaptAction.ResetFollowUp => "Сбросить контекст уточнений",
         CaptAction.PickProfile => "Выбрать профиль…",
         CaptAction.PickSource => "Выбрать источник записи…",
         CaptAction.PickInstruction => "Выбрать инструкцию для текста…",
@@ -103,6 +107,8 @@ public static class CaptActions
             CaptAction.CancelRequest => session.CanCancelAnalysis,
             CaptAction.RetryRequest => session.CanRetryAnalysis,
             CaptAction.CopyAnswer => session.Answer is not null,
+            CaptAction.PickFollowUp => session.CanFollowUp,
+            CaptAction.ResetFollowUp => session.HasFollowUpContext,
             CaptAction.PickInstruction => session.IsStealthEnabled || session.IsIdle,
             CaptAction.ToggleAnswer => session.Answer is not null,
             CaptAction.PreviousAnswer or CaptAction.NextAnswer or CaptAction.PickOutput => session.IsStealthEnabled,
@@ -146,6 +152,11 @@ public static class CaptActions
             CaptAction.CopyAnswer or CaptAction.ToggleAnswer or CaptAction.ToggleTicker or CaptAction.PreviousAnswer
                 or CaptAction.NextAnswer => "Ответа пока нет.",
             CaptAction.PickInstruction => "Дождитесь завершения текущего запроса.",
+            CaptAction.PickFollowUp when !session.IsIdle => "Дождитесь завершения запросов к ИИ.",
+            CaptAction.PickFollowUp when session.HasFollowUpContext && session.CanRetryAnalysis =>
+                "Сначала повторите неудачный запрос.",
+            CaptAction.PickFollowUp when session.HasFollowUpContext => "Проверьте команды уточнения в профиле.",
+            CaptAction.PickFollowUp or CaptAction.ResetFollowUp => "Нет готового ответа для уточнения.",
             CaptAction.ToggleStealth => "Дождитесь завершения запросов к ИИ.",
             CaptAction.SaveKey => "Ключ не изменился.",
             _ => "Команда сейчас недоступна."

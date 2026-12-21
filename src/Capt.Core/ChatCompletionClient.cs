@@ -344,6 +344,9 @@ public class ProviderException(string message) : Exception(message)
     {
         401 => $"{provider} отклонил ключ. Проверьте его в настройках Capt.",
         402 => $"{provider} сообщает, что доступный баланс или лимит ключа исчерпан.",
+        // OpenRouter passes on refusals of the model's own provider, for example a regional block.
+        403 => $"{provider} (403). " + (string.IsNullOrEmpty(message) ? "" : message.TrimEnd('.') + ". ") +
+               "Разработчик модели отклонил запрос, например из-за региона. Выберите в настройках модель другого разработчика.",
         413 => $"{provider} отклонил слишком большой запрос. Уберите часть снимков или сократите текст.",
         400 when message?.Contains("context length", StringComparison.OrdinalIgnoreCase) == true ||
                  message?.Contains("token limit", StringComparison.OrdinalIgnoreCase) == true =>

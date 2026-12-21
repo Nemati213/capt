@@ -196,6 +196,17 @@ public class StreamingClientTests
     }
 
     [Fact]
+    public void RefusalOfTheModelDeveloperSuggestsAnotherModel()
+    {
+        var body = Encoding.UTF8.GetBytes("""{"error":{"code":403,"message":"Blocked by Google AI Studio"}}""");
+
+        var error = Assert.Throws<ProviderException>(() => ChatCompletionClient.ParseResponse(403, body));
+
+        Assert.StartsWith("OpenRouter (403). Blocked by Google AI Studio. Разработчик модели отклонил", error.Message);
+        Assert.Contains("модель другого разработчика", error.Message);
+    }
+
+    [Fact]
     public async Task ShortAnswerAddsTokenLimitAndHintWithoutStreamingNotes()
     {
         using var shortRequest = ChatCompletionClient.BuildRequest([0xFF, 0xD8], "", null, "m", "sk",

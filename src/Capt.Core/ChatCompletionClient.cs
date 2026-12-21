@@ -340,6 +340,7 @@ internal sealed class RequestValidationException(string message) : ProviderExcep
 
 public class ProviderException(string message) : Exception(message)
 {
+    internal int? StatusCode { get; private init; }
     internal static ProviderException RequestFailed(ApiProvider provider, int status, string? message) => new(status switch
     {
         401 => $"{provider} отклонил ключ. Проверьте его в настройках Capt.",
@@ -355,5 +356,5 @@ public class ProviderException(string message) : Exception(message)
         429 => $"{provider} ограничил частоту запросов. Повторите попытку позже.",
         _ when !string.IsNullOrEmpty(message) => $"{provider} ({status}). {message}",
         _ => $"Ошибка {provider} ({status})."
-    });
+    }) { StatusCode = status };
 }

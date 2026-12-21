@@ -139,6 +139,43 @@ public class ProviderWorkflowTests
         Assert.EndsWith(",Ag==", parts[2].GetProperty("image_url").GetProperty("url").GetString());
     }
 
+    [Theory]
+    [InlineData(ApiProvider.Gemini)]
+    [InlineData(ApiProvider.OpenRouter)]
+    public async Task ReadinessSendsOnlyDiagnosticContentAndSanitizesHttpErrors(ApiProvider provider)
+    {
+        var transport = new TestTransport();
+        var settings = new MemorySettingsStore(new AppSettings { Provider = provider });
+        var session = new CaptureSession(settings,
+            new(new FakeKeyStore("router-test"), new ChatCompletionClient(transport, ApiProvider.OpenRouter)),
+            new(new FakeKeyStore("gemini-test"), new ChatCompletionClient(transport, ApiProvider.Gemini)),
+            new FakeCapture(), new FakePicker());
+        session.SaveSystemPrompt(new SystemPrompt { Name = "Private", Text = "private instruction" });
+        session.Prompt = "private question";
+        await session.CaptureAsync(false);
+        await session.CheckProviderAsync(null, default);
+        Assert.Equal(0, transport.Requests);
+        Assert.Contains("ответ за", await session.CheckProviderAsync([4, 5, 6], default));
+        Assert.Equal(1, transport.Requests);
+        Assert.Equal(provider == ApiProvider.Gemini ? "gemini-test" : "router-test", transport.Token);
+        Assert.DoesNotContain("private", transport.Payload);
+        using var json = System.Text.Json.JsonDocument.Parse(transport.Payload!);
+        var root = json.RootElement;
+        Assert.True(root.GetProperty("stream").GetBoolean());
+        var parts = root.GetProperty("messages")[1].GetProperty("content");
+        Assert.Equal(2, parts.GetArrayLength());
+        Assert.EndsWith(",BAUG", parts[1].GetProperty("image_url").GetProperty("url").GetString());
+
+        transport.Reply = () => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent("""{"error":{"message":"secret"}}""")
+        });
+        var report = await session.CheckProviderAsync([1], default);
+        Assert.Contains("ключ отклонён", report);
+        Assert.DoesNotContain("secret", report);
+        Assert.Equal(2, transport.Requests);
+    }
+
     private sealed class TestTransport : HttpMessageHandler
     {
         public string? Payload { get; private set; }

@@ -164,24 +164,57 @@ public static class AnswerLines
             var line = "";
             foreach (var word in SplitKeepingSpaces(paragraph))
             {
-                if (line.Trim().Length > 0 && measure((line + word).TrimEnd()) > maxWidth)
+                if (!string.IsNullOrWhiteSpace(line))
                 {
+                    var candidate = line + word;
+                    if (measure(candidate.TrimEnd()) <= maxWidth)
+                    {
+                        line = candidate;
+                        continue;
+                    }
                     Add(lines, line);
                     line = "";
                 }
                 line += word;
-                // A word wider than the line is split by characters.
-                while (line.TrimEnd().Length > 1 && measure(line.TrimEnd()) > maxWidth)
-                {
-                    var fit = 1;
-                    while (fit < line.Length && measure(line[..(fit + 1)]) <= maxWidth) fit++;
-                    Add(lines, line[..fit]);
-                    line = line[fit..];
-                }
+                var trimmed = line.TrimEnd();
+                if (trimmed.Length > 1 && measure(trimmed) > maxWidth)
+                    line = SplitWideWord(lines, line, maxWidth, measure);
             }
             Add(lines, line);
         }
         return lines;
+    }
+
+    // Search for a fitting prefix of a URL or code token without measuring each character in turn.
+    private static string SplitWideWord(List<string> lines, string word, double width, Func<string, double> measure)
+    {
+        var trimmed = word.TrimEnd();
+        var offsets = System.Globalization.StringInfo.ParseCombiningCharacters(trimmed);
+        var start = 0;
+        while (start + 1 < offsets.Length)
+        {
+            // Always consume one grapheme, even if it is wider than the available space.
+            var fit = start + 1;
+            var end = Math.Min(start + 16, offsets.Length);
+            bool Fits(int stop) => measure(trimmed[offsets[start]..(stop == offsets.Length
+                ? trimmed.Length : offsets[stop])]) <= width;
+
+            while (Fits(end))
+            {
+                if (end == offsets.Length) return word[offsets[start]..];
+                fit = end;
+                end = Math.Min(offsets.Length, end + (end - start));
+            }
+            while (end - fit > 1)
+            {
+                var mid = fit + (end - fit) / 2;
+                if (Fits(mid)) fit = mid;
+                else end = mid;
+            }
+            Add(lines, word[offsets[start]..offsets[fit]]);
+            start = fit;
+        }
+        return word[offsets[start]..];
     }
 
     private static IEnumerable<string> SplitKeepingSpaces(string paragraph)

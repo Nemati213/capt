@@ -35,6 +35,29 @@ public class StealthAnswerTests
     }
 
     [Fact]
+    public void WrappingMeasuresFittingWordsOnce()
+    {
+        var calls = 0;
+        var input = string.Join(" ", Enumerable.Repeat("код", 100));
+        var lines = AnswerLines.Wrap(input, 500, text => { calls++; return text.Length; });
+        Assert.Equal(input, Assert.Single(lines));
+        Assert.Equal(100, calls);
+    }
+
+    [Fact]
+    public void LongCodeAndUrlsWrapAtGraphemeBoundariesWithBoundedMeasurements()
+    {
+        var calls = 0;
+        var url = "https://example.test/" + new string('a', 2000);
+        var lines = AnswerLines.Wrap(url, 36, text => { calls++; return text.Length; });
+        Assert.Equal(url, string.Concat(lines));
+        Assert.All(lines.SkipLast(1), line => Assert.Equal(36, line.Length));
+        Assert.True(calls < 600);
+        Assert.Equal(["a", "🌿", "е\u0301", "b"], AnswerLines.Wrap("a🌿е\u0301b", 1, text => text.Length));
+        Assert.Equal(["123", "45", "ab"], AnswerLines.Wrap("12345 ab", 3, text => text.Length));
+    }
+
+    [Fact]
     public async Task GrowingAnswerWaitsOnItsLastLineAndContinuesFromThere()
     {
         var (line, view, _) = Create(scroll: TimeSpan.FromMilliseconds(30));

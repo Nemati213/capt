@@ -19,9 +19,9 @@
                 ToolTip="Отменить только ожидающие запросы"
                 Visibility="{Binding HasWaiting, Converter={StaticResource VisibleWhen}}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding QueueNotice}" TextTrimming="CharacterEllipsis"
-                   ToolTip="{Binding QueueNotice}" Foreground="{StaticResource WarningBrush}"
+                   ToolTip="{Binding QueueNotice}" Foreground="{DynamicResource WarningBrush}"
                    Visibility="{Binding QueueNotice, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryError}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}"
+        <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryError}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
                    Visibility="{Binding SummaryError, Converter={StaticResource VisibleWhen}}" />
         <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Margin="0,4,0,0"
                 x:Name="CancelAnalysisButton" Content="{Binding CancelAnalysisLabel}" Click="OnCancelAnalysis"
@@ -61,7 +61,7 @@
                 <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding ErrorMessage, Converter={StaticResource VisibleWhen}}" Value="Visible">
-                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>

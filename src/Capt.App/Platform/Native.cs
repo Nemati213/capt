@@ -50,6 +50,7 @@ internal static partial class Native
     public const int Halftone = 4;
     public const int DibRgbColors = 0;
     public const int DwmCloak = 13;
+    public const int DwmUseImmersiveDarkMode = 20;
     public const int GwlExStyle = -20;
     public const int WsExNoActivate = 0x08000000;
     public const int WsExToolWindow = 0x00000080;

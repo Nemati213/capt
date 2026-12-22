@@ -356,6 +356,92 @@ public class WindowRenderTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ThemeChangesOpenWindowsWithoutResettingInputs(bool stealth) => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession(stealth);
+        bool windowsDark = false, highContrast = false;
+        using var themes = new ThemeManager(settings.Current, () => windowsDark, () => highContrast);
+        using var ticker = new TickerPresenter(session);
+        var recording = new RecordingSession(settings: settings);
+        var workspace = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording);
+        var window = new SettingsWindow(session, settings, recording, new GlobalShortcuts(new TestHotkeys()));
+        var live = new LiveTranscriptWindow(recording, settings);
+        window.ThemeChanged += themes.Refresh;
+        try
+        {
+            Assert.True(window.SystemTheme.IsChecked);
+            await session.LoadApiKeyIfNeededAsync();
+            await session.CaptureAsync(false);
+            session.Prompt = "Сохрани этот вопрос";
+            Render(workspace, "theme-workspace-light.png");
+            var preview = workspace.PreviewImage.Source;
+            var light = workspace.PromptBox.Background;
+            window.AppearanceTab.IsSelected = true;
+            Render(window, "theme-auto.png");
+            window.DarkTheme.IsChecked = true;
+            Assert.Equal(AppTheme.Dark, settings.Current.Theme);
+            Render(window, "theme-dark.png");
+            Assert.True(ThemeManager.GetDarkCaption(window));
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            Render(window, "theme-small.png");
+            Assert.Equal(window.ProviderTab.TranslatePoint(new Point(), window).Y,
+                         window.AppearanceTab.TranslatePoint(new Point(), window).Y);
+            window.Width = 534;
+            window.Height = 706;
+            Render(workspace, "theme-workspace-dark.png");
+            Assert.True(window.AppearanceTab.IsSelected);
+            Assert.Equal("Сохрани этот вопрос", workspace.PromptBox.Text);
+            Assert.Same(preview, workspace.PreviewImage.Source);
+            Assert.NotEqual(light.ToString(), workspace.PromptBox.Background.ToString());
+            Assert.Same(window.FindResource("TextBrush"), workspace.PromptBox.Foreground);
+            Assert.Same(window.FindResource("PanelBrush"), window.Background);
+            var dark = window.Background;
+            window.ProviderTab.IsSelected = true;
+            Render(window, "theme-provider-dark.png");
+            Assert.NotNull(window.ProviderPicker.Template.FindName("PART_Popup", window.ProviderPicker));
+            window.AppearanceTab.IsSelected = true;
+            live.SetContent(null, new TextOutputSettings { TextOpacity = 7 });
+            Render(live, "theme-transcript-dark.png");
+            window.Hide();
+            themes.Refresh();
+            Assert.Same(dark, window.Background);
+            window.SystemTheme.IsChecked = true;
+            Render(window, "theme-system-light.png");
+            Assert.False(ThemeManager.GetDarkCaption(window));
+            Assert.NotEqual(dark.ToString(), window.Background.ToString());
+            Assert.Equal(0.7, live.Transcript.Foreground.Opacity);
+            Assert.Equal(live.Foreground.ToString(), live.Transcript.Foreground.ToString());
+            windowsDark = true;
+            themes.Refresh();
+            Assert.Equal(dark.ToString(), window.Background.ToString());
+            live.SetContent(null, new TextOutputSettings { Tint = TextTint.Amber, TextOpacity = 8 });
+            var custom = live.Transcript.Foreground;
+            window.LightTheme.IsChecked = true;
+            Render(window, "theme-light.png");
+            Assert.Same(custom, live.Transcript.Foreground);
+            Assert.Equal(0.8, custom.Opacity);
+            highContrast = true;
+            themes.Refresh();
+            Assert.Equal(SystemColors.WindowColor, ((SolidColorBrush)window.FindResource("CardBrush")).Color);
+            Assert.Equal(AppTheme.Light, settings.Current.Theme);
+            highContrast = false;
+            themes.Refresh();
+            Assert.Equal(light.ToString(), workspace.PromptBox.Background.ToString());
+            Assert.Equal(stealth, settings.Current.StealthMode);
+        }
+        finally
+        {
+            window.Close();
+            workspace.Close();
+            live.Close();
+        }
+    });
+
     [Fact]
     public async Task WorkspaceStates()
     {

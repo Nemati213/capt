@@ -5,7 +5,7 @@
                x:ClassModifier="internal" Title="Capt · Расшифровка"
                Width="510" Height="290" MinWidth="320" MinHeight="180"
                WindowStartupLocation="CenterScreen" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
-               Background="{StaticResource PanelBrush}">
+               Background="{DynamicResource PanelBrush}">
     <DockPanel Margin="14">
         <TextBlock DockPanel.Dock="Top" x:Name="Status" Style="{StaticResource Header}" TextWrapping="Wrap" Margin="0,0,0,10" />
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Caption}"

@@ -5,7 +5,7 @@
                x:ClassModifier="internal" Title="Capt · Быстрый выбор"
                Width="380" SizeToContent="Height" ResizeMode="NoResize"
                ShowInTaskbar="False" Topmost="True" WindowStartupLocation="CenterScreen"
-               Background="{StaticResource PanelBrush}" PreviewKeyDown="OnKeyDown" Deactivated="OnDeactivated">
+               Background="{DynamicResource PanelBrush}" PreviewKeyDown="OnKeyDown" Deactivated="OnDeactivated">
     <DockPanel Margin="14">
         <TextBlock DockPanel.Dock="Top" x:Name="Header" Style="{StaticResource Header}" TextWrapping="Wrap" />
         <TextBlock DockPanel.Dock="Top" x:Name="Hint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,10" />
@@ -14,7 +14,7 @@
         <ListBox x:Name="Items" MaxHeight="320" MouseDoubleClick="OnDoubleClick"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Варианты">
             <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource SelectionItem}">
                     <Setter Property="Padding" Value="8,5" />
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="IsEnabled" Value="{Binding Enabled}" />
@@ -24,7 +24,7 @@
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" Width="22" Foreground="{StaticResource SecondaryTextBrush}" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" Width="22" Foreground="{DynamicResource SecondaryTextBrush}" />
                         <TextBlock DockPanel.Dock="Right" Text="✓" Margin="8,0,0,0"
                                    Visibility="{Binding Current, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel>

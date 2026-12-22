@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using Capt.App.Platform;
 using Capt.App.Audio;
@@ -20,16 +21,19 @@ internal partial class LiveTranscriptWindow : CaptWindow
         Transcript.FontSize = style.Size(14);
         if (style.Tint == TextTint.Automatic)
         {
-            Transcript.ClearValue(ForegroundProperty);
             Transcript.ClearValue(BackgroundProperty);
+            // Follow theme changes without changing the profile's own opacity.
+            var automatic = new SolidColorBrush { Opacity = style.Alpha() };
+            BindingOperations.SetBinding(automatic, SolidColorBrush.ColorProperty, new Binding("Foreground.Color") { Source = this });
+            Transcript.Foreground = automatic;
         }
         else
         {
-            Transcript.Background = new SolidColorBrush(Color.FromRgb(32, 37, 45));
+            Transcript.Background = style.Tint == TextTint.Black ? Brushes.White : new SolidColorBrush(Color.FromRgb(32, 37, 45));
+            var foreground = OutputStyle.BrushFor(style.Tint, Transcript.Foreground).Clone();
+            foreground.Opacity = style.Alpha();
+            Transcript.Foreground = foreground;
         }
-        var foreground = OutputStyle.BrushFor(style.Tint, Transcript.Foreground).Clone();
-        foreground.Opacity = style.Alpha();
-        Transcript.Foreground = foreground;
         if (answer is not null)
         {
             Status.Text = answer.Label;

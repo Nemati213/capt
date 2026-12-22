@@ -1,7 +1,7 @@
 <Window x:Class="Capt.App.UI.LineReaderWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Чтение ответа — Capt" Width="380" SizeToContent="Height" ResizeMode="NoResize"
+        Style="{DynamicResource CaptWindow}" Title="Чтение ответа — Capt" Width="380" SizeToContent="Height" ResizeMode="NoResize"
         ShowInTaskbar="True" WindowStartupLocation="CenterOwner" PreviewKeyDown="OnReaderKey">
     <StackPanel Margin="12">
         <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="15" AutomationProperties.LiveSetting="Polite"/>

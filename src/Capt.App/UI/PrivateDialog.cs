@@ -48,6 +48,7 @@ internal static class PrivateDialog
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             Topmost = owner is null
         };
+        dialog.SetResourceReference(FrameworkElement.StyleProperty, "CaptWindow");
         panel.Children.Add(new ScrollViewer
         {
             MaxHeight = SystemParameters.WorkArea.Height * 0.6,

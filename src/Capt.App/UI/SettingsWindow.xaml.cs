@@ -21,6 +21,7 @@ internal partial class SettingsWindow : CaptWindow
         _recording = recording;
         _shortcuts = shortcuts;
         InitializeComponent();
+        SelectSavedTheme();
         DataContext = session;
         ProviderPicker.ItemsSource = Enum.GetValues<ApiProvider>();
         ProviderPicker.SelectedItem = session.Provider;
@@ -49,6 +50,32 @@ internal partial class SettingsWindow : CaptWindow
         RefreshPrompts();
     }
     
+    internal event Action? ThemeChanged;
+
+    private void SelectSavedTheme()
+    {
+        var option = _settings.Current.Theme switch
+        {
+            AppTheme.Dark => DarkTheme,
+            AppTheme.Light => LightTheme,
+            _ => SystemTheme
+        };
+        option.IsChecked = true;
+    }
+
+    private void OnThemeChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: AppTheme theme } || theme == _settings.Current.Theme) return;
+        if (!_settings.TrySaveTheme(theme))
+        {
+            ThemeError.Visibility = Visibility.Visible;
+            SelectSavedTheme();
+            return;
+        }
+        ThemeError.Visibility = Visibility.Collapsed;
+        ThemeChanged?.Invoke();
+    }
+
     private void RefreshShortcuts()
     {
         StopCheck();

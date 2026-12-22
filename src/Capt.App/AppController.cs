@@ -18,6 +18,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private const long FocusGraceMilliseconds = 700;
 
     private readonly ISettingsStore _settings;
+    private readonly ThemeManager _themes;
     private readonly CaptureSession _session;
     private readonly RecordingSession _recording;
     private readonly RecordingAnalysis _analysis;
@@ -44,6 +45,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     public AppController()
     {
         _settings = new JsonSettingsStore();
+        _themes = new ThemeManager(_settings.Current);
         _recording = new RecordingSession(settings: _settings);
         _recording.SourceRequired += ShowRecordingSources;
         _recording.Changed += ReloadPicker;
@@ -669,6 +671,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_settingsWindow is null)
         {
             _settingsWindow = new SettingsWindow(_session, _settings, _recording, _shortcuts);
+            _settingsWindow.ThemeChanged += _themes.Refresh;
             _settingsWindow.Hotkeys.Saved += () => _guide?.RefreshShortcuts();
             _settingsWindow.EnterStealth += ToggleStealth;
         }
@@ -717,6 +720,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _session.StopAnalysis();
         _analysis.Dispose();
         WindowPrivacy.Current.Warning -= OnPrivacyWarning;
+        _themes.Dispose();
         WindowPrivacy.Current.Changed -= OnPrivacyChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;

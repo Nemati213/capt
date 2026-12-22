@@ -107,13 +107,12 @@ internal partial class ShortcutGuideWindow : CaptWindow
         }
     }
 
-    private void Note(string text, bool secondary = true) => Sections.Children.Add(new TextBlock
+    private void Note(string text, bool secondary = true)
     {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, 0, 0, 18),
-        Foreground = secondary ? (Brush)FindResource("SecondaryTextBrush") : Brushes.Black
-    });
+        var note = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 18) };
+        if (secondary) note.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+        Sections.Children.Add(note);
+    }
 
     private void Section(string title, string glyph, params (string Keys, string Description)[] rows)
     {
@@ -132,7 +131,6 @@ internal partial class ShortcutGuideWindow : CaptWindow
             row.ColumnDefinitions.Add(new ColumnDefinition());
             var chip = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xE6)),
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(7, 3, 7, 3),
                 HorizontalAlignment = HorizontalAlignment.Left,
@@ -140,6 +138,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 MaxWidth = 188,
                 Child = new TextBlock { Text = keys, TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), FontWeight = FontWeights.Medium }
             };
+            chip.SetResourceReference(Border.BackgroundProperty, "SubtleBrush");
             var text = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 3, 0, 0) };
             Grid.SetColumn(text, 1);
             row.Children.Add(chip);
@@ -147,13 +146,14 @@ internal partial class ShortcutGuideWindow : CaptWindow
             AutomationProperties.SetName(row, $"{keys}: {description}");
             list.Children.Add(row);
         }
-        Sections.Children.Add(new Border
+        var section = new Border
         {
-            Background = (Brush)FindResource("PanelBrush"),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8),
             Margin = new Thickness(0, 0, 0, 18),
             Child = list
-        });
+        };
+        section.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        Sections.Children.Add(section);
     }
 }

@@ -5,7 +5,7 @@
                x:ClassModifier="internal" Title="Capt · Источник записи"
                Width="450" Height="392" MinWidth="390" MinHeight="300"
                ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
-               Background="{StaticResource PanelBrush}" PreviewKeyDown="OnKeyDown">
+               Background="{DynamicResource PanelBrush}" PreviewKeyDown="OnKeyDown">
     <DockPanel Margin="18">
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Header}" Text="Выберите приложение для записи" />
         <TextBlock DockPanel.Dock="Top" x:Name="Hint" TextWrapping="Wrap" Margin="0,6,0,12" />
@@ -20,7 +20,7 @@
         <ListBox x:Name="Sources" DisplayMemberPath="Title" SelectionChanged="OnSelectionChanged"
                  AutomationProperties.Name="Приложения и номера процессов" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem">
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource SelectionItem}">
                     <Setter Property="Padding" Value="8,5" />
                 </Style>
             </ListBox.ItemContainerStyle>

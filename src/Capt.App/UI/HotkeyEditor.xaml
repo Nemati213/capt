@@ -43,7 +43,7 @@
                                 <StackPanel>
                                     <TextBlock Text="{Binding Header}" Style="{StaticResource Header}" Margin="0,12,0,6"
                                                Visibility="{Binding HeaderVisibility}" />
-                                    <Border Background="{StaticResource CardBrush}" CornerRadius="5" Margin="0,0,0,3" Padding="8,6">
+                                    <Border Background="{DynamicResource CardBrush}" CornerRadius="5" Margin="0,0,0,3" Padding="8,6">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
@@ -54,7 +54,7 @@
                                             <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
                                                 <TextBlock Text="{Binding Command.Title}" TextWrapping="Wrap" />
                                                 <TextBlock Text="{Binding Warning}" Visibility="{Binding WarningVisibility}"
-                                                           Style="{StaticResource Caption}" Foreground="{StaticResource WarningBrush}" />
+                                                           Style="{StaticResource Caption}" Foreground="{DynamicResource WarningBrush}" />
                                             </StackPanel>
                                             <Button Grid.Column="1" Content="{Binding Label}" Click="OnEdit" Padding="2" FontSize="12"
                                                     AutomationProperties.Name="{Binding EditName}" ToolTip="Изменить сочетание" />
@@ -78,7 +78,7 @@
             <StackPanel>
                 <TextBlock x:Name="GroupTitle" Style="{StaticResource Caption}" />
                 <TextBlock x:Name="CommandTitle" Style="{StaticResource Header}" FontSize="17" TextWrapping="Wrap" Margin="0,3,0,12" />
-                <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource DividerBrush}"
+                <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}"
                         BorderThickness="1" CornerRadius="8" Padding="14">
                     <StackPanel>
                         <TextBlock Text="Нажмите новое сочетание в поле ниже" FontWeight="SemiBold" />

@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using Capt.App.Platform;
 using Capt.Core;
 
@@ -107,7 +106,7 @@ internal partial class HotkeyEditor : UserControl
         var current = _settings.Current.Shortcuts;
         var dirty = current.Enabled != _draft.Enabled || ShortcutCommand.All.Any(c => current[c] != _draft[c]);
         SaveButton.IsEnabled = dirty;
-        Status.Foreground = (Brush)FindResource(error ? "ErrorBrush" : "SecondaryTextBrush");
+        Status.SetResourceReference(TextBlock.ForegroundProperty, error ? "ErrorBrush" : "SecondaryTextBrush");
         Status.Text = message ?? (dirty ? "Изменения вступят в силу после сохранения." :
             "Нажмите на сочетание, чтобы изменить его. Кнопка ↺ вернёт исходное значение.");
     }
@@ -245,7 +244,7 @@ internal partial class HotkeyEditor : UserControl
         _candidate = problem == null || _replace != null ? key : null;
         ApplyButton.IsEnabled = problem == null;
         ReassignButton.Visibility = _replace == null ? Visibility.Collapsed : Visibility.Visible;
-        Feedback.Foreground = (Brush)FindResource(problem == null ? "SecondaryTextBrush" : "ErrorBrush");
+        Feedback.SetResourceReference(TextBlock.ForegroundProperty, problem == null ? "SecondaryTextBrush" : "ErrorBrush");
         Feedback.Text = problem ?? "Сочетание доступно. После применения сохраните изменения в списке.";
     }
 

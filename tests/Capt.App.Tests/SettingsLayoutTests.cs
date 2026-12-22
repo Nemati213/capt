@@ -1,0 +1,115 @@
+using System.Windows;
+using System.Windows.Controls;
+using Capt.App.Audio;
+using Capt.App.UI;
+using Capt.Core;
+using static Capt.App.Tests.WindowlessPage;
+
+namespace Capt.App.Tests;
+
+public sealed class SettingsLayoutTests
+{
+    // Client areas of the default 820 × 706 window and of the smallest 680 × 500 one.
+    private static readonly Size Normal = new(804, 667), Smallest = new(664, 461);
+
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    [InlineData("contrast")]
+    public Task EverySectionFitsBothSizes(string palette) => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        var (session, settings, _) = WindowRenderTests.CreateSession();
+        using var themes = new ThemeManager(settings.Current, () => palette == "dark", () => palette == "contrast");
+        session.SaveSystemPrompt(new SystemPrompt { Name = "Кратко", Text = "Отвечай кратко." });
+        settings.Current.ActiveProfile.AnswerOutput.Destination = TextDestination.CursorCard;
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(new FreeHotkeys()));
+        var page = Detach(window, session);
+        try
+        {
+            await session.LoadApiKeyIfNeededAsync();
+            window.NewName.Text = settings.Current.ActiveProfile.Name;
+            window.Hotkeys.Discard(); // The list normally loads when the window appears.
+            var tabs = new[] { window.ProviderTab, window.ProfilesTab, window.HotkeysTab, window.AppearanceTab };
+            foreach (var tab in tabs)
+            {
+                tab.IsSelected = true;
+                foreach (var size in new[] { Normal, Smallest })
+                {
+                    await Layout(page, size);
+                    var name = $"settings-{tab.Name}-{(size == Normal ? "normal" : "small")}-{palette}";
+                    Save(page, size, name + ".png");
+                    Assert.Single(tabs.Select(t => Bounds(t, page).Left).Distinct());
+                    Assert.All(tabs, t => Assert.True(Bounds(t, page).Bottom <= size.Height));
+                    foreach (var scroll in Descendants<ScrollViewer>((DependencyObject)tab.Content).Where(s => s.TemplatedParent is null && s.Visibility == Visibility.Visible))
+                    {
+                        Assert.True(scroll.ViewportHeight > 90, $"{name}: only {scroll.ViewportHeight} left to scroll");
+                        Assert.Equal(0, scroll.ScrollableWidth);
+                    }
+                    foreach (var button in Descendants<Button>((DependencyObject)tab.Content).Where(b => b.ActualWidth > 0))
+                        Assert.True(Bounds(button, page).Right <= size.Width - 20, $"{name}: {button.Content} is cut off");
+                }
+                if (tab == window.ProfilesTab)
+                {
+                    // The long page: look at every part of it.
+                    await Layout(page, Normal);
+                    var scroll = Descendants<ScrollViewer>((DependencyObject)tab.Content).First(s => s.TemplatedParent is null);
+                    window.CursorEditor.Options.IsExpanded = true;
+                    for (var part = 1; part <= 3; part++)
+                    {
+                        scroll.ScrollToVerticalOffset(part * 440);
+                        await Layout(page, Normal);
+                        Save(page, Normal, $"settings-ProfilesTab-part{part}-{palette}.png");
+                    }
+                }
+            }
+            Assert.Equal(Visibility.Visible, window.DuplicateName.Visibility);
+            Assert.Equal(ShortcutCommand.All.Count, window.Hotkeys.Rows.Items.Count);
+            Assert.Same(window.FindResource("TextBrush"), window.CursorEditor.Options.Foreground);
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task ThemeChoiceKeepsSectionAndUnsavedInput() => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        var (session, settings, _) = WindowRenderTests.CreateSession();
+        using var themes = new ThemeManager(settings.Current, () => false, () => false);
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(new FreeHotkeys()));
+        window.ThemeChanged += themes.Refresh;
+        var page = Detach(window, session);
+        try
+        {
+            window.KeyBox.Password = "draft";
+            window.NewName.Text = "Лекции";
+            window.AppearanceTab.IsSelected = true;
+            await Layout(page, Normal);
+            var light = page.Background.ToString();
+            window.DarkTheme.IsChecked = true;
+            ApplyPalette(page);
+            await Layout(page, Normal);
+            Assert.Equal(AppTheme.Dark, settings.Current.Theme);
+            Assert.NotEqual(light, page.Background.ToString());
+            Assert.True(window.AppearanceTab.IsSelected);
+            Assert.Equal("draft", window.KeyBox.Password);
+            Assert.Equal("Лекции", window.NewName.Text);
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            window.Close();
+        }
+    });
+
+    private sealed class FreeHotkeys : IHotkeyPlatform
+    {
+        public bool Register(int id, Hotkey key) => true;
+        public void Unregister(int id) { }
+        public bool AreModifiersDown(HotkeyModifiers modifiers) => false;
+    }
+}

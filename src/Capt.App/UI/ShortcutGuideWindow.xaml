@@ -19,7 +19,7 @@
                     </StackPanel>
                 </Border>
                 <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,12,0,0"
-                           Text="Изменить сочетания можно в настройках Capt на вкладке «Горячие клавиши»." />
+                           Text="Изменить сочетания можно в настройках Capt в разделе «Горячие клавиши»." />
             </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">

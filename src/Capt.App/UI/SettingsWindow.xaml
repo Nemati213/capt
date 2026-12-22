@@ -6,33 +6,38 @@
                xmlns:core="clr-namespace:Capt.Core;assembly=Capt.Core"
                x:ClassModifier="internal"
                Title="Настройки Capt"
-               Width="534" Height="706" MinWidth="490" MinHeight="420"
+               Width="820" Height="706" MinWidth="680" MinHeight="500"
                WindowStartupLocation="CenterScreen"
                Background="{DynamicResource PanelBrush}">
 
     <Window.Resources>
         <Style TargetType="Border" x:Key="Group">
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14" />
-            <Setter Property="Margin" Value="0,6,0,16" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0,0,0,18" />
+            <Setter Property="Margin" Value="0,10,0,18" />
+        </Style>
+        <Style TargetType="Border" x:Key="LastGroup" BasedOn="{StaticResource Group}">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+        </Style>
+        <Style TargetType="StackPanel" x:Key="Page">
+            <Setter Property="Margin" Value="24,0,22,4" />
         </Style>
 
         <Style TargetType="TextBlock"
                x:Key="GroupTitle"
                BasedOn="{StaticResource Header}">
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="15" />
         </Style>
     </Window.Resources>
 
-    <TabControl Margin="10" Background="{DynamicResource PanelBrush}">
-    <TabItem x:Name="ProviderTab" Header="Провайдер и промпты">
+    <TabControl Style="{StaticResource SideNavigation}" Tag="Настройки">
+    <TabItem x:Name="ProviderTab" Header="Провайдер и промпты" Tag="&#xE753;">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="16,14,16,0">
+    <StackPanel Style="{StaticResource Page}">
 
-        <Border Style="{StaticResource Group}" Margin="0,0,0,12">
+        <Border Style="{StaticResource Group}" Margin="0,0,0,18">
             <StackPanel>
                 <DockPanel>
                     <Button DockPanel.Dock="Right" x:Name="CloudCheckButton" Content="С запросом к ИИ" Click="OnCheck" />
@@ -41,7 +46,8 @@
                 </DockPanel>
                 <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
                            Text="Capt проверит клавиши, наличие ключа и распознавание речи. Для проверки модели он отправит тестовую картинку. Запрос может быть платным." />
-                <TextBlock x:Name="CheckReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="CheckReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                           Visibility="{Binding Text, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhen}}" />
             </StackPanel>
         </Border>
         <TextBlock Style="{StaticResource GroupTitle}" Text="Провайдер" />
@@ -138,7 +144,7 @@
         <TextBlock Style="{StaticResource GroupTitle}"
                    Text="Системные промпты" />
 
-        <Border Style="{StaticResource Group}">
+        <Border Style="{StaticResource LastGroup}">
             <StackPanel>
 
                 <TextBlock Text="Активный промпт" Margin="0,0,0,4" />
@@ -176,31 +182,33 @@
     </StackPanel>
     </ScrollViewer>
     </TabItem>
-    <TabItem x:Name="ProfilesTab" Header="Профили" ToolTip="Профили Stealth Mode">
-    <DockPanel Margin="14">
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-            <TextBlock Margin="0,0,0,8" Style="{StaticResource Caption}" Foreground="{DynamicResource WarningBrush}"
-                       Text="{Binding ScreenshotHint}" />
-            <CheckBox Style="{StaticResource SettingSwitch}" x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
-                      Checked="OnCaptureProtectionChanged" Unchecked="OnCaptureProtectionChanged" />
-            <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
-                       x:Name="PrivacyHint" />
-            <DockPanel Margin="0,8,0,0">
+    <TabItem x:Name="ProfilesTab" Header="Профили Stealth Mode" Tag="&#xE77B;">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="24,12">
+            <DockPanel>
                 <Button x:Name="EnterButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
                         Content="Войти в Stealth Mode" Click="OnEnter" IsEnabled="{Binding CanToggleStealth}" />
                 <CheckBox Style="{StaticResource SettingSwitch}" x:Name="ReviewBox" VerticalAlignment="Center" Content="Проверять профиль при входе"
                           Click="OnReviewChanged" />
             </DockPanel>
-        </StackPanel>
+        </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="0,0,6,0">
+            <StackPanel Style="{StaticResource Page}">
+                <Border Style="{StaticResource Group}" Margin="0,0,0,18">
+                    <StackPanel>
+                        <CheckBox Style="{StaticResource SettingSwitch}" x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
+                                  Checked="OnCaptureProtectionChanged" Unchecked="OnCaptureProtectionChanged" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" x:Name="PrivacyHint" />
+                    </StackPanel>
+                </Border>
                 <StackPanel x:Name="ProfileEditor">
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="Профиль" Margin="0,0,0,10" />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="DeleteProfile" Content="Удалить…" Click="OnDeleteProfile" Margin="8,0,0,0" />
                         <ComboBox x:Name="Profiles" DisplayMemberPath="Name" AutomationProperties.Name="Активный профиль"
                                   SelectionChanged="OnProfileSelected" />
                     </DockPanel>
-                    <DockPanel Margin="0,6,0,10">
+                    <DockPanel Margin="0,8,0,10">
                         <Button DockPanel.Dock="Right" x:Name="AddProfile" Content="Создать профиль" Click="OnAddProfile"
                                 Margin="8,0,0,0" IsEnabled="False" />
                         <Grid>
@@ -214,19 +222,23 @@
                     <TextBlock x:Name="DuplicateName" Visibility="Collapsed" TextWrapping="Wrap"
                                Foreground="{DynamicResource ErrorBrush}" Margin="0,0,0,10"
                                Text="Профиль с таким названием уже есть. Введите другое название."/>
+                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,8,0,18" />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="ClearSource" Style="{StaticResource LinkButton}"
                                 Content="Сбросить источник" Click="OnClearSource" />
                         <TextBlock Style="{StaticResource GroupTitle}" Text="Источник и язык речи" />
                     </DockPanel>
-                    <ui:SourcePicker x:Name="Picker" Margin="0,4,0,4" />
-                    <TextBlock x:Name="SourceStatus" Style="{StaticResource Caption}" Margin="0,0,0,10" />
+                    <ui:SourcePicker x:Name="Picker" Margin="0,10,0,4" />
+                    <TextBlock x:Name="SourceStatus" Style="{StaticResource Caption}" />
+                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,18" />
                     <TextBlock Style="{StaticResource GroupTitle}" Text="Формирование запроса" />
-                    <Border Style="{StaticResource Group}" Margin="0,4,0,10" Padding="10">
+                    <Border Style="{StaticResource Group}">
                         <StackPanel>
                             <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AutoScreenshotsBox" Content="Отправлять каждый новый снимок сразу"
                                       Click="OnScreenshotOptionsChanged" />
-                            <DockPanel Margin="0,8,0,4">
+                            <TextBlock Margin="0,4,0,0" Style="{StaticResource Caption}" Foreground="{DynamicResource WarningBrush}"
+                                       Text="{Binding ScreenshotHint}" />
+                            <DockPanel Margin="0,10,0,4">
                                 <ComboBox x:Name="ScreenshotLimitPicker" DockPanel.Dock="Right" Width="72"
                                           AutomationProperties.Name="Лимит снимков в буфере"
                                           SelectionChanged="OnScreenshotOptionsChanged" />
@@ -243,12 +255,12 @@
                                           AutomationProperties.Name="Инструкция для текста" SelectionChanged="OnProfileChanged" />
                             </UniformGrid>
                             <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                                       Text="После ручной отправки буфера автоанализ отправит только текст после последней метки. Разделение длинного текста включается на вкладке «Провайдер и промпты». В Stealth Mode отправка буфера использует параметры текста из профиля." />
+                                       Text="После ручной отправки буфера автоанализ отправит только текст после последней метки. Разделение длинного текста включается в разделе «Провайдер и промпты». В Stealth Mode отправка буфера использует параметры текста из профиля." />
                         </StackPanel>
                     </Border>
                 </StackPanel>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Уточнения последнего ответа" />
-                <Border x:Name="FollowUpEditor" Style="{StaticResource Group}" Margin="0,4,0,12" Padding="10">
+                <Border x:Name="FollowUpEditor" Style="{StaticResource Group}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
                                    Text="В обоих режимах уточнение отправляет исходный вопрос, вложения и последний ответ." />
@@ -267,7 +279,7 @@
                     </StackPanel>
                 </Border>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
-                <Border Style="{StaticResource Group}" Margin="0,4,0,0" Padding="10">
+                <Border Style="{StaticResource LastGroup}">
                     <StackPanel>
                         <UniformGrid Columns="2">
                             <TextBlock Text="Расшифровка" />
@@ -340,16 +352,15 @@
         </ScrollViewer>
     </DockPanel>
     </TabItem>
-    <TabItem x:Name="HotkeysTab" Header="Горячие клавиши">
+    <TabItem x:Name="HotkeysTab" Header="Горячие клавиши" Tag="&#xE765;">
         <ui:HotkeyEditor x:Name="Hotkeys" />
     </TabItem>
-    <TabItem x:Name="AppearanceTab" Header="Оформление">
+    <TabItem x:Name="AppearanceTab" Header="Оформление" Tag="&#xE790;">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="16,14,16,0">
-                <TextBlock Text="Оформление" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                <Border Style="{StaticResource Group}">
+            <StackPanel Style="{StaticResource Page}">
+                <Border Style="{StaticResource Group}" Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="Тема приложения" Style="{StaticResource Header}"/>
+                        <TextBlock Text="Тема приложения" Style="{StaticResource GroupTitle}"/>
                         <TextBlock Text="Цвета окон Capt меняются сразу." Style="{StaticResource Caption}" Margin="0,4,0,16"/>
                         <UniformGrid Rows="1" KeyboardNavigation.DirectionalNavigation="Cycle">
                             <UniformGrid.Resources>
@@ -373,8 +384,11 @@
                                    Text="Не удалось сохранить тему. Проверьте доступ к файлу настроек."/>
                     </StackPanel>
                 </Border>
-                <TextBlock Style="{StaticResource Caption}"
-                           Text="Тема общая для всех профилей. Заданные в профиле цвет и прозрачность текста сохранятся."/>
+                <DockPanel>
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE946;" FontSize="16" VerticalAlignment="Top" Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock Style="{StaticResource Caption}"
+                               Text="Тема общая для всех профилей. Заданные в профиле цвет и прозрачность текста сохранятся."/>
+                </DockPanel>
             </StackPanel>
         </ScrollViewer>
     </TabItem>

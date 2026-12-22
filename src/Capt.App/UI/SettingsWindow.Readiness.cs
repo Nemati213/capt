@@ -18,11 +18,11 @@ internal partial class SettingsWindow
     private string CheckKeys()
     {
         var map = _settings.Current.Shortcuts;
-        if (!map.Enabled) return "Глобальные сочетания выключены. Проверьте вкладку «Горячие клавиши».";
+        if (!map.Enabled) return "Глобальные сочетания выключены. Проверьте раздел «Горячие клавиши».";
         var keys = ShortcutCommand.All.Select(map.Active).OfType<Hotkey>().Distinct().ToList();
         var busy = keys.Where(key => !_shortcuts.CanRegister(key)).ToList();
         return busy.Count == 0 ? $"Клавиши · доступны все назначенные сочетания ({keys.Count})."
-            : $"Клавиши · {string.Join(", ", busy)} уже заняты. Проверьте вкладку «Горячие клавиши».";
+            : $"Клавиши · {string.Join(", ", busy)} уже заняты. Проверьте раздел «Горячие клавиши».";
     }
 
     private static byte[] TestPicture()

@@ -391,9 +391,9 @@ public class WindowRenderTests
             window.Width = window.MinWidth;
             window.Height = window.MinHeight;
             Render(window, "theme-small.png");
-            Assert.Equal(window.ProviderTab.TranslatePoint(new Point(), window).Y,
-                         window.AppearanceTab.TranslatePoint(new Point(), window).Y);
-            window.Width = 534;
+            Assert.Equal(window.ProviderTab.TranslatePoint(new Point(), window).X,
+                         window.AppearanceTab.TranslatePoint(new Point(), window).X);
+            window.Width = 820;
             window.Height = 706;
             Render(workspace, "theme-workspace-dark.png");
             Assert.True(window.AppearanceTab.IsSelected);

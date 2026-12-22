@@ -753,6 +753,28 @@ public class WindowRenderTests
             Assert.Equal(TextDestination.Window, lectures.TranscriptOutput.Destination);
             window.AnswerTarget.SelectedValue = TextDestination.CursorCard;
             Assert.False(window.AnswerStyle.Position.IsEnabled);
+            Assert.Equal(Visibility.Visible, window.CursorTextOptions.Visibility);
+            window.AnswerStyle.Tint.SelectedValue = TextTint.Black;
+            window.AnswerStyle.SizePicker.SelectedItem = 24;
+            window.AnswerStyle.Alpha.Value = 7;
+            window.CursorLines.SelectedItem = 6;
+            window.CursorWidth.SelectedItem = 420;
+            window.CursorSeconds.SelectedItem = 5;
+            window.CursorX.SelectedItem = 12;
+            window.CursorY.SelectedItem = 24;
+            Assert.Equal(0.7, window.AnswerStyle.Sample.Opacity);
+            Assert.Equal(TextTint.Black, lectures.AnswerOutput.CursorTint);
+            Assert.Equal(24, lectures.AnswerOutput.CursorFontSize);
+            Assert.Equal((6, 420, 5, 12, 24), (lectures.AnswerOutput.CursorLines, lectures.AnswerOutput.CursorWidth,
+                lectures.AnswerOutput.CursorPageSeconds, lectures.AnswerOutput.CursorOffsetX, lectures.AnswerOutput.CursorOffsetY));
+            Assert.Equal(4, first.AnswerOutput.CursorLines);
+            window.AnswerTarget.SelectedValue = TextDestination.Window;
+            Assert.Equal(Visibility.Collapsed, window.CursorTextOptions.Visibility);
+            Assert.Equal(TextTint.Amber, window.AnswerStyle.Tint.SelectedValue);
+            window.AnswerTarget.SelectedValue = TextDestination.CursorCard;
+            Assert.Equal(24, window.AnswerStyle.SizePicker.SelectedItem);
+            window.CursorTextOptions.BringIntoView();
+            Render(window, "settings-cursor-text.png");
             Assert.Equal(AnswerVisibility.Manual, window.AnswerMode.SelectedValue);
             window.AnswerMode.SelectedValue = AnswerVisibility.Timed;
             window.AnswerDuration.SelectedItem = 7;
@@ -773,6 +795,8 @@ public class WindowRenderTests
             window.Width = window.MinWidth;
             window.Height = window.MinHeight;
             window.UpdateLayout();
+            window.CursorTextOptions.BringIntoView();
+            Render(window, "settings-cursor-text-small.png");
             window.CopyAnswers.BringIntoView();
             Render(window, "settings-copy-small.png");
             window.Width = width;

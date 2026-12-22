@@ -55,6 +55,59 @@ public class AnswerLineTests
         });
     }
 
+    [Theory]
+    [InlineData(true, TextTint.White, 1.0)]
+    [InlineData(false, TextTint.Black, 0.4)]
+    public Task CursorTextDrawsOnlyLettersWithoutAPlate(bool shadow, TextTint tint, double opacity) =>
+        UiThread.Run(() =>
+    {
+        var window = new AnswerLineWindow();
+        try
+        {
+            var output = new TextOutputSettings
+            {
+                Destination = TextDestination.CursorCard, CursorTint = tint, CursorShadow = shadow,
+                CursorLines = 6, CursorFontSize = 24
+            };
+            window.Present(new(-20000, -20000, 300, 226), AnswerPalette.LightOnDark, "", opacity, output);
+            var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+            var width = (int)Math.Round(300 * scale);
+            var height = (int)Math.Round(226 * scale);
+            window.Present(new(-20000, -20000, width, height), AnswerPalette.LightOnDark,
+                "Текст\nВторая\nТретья\n4\n5\nШестая", opacity, output);
+            window.UpdateLayout();
+            Assert.Equal(shadow, window.Effect is not null);
+            Assert.False(window.ShowActivated);
+            Assert.False(window.ShowInTaskbar);
+            var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(window);
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            var visible = Enumerable.Range(0, width * height).Where(i => pixels[i * 4 + 3] != 0).ToArray();
+            Assert.NotEmpty(visible);
+            Assert.True(visible.All(i => i % width < width / 2), "The empty right half must be transparent.");
+            Assert.True(visible.Max() / width > height * 0.68, "Last line missing.");
+            if (!shadow) Assert.InRange(visible.Max(i => pixels[i * 4 + 3]), 98, 104);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task CursorLayoutGroupsLinesWithoutLosingTheLastPage() => UiThread.Run(() =>
+    {
+        var settings = new MemorySettingsStore();
+        var output = settings.Current.AnswerOutput;
+        output.Destination = TextDestination.CursorCard;
+        output.CursorLines = 2;
+        using var view = new AnswerLineView(settings);
+        var pages = view.Prepare("один\nдва\nтри\nчетыре\nпять");
+        Assert.Equal(["один\nдва", "три\nчетыре", "пять"], pages);
+        output.CursorLines = 1;
+        Assert.Equal(["один", "два"], view.Relayout("один\nдва"));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public async Task LiveLineKeepsFocusAndSitsInTheCorner()
     {

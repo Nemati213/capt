@@ -11,8 +11,7 @@ using Capt.Core;
 namespace Capt.App.UI;
 
 /// <summary>
-/// The Stealth answer line: one line of text, up to 260×24 units, that never takes focus or the mouse.
-/// Counterpart of the NSPanel in StealthAnswerPanel.swift.
+/// A passive single line or a transparent page of text that follows the pointer.
 /// </summary>
 internal sealed class AnswerLineWindow : Window
 {
@@ -27,6 +26,7 @@ internal sealed class AnswerLineWindow : Window
     private AnswerPalette _palette = AnswerPalette.LightOnDark;
     private double _opacity = 1;
     private bool _card;
+    private int _maxLines;
 
     public AnswerLineWindow()
     {
@@ -52,7 +52,9 @@ internal sealed class AnswerLineWindow : Window
     public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity, TextOutputSettings? output = null)
     {
         _card = output?.Destination == TextDestination.CursorCard;
-        _tint = output?.Tint ?? TextTint.Automatic;
+        _tint = output?.Color() ?? TextTint.Automatic;
+        _maxLines = _card ? output!.CursorLines : 1;
+        Effect = _card && output!.CursorShadow ? OutputStyle.ShadowFor(_tint) : null;
         _size = output?.Size(13) ?? TextSize;
         _line = line;
         _palette = _tint == TextTint.Automatic ? palette : AnswerPalette.LightOnDark;
@@ -68,16 +70,17 @@ internal sealed class AnswerLineWindow : Window
         base.OnRender(context);
         if (_line.Length == 0) return;
         var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        if (_palette.Background() is var (grey, alpha))
+        if (!_card && _palette.Background() is var (grey, alpha))
             context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(alpha, grey, grey, grey))), null,
                                          bounds, 3, 3);
         var level = _palette.Foreground();
-        var foreground = OutputStyle.BrushFor(_tint, Frozen(new SolidColorBrush(Color.FromRgb(level, level, level))));
+        var foreground = OutputStyle.BrushFor(_tint,
+            _card ? Brushes.White : Frozen(new SolidColorBrush(Color.FromRgb(level, level, level))));
         var text = Format(_line, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip, _size);
         text.MaxTextWidth = Math.Max(1, bounds.Width - 2 * HorizontalPadding);
-        text.MaxLineCount = _card ? 4 : 1;
+        text.MaxLineCount = _maxLines;
         context.PushOpacity(_opacity);
-        context.DrawText(text, new Point(HorizontalPadding, (bounds.Height - text.Height) / 2));
+        context.DrawText(text, new Point(HorizontalPadding, _card ? 4 : (bounds.Height - text.Height) / 2));
         context.Pop();
     }
 
@@ -101,29 +104,38 @@ internal sealed class AnswerLineView(ISettingsStore settings, bool live = false)
     private double _scale = 1;
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private bool Card => !live && Output.Destination == TextDestination.CursorCard;
-    private const int CardWidth = 316;
-    private PixelRect CardFrame(MonitorDescriptor monitor) => CursorPlacement.Fit(
-        monitor.WorkArea, Monitors.CursorPosition(), Desktop.Scale(monitor), CardWidth, 6 * Output.Size(13) + 10, 28, 36);
+    private readonly CursorTracker _tracker = new();
+
+    private PixelRect CardFrame(MonitorDescriptor monitor, (int X, int Y) point)
+    {
+        var output = Output;
+        return CursorPlacement.Fit(monitor.WorkArea, point, _tracker.Scale, output.CursorWidth,
+            1.5 * output.CursorLines * output.Size(13) + 10, output.CursorOffsetX, output.CursorOffsetY);
+    }
 
     private void Follow(object? sender, EventArgs e)
     {
-        if (_window is not { IsVisible: true } || WindowPrivacy.Current is not { Enabled: true, Hidden: false } ||
-            Monitors.UnderCursor() is not { } monitor) { Hide(); return; }
-        var frame = CardFrame(monitor);
+        if (_window is not { IsVisible: true } || WindowPrivacy.Current is not { Enabled: true, Hidden: false })
+        { Hide(); return; }
+        var point = Monitors.CursorPosition();
+        if (_tracker.Locate(point) is not { } monitor) { Hide(); return; }
+        var frame = CardFrame(monitor, point);
         if (_frame == frame) return;
+        var resize = _scale != _tracker.Scale || frame.Width != _frame.Width || frame.Height != _frame.Height;
         _frame = frame;
-        _scale = Desktop.Scale(monitor);
-        CursorPlacement.Move(_window, frame);
+        _scale = _tracker.Scale;
+        CursorPlacement.Move(_window, frame, resize);
     }
 
     public IReadOnlyList<string>? Prepare(string answer)
     {
-        if (Monitors.UnderCursor() is not { } monitor) return null;
+        var point = Monitors.CursorPosition();
+        if (_tracker.Locate(point, force: true) is not { } monitor) return null;
         if (settings.Current.AnswerOutput.HideFullScreen && Desktop.HasFullScreenWindow(monitor.Bounds)) return null;
-        var scale = Desktop.Scale(monitor);
+        var scale = _tracker.Scale;
         if (Card)
         {
-            _frame = CardFrame(monitor);
+            _frame = CardFrame(monitor, point);
             _palette = AnswerPalette.LightOnDark;
             _scale = scale;
             return Relayout(answer);
@@ -152,9 +164,11 @@ internal sealed class AnswerLineView(ISettingsStore settings, bool live = false)
     public IReadOnlyList<string> Relayout(string answer)
     {
         var textWidth = _frame.Width / _scale - 2 * AnswerLineWindow.HorizontalPadding;
+        var output = Output;
+        var size = output.Size(13);
         var lines = AnswerLines.Wrap(answer, textWidth - (Card ? 3 : 0),
-            text => AnswerLineWindow.Measure(text, _scale, Output.Size(13)));
-        return Card ? lines.Chunk(4).Select(page => string.Join("\n", page)).ToArray() : lines;
+            text => AnswerLineWindow.Measure(text, _scale, size));
+        return Card ? lines.Chunk(output.CursorLines).Select(page => string.Join("\n", page)).ToArray() : lines;
     }
 
     public void Show(string line, double opacity)

@@ -273,7 +273,10 @@ public sealed class StealthAnswerLine
 
     private readonly IAnswerLineView _view;
     private readonly ISettingsStore _settings;
-    private readonly TimeSpan _pinDuration, _pinExtension, _scrollStep;
+    private readonly TimeSpan _pinDuration, _pinExtension;
+    private readonly TimeSpan? _scrollStep;
+    private TimeSpan PageInterval => _scrollStep ?? (_settings.Current.AnswerOutput is
+        { Destination: TextDestination.CursorCard } output ? TimeSpan.FromSeconds(output.CursorPageSeconds) : ScrollStep);
     private IReadOnlyList<string> _lines = [];
     private string? _answer;
     private int _line;
@@ -291,7 +294,7 @@ public sealed class StealthAnswerLine
         _settings = settings;
         _pinDuration = pinDuration ?? PinDuration;
         _pinExtension = pinExtension ?? PinExtension;
-        _scrollStep = scrollStep ?? ScrollStep;
+        _scrollStep = scrollStep;
     }
 
     /// <summary>Raised with true when the line gets pinned and false when the pin ends.</summary>
@@ -304,8 +307,7 @@ public sealed class StealthAnswerLine
     /// <summary>The line shows an answer that is still being generated and waits on its last line for more.</summary>
     public bool IsGrowing => _growing;
 
-    public int OpacityStep => _settings.Current.AnswerOutput.TextOpacity is >= 1 and <= OpacitySteps and var step
-        ? step : OpacitySteps;
+    public int OpacityStep => _settings.Current.AnswerOutput.OpacityStep();
 
     private double Opacity => OpacityStep / (double)OpacitySteps;
 
@@ -393,7 +395,7 @@ public sealed class StealthAnswerLine
     // A growing answer may pause between parts, so it keeps the line for the usual pin time beyond the pass.
     private void ExtendForPass(bool growing) =>
         _pinDeadline = Math.Max(_pinDeadline, Environment.TickCount64 +
-            (long)(_scrollStep.TotalMilliseconds * (_lines.Count - _line + 1)) +
+            (long)(PageInterval.TotalMilliseconds * (_lines.Count - _line + 1)) +
             (growing ? (long)_pinDuration.TotalMilliseconds : 0));
 
     public void StartScrolling()
@@ -420,7 +422,7 @@ public sealed class StealthAnswerLine
     public void AdjustOpacity(int steps)
     {
         var updated = Math.Clamp(OpacityStep + steps, 1, OpacitySteps);
-        _settings.Update(settings => settings.AnswerOutput.TextOpacity = updated);
+        _settings.Update(settings => settings.AnswerOutput.SetOpacity(updated));
         if (IsVisible && _lines.Count > 0) _view.Show(_lines[_line], Opacity);
     }
 
@@ -485,7 +487,7 @@ public sealed class StealthAnswerLine
         {
             try
             {
-                await Task.Delay(_scrollStep, scroll.Token);
+                await Task.Delay(PageInterval, scroll.Token);
             }
             catch (TaskCanceledException)
             {

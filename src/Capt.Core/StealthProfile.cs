@@ -39,7 +39,7 @@ public sealed class CursorSettings
     }
 }
 
-public enum TextTint { Automatic, White, Mint, Amber, Sky, Rose }
+public enum TextTint { Automatic, White, Mint, Amber, Sky, Rose, Black }
 public enum AfterStopAction { SaveOnly, SaveAndAnalyze }
 
 public sealed class TextOutputSettings
@@ -55,8 +55,30 @@ public sealed class TextOutputSettings
     public TextTint Tint { get; set; }
     public int? FontSize { get; set; }
 
-    public int Size(int fallback) => FontSize is >= 10 and <= 18 ? FontSize.Value : fallback;
-    public double Alpha() => (TextOpacity is >= 1 and <= 10 and int value ? value : 10) / 10.0;
+    // Older profiles only had the shared font, colour and opacity. Inherit them until edited.
+    public int? CursorFontSize { get; set; }
+    public int? CursorOpacity { get; set; }
+    public TextTint? CursorTint { get; set; }
+    public int CursorWidth { get; set; } = 316;
+    public int CursorLines { get; set; } = 4;
+    public int CursorOffsetX { get; set; } = 28;
+    public int CursorOffsetY { get; set; } = 36;
+    public int CursorPageSeconds { get; set; } = 2;
+    public bool CursorShadow { get; set; } = true;
+
+    public int Size(int fallback) => Destination == TextDestination.CursorCard && CursorFontSize is >= 10 and <= 28
+        ? CursorFontSize.Value : FontSize is >= 10 and <= 18 ? FontSize.Value : fallback;
+
+    public TextTint Color() => Destination == TextDestination.CursorCard ? CursorTint ?? Tint : Tint;
+    public int OpacityStep() => Destination == TextDestination.CursorCard && CursorOpacity is >= 1 and <= 10
+        ? CursorOpacity.Value : TextOpacity is >= 1 and <= 10 ? TextOpacity.Value : 10;
+    public double Alpha() => OpacityStep() / 10.0;
+
+    public void SetOpacity(int step)
+    {
+        if (Destination == TextDestination.CursorCard) CursorOpacity = step;
+        else TextOpacity = step;
+    }
 
     public AnswerCorner Placement() =>
         Enum.TryParse<AnswerCorner>(Corner, true, out var corner) && Enum.IsDefined(corner)
@@ -72,6 +94,14 @@ public sealed class TextOutputSettings
         if (!Enum.IsDefined(Destination)) Destination = fallback;
         if (!Enum.IsDefined(Tint)) Tint = TextTint.Automatic;
         if (FontSize is < 10 or > 18) FontSize = null;
+        if (CursorFontSize is < 10 or > 28) CursorFontSize = null;
+        if (CursorOpacity is < 1 or > 10) CursorOpacity = null;
+        if (CursorTint is { } tint && !Enum.IsDefined(tint)) CursorTint = null;
+        CursorWidth = Math.Clamp(CursorWidth, 180, 640);
+        CursorLines = Math.Clamp(CursorLines, 1, 8);
+        CursorOffsetX = Math.Clamp(CursorOffsetX, 0, 120);
+        CursorOffsetY = Math.Clamp(CursorOffsetY, 0, 120);
+        CursorPageSeconds = Math.Clamp(CursorPageSeconds, 1, 15);
         var positions = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var (app, position) in AppPositions ?? [])
             if (position is { Length: 2 }) positions[app] = position;

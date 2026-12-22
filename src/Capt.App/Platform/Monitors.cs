@@ -19,9 +19,11 @@ internal static class Monitors
     /// <summary>The display under the mouse pointer, or the nearest one.</summary>
     public static MonitorDescriptor? UnderCursor()
     {
-        Native.GetCursorPos(out var point);
-        return Describe(Native.MonitorFromPoint(point, Native.MonitorDefaultToNearest));
+        return At(CursorPosition());
     }
+
+    public static MonitorDescriptor? At((int X, int Y) position) =>
+        Describe(Native.MonitorFromPoint(new Native.Point { X = position.X, Y = position.Y }, Native.MonitorDefaultToNearest));
 
     public static MonitorDescriptor? ForWindow(IntPtr handle) =>
         Describe(Native.MonitorFromWindow(handle, Native.MonitorDefaultToNearest));

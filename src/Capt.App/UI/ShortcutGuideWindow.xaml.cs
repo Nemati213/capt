@@ -86,11 +86,11 @@ internal partial class ShortcutGuideWindow : CaptWindow
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "",
                     (KeyFor(StealthKey.Answer), "Нажмите для показа или скрытия. Удерживайте для временного просмотра."),
-                    ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка при показе или закреплении."),
+                    ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка или страница у курсора."),
                     ($"{KeyFor(StealthKey.Answer)} + ← ↑ / ↓ →", "Удерживая сочетание, листайте назад / вперёд. H и L работают так же."),
                     (KeyFor(StealthKey.Pin), "Закрепить строку на 20 секунд. Нажмите ещё раз, чтобы снять закрепление."),
                     (KeyFor(StealthKey.ExtendPin), "Продлить закрепление на 30 секунд."),
-                    (KeyFor(StealthKey.Scroll), "При закреплении начать перелистывание с шагом в две секунды."));
+                    (KeyFor(StealthKey.Scroll), "Начать перелистывание. Для текста у курсора интервал задаётся в профиле, для строки он равен 2 с."));
             Section("Положение и вид строки", "",
                     ($"{KeyFor(StealthKey.Corner)} + стрелка", "Изменить общий угол и сбросить позиции отдельных приложений."),
                     ($"{KeyFor(StealthKey.Nudge)} + стрелка", "Сдвинуть строку на 5% по выбранной оси для текущего приложения."),

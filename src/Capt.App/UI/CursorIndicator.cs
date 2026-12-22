@@ -29,9 +29,16 @@ internal static class CursorPlacement
                    Origin(cursor.Y, Pixels(dy), h, area.Y, area.Bottom), w, h);
     }
 
-    public static void Move(Window window, PixelRect frame)
+    public static void Move(Window window, PixelRect frame, bool resize = true)
     {
         var handle = new WindowInteropHelper(window).Handle;
+        // Moving on the same display only needs one call, without resizing or changing z-order.
+        if (!resize)
+        {
+            Native.SetWindowPos(handle, IntPtr.Zero, frame.X, frame.Y, 0, 0,
+                                Native.SwpNoActivate | Native.SwpNoZOrder | Native.SwpNoSize);
+            return;
+        }
         // Repeat after WPF processes WM_DPICHANGED on a different monitor.
         for (var pass = 0; pass < 2; pass++)
             Native.SetWindowPos(handle, Native.HwndTopmost, frame.X, frame.Y, frame.Width, frame.Height,
@@ -47,6 +54,27 @@ internal static class CursorPlacement
     }
 }
 
+/// <summary>Reuse the current display while following the cursor. Refresh for DPI and work area changes.</summary>
+internal sealed class CursorTracker
+{
+    private MonitorDescriptor? _monitor;
+    private long _refreshAt;
+    internal double Scale { get; private set; }
+
+    internal MonitorDescriptor? Locate((int X, int Y) point, bool force = false)
+    {
+        var now = Environment.TickCount64;
+        if (!force && now < _refreshAt && _monitor?.Bounds is { } area &&
+            point.X >= area.X && point.X < area.Right && point.Y >= area.Y && point.Y < area.Bottom)
+            return _monitor;
+
+        _monitor = Monitors.At(point);
+        if (_monitor is not null) Scale = Desktop.Scale(_monitor);
+        _refreshAt = now + 1000;
+        return _monitor;
+    }
+}
+
 internal sealed class CursorIndicator : IDisposable
 {
     private readonly CaptureSession _capture;
@@ -56,6 +84,7 @@ internal sealed class CursorIndicator : IDisposable
     private readonly Ellipse _dot = new() { Stroke = Brushes.Black, StrokeThickness = 0.65 };
     private RecordingPhase _phase;
     private long _until;
+    private readonly CursorTracker _tracker = new();
     private PixelRect? _last;
     private bool _pulse;
     internal Window? Window { get; private set; }
@@ -135,18 +164,22 @@ internal sealed class CursorIndicator : IDisposable
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (!Allowed || Window is null || Monitors.UnderCursor() is not { } monitor) { Clear(); return; }
+        if (!Allowed || Window is null) { Clear(); return; }
         if (Environment.TickCount64 >= _until)
         {
             if (_capture.StealthStatus == StealthStatus.Sending) Show(Style.Waiting, 0);
             else Clear();
             return;
         }
-        var frame = CursorPlacement.Fit(monitor.Bounds, Monitors.CursorPosition(), Desktop.Scale(monitor),
-                                        Style.Size, Style.Size, Style.OffsetX, Style.OffsetY);
-        if (_last != frame) CursorPlacement.Move(Window, frame);
+        var point = Monitors.CursorPosition();
+        if (_tracker.Locate(point, force: _last is null) is not { } monitor) { Clear(); return; }
+        var style = Style;
+        var frame = CursorPlacement.Fit(monitor.Bounds, point, _tracker.Scale,
+                                        style.Size, style.Size, style.OffsetX, style.OffsetY);
+        if (_last != frame)
+            CursorPlacement.Move(Window, frame, resize: _last?.Width != frame.Width || _last?.Height != frame.Height);
         _last = frame;
-        _dot.Opacity = Style.Opacity / 10d * (_pulse ? 0.67 + 0.33 * Math.Sin(Environment.TickCount64 / 145d) : 1);
+        _dot.Opacity = style.Opacity / 10d * (_pulse ? 0.67 + 0.33 * Math.Sin(Environment.TickCount64 / 145d) : 1);
     }
 
     public void Clear()

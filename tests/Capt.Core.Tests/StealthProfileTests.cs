@@ -152,6 +152,58 @@ public sealed class StealthProfileTests : IDisposable
     }
 
     [Fact]
+    public void CursorTextInheritsOldStyleAndSavesChangesSeparately()
+    {
+        File.WriteAllText(SettingsPath, """
+            {"Profiles":[{"AnswerOutput":{"Destination":4,"FontSize":16,"TextOpacity":6,"Tint":2}}]}
+            """);
+        var store = new JsonSettingsStore(SettingsPath);
+        var original = store.Current.AnswerOutput;
+        Assert.Equal(16, original.Size(13));
+        Assert.Equal(0.6, original.Alpha());
+        Assert.Equal(TextTint.Mint, original.Color());
+        Assert.Equal(4, original.CursorLines);
+        store.Update(s =>
+        {
+            original.CursorFontSize = 26;
+            original.CursorTint = TextTint.Black;
+            original.SetOpacity(4);
+            original.CursorLines = 6;
+            original.CursorWidth = 480;
+            original.CursorOffsetX = 0;
+            original.CursorOffsetY = 16;
+            original.CursorPageSeconds = 7;
+            original.CursorShadow = false;
+            s.AddProfile("other");
+        });
+
+        var profiles = new JsonSettingsStore(SettingsPath).Current.Profiles;
+        var loaded = profiles[0].AnswerOutput;
+        Assert.Equal((26, TextTint.Black, 0.4), (loaded.Size(13), loaded.Color(), loaded.Alpha()));
+        Assert.Equal((6, 480, 0, 16, 7), (loaded.CursorLines, loaded.CursorWidth, loaded.CursorOffsetX,
+            loaded.CursorOffsetY, loaded.CursorPageSeconds));
+        Assert.False(loaded.CursorShadow);
+        loaded.Destination = TextDestination.Overlay;
+        Assert.Equal((16, TextTint.Mint, 0.6), (loaded.Size(13), loaded.Color(), loaded.Alpha()));
+        Assert.Equal(4, profiles[1].AnswerOutput.CursorLines);
+        Assert.True(profiles[1].AnswerOutput.CursorShadow);
+    }
+
+    [Fact]
+    public void InvalidCursorLayoutCannotBreakPaginationOrScrolling()
+    {
+        File.WriteAllText(SettingsPath, """
+            {"Profiles":[{"AnswerOutput":{"Destination":4,"CursorFontSize":800,"CursorTint":325,
+              "CursorOpacity":-5,"CursorLines":0,"CursorPageSeconds":-10,"CursorWidth":-9,
+              "CursorOffsetX":100000,"CursorOffsetY":-1}}]}
+            """);
+        var output = new JsonSettingsStore(SettingsPath).Current.AnswerOutput;
+        Assert.Equal((13, TextTint.Automatic, 1d), (output.Size(13), output.Color(), output.Alpha()));
+        Assert.Equal((1, 1, 180, 120, 0), (output.CursorLines, output.CursorPageSeconds, output.CursorWidth,
+            output.CursorOffsetX, output.CursorOffsetY));
+    }
+
+    [Fact]
     public void TaskbarSettingsMigrateAndCursorPreferencesStayWithProfile()
     {
         var path = Path.GetTempFileName();

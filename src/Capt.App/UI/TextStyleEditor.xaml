@@ -19,8 +19,20 @@
         </DockPanel>
         <ComboBox x:Name="Position" DisplayMemberPath="Value" SelectedValuePath="Key"
                   AutomationProperties.Name="Положение" SelectionChanged="Edit"/>
-        <Border Background="#20252D" CornerRadius="6" Height="82" Margin="0,8,0,0" Padding="6" ClipToBounds="True">
-            <TextBlock x:Name="Sample" TextTrimming="CharacterEllipsis" />
+        <CheckBox x:Name="Shadow" Content="Тень текста" MinHeight="26" VerticalContentAlignment="Center"
+                  Click="Edit" Visibility="Collapsed"
+                  ToolTip="Контрастная тень под буквами без фона и рамки" />
+        <Border Background="#20252D" CornerRadius="6" Height="88" Margin="0,8,0,0" ClipToBounds="True">
+            <DockPanel>
+                <Border x:Name="LightSample" DockPanel.Dock="Bottom" Background="#F3F4F6" CornerRadius="0,0,6,6"
+                        Height="44" Visibility="Collapsed">
+                    <TextBlock Text="{Binding Text, ElementName=Sample}" FontSize="{Binding FontSize, ElementName=Sample}"
+                               Foreground="{Binding Foreground, ElementName=Sample}" Opacity="{Binding Opacity, ElementName=Sample}"
+                               Effect="{Binding Effect, ElementName=Sample}" Margin="6,0" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </Border>
+                <TextBlock x:Name="Sample" Margin="6,2" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
         </Border>
     </StackPanel>
 </UserControl>

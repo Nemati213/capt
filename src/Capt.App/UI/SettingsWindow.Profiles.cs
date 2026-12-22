@@ -29,6 +29,8 @@ internal partial class SettingsWindow
             [AnswerVisibility.Streaming] = "С начала генерации до скрытия",
             [AnswerVisibility.UntilHidden] = "После готовности до скрытия"
         };
+        CursorLines.ItemsSource = Enumerable.Range(1, 8);
+        CursorSeconds.ItemsSource = Enumerable.Range(1, 15);
         AnswerDuration.ItemsSource = Enumerable.Range(1, 120);
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshProfile(); };
         RefreshRecording();
@@ -145,7 +147,46 @@ internal partial class SettingsWindow
     private void LoadStyles(StealthProfile profile)
     {
         LiveStyle.LoadOutput(_settings, profile.TranscriptOutput, "Речь · Начинаем");
-        AnswerStyle.LoadOutput(_settings, profile.AnswerOutput, "ИИ · Ответ готов");
+        var output = profile.AnswerOutput;
+        var cursor = output.Destination == TextDestination.CursorCard;
+        AnswerStyle.LoadOutput(_settings, output, cursor ? "Ответ 42" : "ИИ · Ответ готов");
+        CursorTextOptions.Visibility = cursor ? Visibility.Visible : Visibility.Collapsed;
+        if (!cursor) return;
+
+        // Preserve nonstandard values from a saved profile.
+        static void SetChoices(ComboBox picker, IEnumerable<int> values, int current)
+        {
+            picker.ItemsSource = values.Append(current).Distinct().Order();
+            picker.SelectedItem = current;
+        }
+
+        _loadingCursorLayout = true;
+        try
+        {
+            SetChoices(CursorWidth, [180, 220, 260, 300, 316, 340, 380, 420, 480, 540, 600, 640], output.CursorWidth);
+            CursorLines.SelectedItem = output.CursorLines;
+            CursorSeconds.SelectedItem = output.CursorPageSeconds;
+            var offsets = Enumerable.Range(0, 31).Select(i => i * 4);
+            SetChoices(CursorX, offsets, output.CursorOffsetX);
+            SetChoices(CursorY, offsets, output.CursorOffsetY);
+        }
+        finally { _loadingCursorLayout = false; }
+    }
+
+    private bool _loadingCursorLayout;
+
+    private void OnCursorLayoutChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingCursorLayout || _readingProfile || sender is not ComboBox { SelectedItem: int value }) return;
+        _settings.Update(s =>
+        {
+            var output = s.AnswerOutput;
+            if (sender == CursorWidth) output.CursorWidth = value;
+            if (sender == CursorLines) output.CursorLines = value;
+            if (sender == CursorSeconds) output.CursorPageSeconds = value;
+            if (sender == CursorX) output.CursorOffsetX = value;
+            if (sender == CursorY) output.CursorOffsetY = value;
+        });
     }
 
     private void OnOutputChanged(object sender, RoutedEventArgs e)

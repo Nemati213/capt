@@ -53,6 +53,7 @@ internal static partial class Native
     public const int GwlExStyle = -20;
     public const int WsExNoActivate = 0x08000000;
     public const int WsExToolWindow = 0x00000080;
+    public const uint SwpNoSize = 0x0001;
     public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;
     public static readonly IntPtr HwndTopmost = new(-1);

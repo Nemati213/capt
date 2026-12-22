@@ -35,6 +35,21 @@ public class StealthAnswerTests
     }
 
     [Fact]
+    public void CursorOpacityHotkeysOnlyChangeTheCursorText()
+    {
+        var (line, view, settings) = Create();
+        var output = settings.Current.AnswerOutput;
+        output.TextOpacity = 7;
+        output.Destination = TextDestination.CursorCard;
+        Assert.True(line.Open("answer", growing: false, automatic: false));
+        line.AdjustOpacity(-2);
+        Assert.Equal(0.5, view.Opacity);
+        Assert.Equal(5, output.CursorOpacity);
+        Assert.Equal(7, output.TextOpacity);
+        line.Dismiss();
+    }
+
+    [Fact]
     public void WrappingMeasuresFittingWordsOnce()
     {
         var calls = 0;

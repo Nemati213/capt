@@ -515,7 +515,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         TextDestination.Hidden => "Не показывать",
         TextDestination.Window => "Окно",
         TextDestination.Overlay => "Строка поверх окон",
-        TextDestination.CursorCard => "Карточка у курсора",
+        TextDestination.CursorCard => "Текст у курсора",
         _ => "Не показывать"
     };
 

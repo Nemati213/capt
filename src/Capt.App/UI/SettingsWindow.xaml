@@ -281,6 +281,40 @@
                             <ui:TextStyleEditor x:Name="LiveStyle" Margin="0,0,4,0" />
                             <ui:TextStyleEditor x:Name="AnswerStyle" Margin="4,0,0,0" />
                         </UniformGrid>
+                        <StackPanel x:Name="CursorTextOptions" Visibility="Collapsed" Margin="0,10,0,0">
+                            <TextBlock Text="Текст у курсора" FontWeight="SemiBold" />
+                            <UniformGrid Columns="3" Margin="0,5,0,0">
+                                <StackPanel Margin="0,0,6,0">
+                                    <TextBlock Text="Ширина" />
+                                    <ComboBox x:Name="CursorWidth" AutomationProperties.Name="Ширина текста у курсора"
+                                              SelectionChanged="OnCursorLayoutChanged" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,6,0">
+                                    <TextBlock Text="Строк" />
+                                    <ComboBox x:Name="CursorLines" AutomationProperties.Name="Строк на странице"
+                                              SelectionChanged="OnCursorLayoutChanged" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Страница, с" ToolTip="Интервал автопрокрутки" />
+                                    <ComboBox x:Name="CursorSeconds" AutomationProperties.Name="Секунд на страницу при автопрокрутке"
+                                              SelectionChanged="OnCursorLayoutChanged" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <UniformGrid Columns="2" Margin="0,6,0,0">
+                                <StackPanel Margin="0,0,6,0">
+                                    <TextBlock Text="Отступ вправо" />
+                                    <ComboBox x:Name="CursorX" AutomationProperties.Name="Отступ вправо от курсора"
+                                              SelectionChanged="OnCursorLayoutChanged" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Отступ вниз" />
+                                    <ComboBox x:Name="CursorY" AutomationProperties.Name="Отступ вниз от курсора"
+                                              SelectionChanged="OnCursorLayoutChanged" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Текст без фона следует за указателем. У края экрана он переходит на другую сторону. Настройки индикатора остаются прежними." />
+                        </StackPanel>
                         <TextBlock Text="Когда показывать ответ" Margin="0,12,0,4" />
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="сек." VerticalAlignment="Center" Margin="5,0,0,0" />

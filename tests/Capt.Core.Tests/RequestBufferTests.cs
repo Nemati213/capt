@@ -24,6 +24,12 @@ public sealed class RequestBufferTests
         Assert.Same(shots[4], session.Screenshot);
         Assert.Empty(rig.Client.Calls);
         Assert.Equal(0, rig.Keys.Loads);
+        Assert.Equal("Снимок 5 из 5", session.ScreenshotPosition);
+        session.BrowseScreenshots(forward: true);
+        Assert.Same(shots[0], session.Screenshot);
+        Assert.Equal("Снимок 1 из 5", session.ScreenshotPosition);
+        session.BrowseScreenshots();
+        Assert.Same(shots[4], session.Screenshot);
         session.BrowseScreenshots();
         Assert.Same(shots[3], session.Screenshot);
         session.DiscardScreenshot();

@@ -206,14 +206,29 @@ public sealed partial class CaptureSession
 
     public bool CanBrowseScreenshots => _captureActivity is null && Buffer.Screenshots.Any(s => s != Screenshot);
 
-    public void BrowseScreenshots()
+    /// <summary>Selects the previous or next buffered screenshot, wrapping at the ends.</summary>
+    public void BrowseScreenshots(bool forward = false)
     {
         if (!CanBrowseScreenshots) return;
         var shots = Buffer.Screenshots;
-        var i = shots.Count - 1;
-        while (i >= 0 && shots[i] != Screenshot) i--;
-        Screenshot = shots[i <= 0 ? shots.Count - 1 : i - 1];
+        var i = SelectedScreenshotIndex;
+        Screenshot = i < 0 ? shots[^1] : shots[(i + (forward ? 1 : shots.Count - 1)) % shots.Count];
     }
+
+    private int SelectedScreenshotIndex
+    {
+        get
+        {
+            var shots = Buffer.Screenshots;
+            var i = shots.Count - 1;
+            while (i >= 0 && shots[i] != Screenshot) i--;
+            return i;
+        }
+    }
+
+    /// <summary>Null when the preview is empty or shows a screenshot that has already left the buffer.</summary>
+    public string? ScreenshotPosition => SelectedScreenshotIndex is >= 0 and var i
+        ? $"Снимок {i + 1} из {Buffer.Screenshots.Count}" : null;
 
     public void RefreshBufferProfile()
     {
@@ -242,6 +257,7 @@ public sealed partial class CaptureSession
         Raise(nameof(CanSend));
         Raise(nameof(CanDiscardScreenshot));
         Raise(nameof(CanBrowseScreenshots));
+        Raise(nameof(ScreenshotPosition));
     }
 
     public bool CanAttachClipboardText => !_stopping && _captureActivity is null;

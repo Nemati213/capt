@@ -221,6 +221,7 @@ public sealed partial class CaptureSession : ObservableObject
             Raise(nameof(CanSend));
             Raise(nameof(CanDiscardScreenshot));
             Raise(nameof(CanBrowseScreenshots));
+            Raise(nameof(ScreenshotPosition));
             Raise(nameof(ResultStatus));
         }
     }
@@ -268,6 +269,10 @@ public sealed partial class CaptureSession : ObservableObject
         _ => "Ожидание снимка"
     };
 
+    /// <summary>The displayed text is one whole answer, not an error, a cancelled request or a partial stream.</summary>
+    public bool IsAnswerComplete => IsIdle && !_analysisCancelled && ErrorMessage is null &&
+        (IsStealthEnabled || _batch.Count <= 1) && Result is { End: AnswerEnd.Complete };
+
     public string ResultText => !IsIdle ? _streamText ?? "" : BatchText ?? ErrorMessage ?? Answer ?? "";
 
     /// <summary>Text the provider has sent so far for the active request, or null before the first part.</summary>
@@ -279,6 +284,7 @@ public sealed partial class CaptureSession : ObservableObject
     private void RaiseResult()
     {
         Raise(nameof(ResultStatus));
+        Raise(nameof(IsAnswerComplete));
         Raise(nameof(ResultText));
         Raise(nameof(CanCancelAnalysis));
         Raise(nameof(CancelAnalysisLabel));

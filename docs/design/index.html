@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capt · Сравнение макетов</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #dfe7f1; color: #17283e; font: 14px "Segoe UI Variable Text","Segoe UI",sans-serif }
+  main { margin: auto; padding: 18px 20px; max-width: 1080px }
+  header, fieldset { display:flex; align-items:center; gap:4px; flex-wrap:wrap }
+  header { gap:12px; margin-bottom:18px }
+  h1 { font-size:18px; font-weight:600; margin:0 auto 0 0 }
+  fieldset { border:1px solid #6c819139; background:#ffffff56; padding:3px; margin:0; border-radius:9px; min-width:0 }
+  label { position:relative; cursor:pointer }
+  input { position:absolute; width:1px; height:1px; opacity:0 }
+  span { display:block; padding:7px 13px; border-radius:6px; font-weight:500 }
+  label:hover span { background:#ffffff68 }
+  input:checked + span { background:#fff; color:#005cac; box-shadow:0 1px 3px #15263625 }
+  input:focus-visible + span { outline:2px solid currentColor; outline-offset:1px }
+  figure { margin:0; text-align:center }
+  img { display:block; margin:auto; max-width:100%; height:auto; max-height:calc(100dvh - 146px); object-fit:contain; border-radius:9px; box-shadow:0 10px 35px #0e223629 }
+  figcaption { margin-top:17px; font-size:13px; line-height:1.55; color:#455a73 }
+  body:has(#dark:checked) { background:#15191f; color:#e4eaf3 }
+  body:has(#dark:checked) fieldset { background:#252c35 }
+  body:has(#dark:checked) span:hover { background:#ffffff18 }
+  body:has(#dark:checked) input:checked + span { background:#3d4856; color:#9fdcff }
+  body:has(#dark:checked) figcaption { color:#b8c5d6 }
+  @media(max-width:800px) { h1 { width:100% } main { padding:14px } img { max-height:none } }
+</style>
+<main>
+  <header>
+    <h1>Capt · Макеты окон</h1>
+    <fieldset aria-label="Окно">
+      <label><input type="radio" name="page" value="Snapshots" checked><span>Снимки</span></label>
+      <label><input type="radio" name="page" value="Settings"><span>Настройки</span></label>
+    </fieldset>
+    <fieldset aria-label="Вариант">
+      <label><input type="radio" name="version" value="Before"><span>Сейчас</span></label>
+      <label><input type="radio" name="version" value="Light" checked><span>Светлая</span></label>
+      <label><input type="radio" name="version" value="Dark" id="dark"><span>Тёмная</span></label>
+    </fieldset>
+  </header>
+  <figure>
+    <img alt="Снимки · Светлая" src="Snapshots-Light.png">
+    <figcaption aria-live="polite"></figcaption>
+  </figure>
+</main>
+<script>
+  const preview = document.querySelector("img");
+  const caption = document.querySelector("figcaption");
+  function update() {
+    const page = document.querySelector("[name=page]:checked");
+    const version = document.querySelector("[name=version]:checked");
+    const settings = page.value === "Settings";
+    const before = version.value === "Before";
+    preview.src = page.value + "-" + version.value + ".png";
+    preview.alt = page.parentElement.textContent + " · " + version.parentElement.textContent;
+    preview.width = before ? (settings ? 521 : 1027) : (settings ? 800 : 1040);
+    caption.textContent = before
+      ? "Тестовый снимок Capt без заголовка окна. " + (settings ? "В текущих настройках раздела «Оформление» ещё нет." : "Цветной градиент заменяет содержимое экрана.")
+      : "Макет WPF · " + (settings ? "800 × 512" : "1040 × 680") + " · Внутри макета кнопки неактивны.";
+  }
+  document.addEventListener("change", update);
+  update();
+</script>
+</html>

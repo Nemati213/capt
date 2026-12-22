@@ -1,0 +1,131 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Width="798" Height="470">
+    <Grid.Resources>
+        <!-- The three samples stay fixed when the surrounding window changes theme. -->
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <StackPanel>
+                            <Border x:Name="FocusRing" BorderThickness="2" CornerRadius="8" Padding="3">
+                                <ContentPresenter/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="5,9,0,0">
+                                <Border x:Name="Radio" Width="18" Height="18" CornerRadius="10" BorderBrush="{StaticResource Muted}" BorderThickness="1">
+                                    <Ellipse x:Name="Dot" Fill="{StaticResource OnAccent}" Width="8" Height="8" Visibility="Hidden"/>
+                                </Border>
+                                <TextBlock Text="{TemplateBinding Tag}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Radio" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Radio" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="FocusRing" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <ControlTemplate x:Key="Sample" TargetType="Control">
+            <Grid Width="146" Height="100">
+                <Grid.Clip>
+                    <RectangleGeometry Rect="0,0,146,100" RadiusX="5" RadiusY="5"/>
+                </Grid.Clip>
+                <Grid.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#B6E9FF" Offset="0"/>
+                        <GradientStop Color="#6898FA" Offset="0.57"/>
+                        <GradientStop Color="#16349C" Offset="1"/>
+                    </LinearGradientBrush>
+                </Grid.Background>
+                <Path Data="M-1,73 C41,75 37,15 89,18 C115,20 136,-8 150,0 L150,102 -1,102Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1">
+                            <GradientStop Color="#99F0FF" Offset="0"/>
+                            <GradientStop Color="#0972ED" Offset="0.54"/>
+                            <GradientStop Color="#4332CF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M-1,92 C48,66 8,25 92,41 C124,48 134,24 147,9 L147,100 -1,100Z" Fill="#700733A9"/>
+                <Border Background="#30112244" Width="106" Height="68" CornerRadius="6" Margin="0,5,0,0"/>
+                <Border Background="{TemplateBinding Background}" Width="104" Height="66" CornerRadius="5">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Margin="7,6" VerticalAlignment="Top">
+                            <Border Width="6" Height="6" CornerRadius="2" Background="#338BFF"/>
+                            <Border Width="21" Height="3" Margin="5,0" CornerRadius="1.5" Background="{TemplateBinding Foreground}" Opacity="0.36"/>
+                        </StackPanel>
+                        <Border Margin="8,20,0,0" Width="18" Height="5" CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Top" Background="#488FF6"/>
+                        <Border Margin="8,32,0,0" Width="15" Height="3" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{TemplateBinding Foreground}" Opacity="0.25"/>
+                        <Border Margin="8,42,0,0" Width="17" Height="3" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{TemplateBinding Foreground}" Opacity="0.25"/>
+                        <Border Margin="32,17,5,5" CornerRadius="3" Background="{TemplateBinding BorderBrush}">
+                            <StackPanel Margin="7,7" HorizontalAlignment="Left">
+                                <Border Width="27" Height="4" CornerRadius="2" Background="{TemplateBinding Foreground}" Opacity=".65" HorizontalAlignment="Left"/>
+                                <Border Width="50" Height="3" CornerRadius="1.5" Background="{TemplateBinding Foreground}" Opacity=".25" Margin="0,6"/>
+                                <Border Width="38" Height="3" CornerRadius="1.5" Background="{TemplateBinding Foreground}" Opacity=".25" HorizontalAlignment="Left"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+        </ControlTemplate>
+    </Grid.Resources>
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="220"/>
+        <ColumnDefinition/>
+    </Grid.ColumnDefinitions>
+    <StackPanel Margin="10,19,10,0">
+        <TextBlock Text="Настройки" FontSize="20" FontWeight="SemiBold" Margin="12,0,0,21"/>
+        <StackPanel Orientation="Horizontal" Height="42" Margin="13,0">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE753;" Margin="0,0,12,0"/>
+            <TextBlock Text="Провайдер и промпты" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Height="42" Margin="13,0">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE77B;" Margin="0,0,12,0"/>
+            <TextBlock Text="Профили Stealth Mode" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Height="42" Margin="13,0">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE765;" Margin="0,0,12,0"/>
+            <TextBlock Text="Горячие клавиши" VerticalAlignment="Center"/>
+        </StackPanel>
+        <Border Background="{StaticResource Selected}" CornerRadius="5" Height="40">
+            <StackPanel Orientation="Horizontal">
+                <Border Background="{StaticResource Accent}" CornerRadius="2" Width="3" Height="20"/>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE790;" Margin="10,0,12,0"/>
+                <TextBlock Text="Оформление" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,5,12,12" Padding="23,22">
+        <StackPanel>
+            <TextBlock Text="Оформление" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="27" FontWeight="SemiBold"/>
+            <TextBlock Text="Тема приложения" Style="{StaticResource Title}" Margin="0,25,0,5"/>
+            <TextBlock Text="Цвета всех окон Capt меняются сразу." Foreground="{StaticResource Muted}"/>
+            <Grid Margin="-4,18,-4,0">
+                <RadioButton Style="{StaticResource Choice}" Tag="Как в Windows" HorizontalAlignment="Left">
+                    <Grid>
+                        <Control Template="{StaticResource Sample}" Background="#E5EDF8" BorderBrush="White" Foreground="#324265"/>
+                        <Control Template="{StaticResource Sample}" Background="#242935" BorderBrush="#383F4D" Foreground="#ECF3FF">
+                            <Control.Clip><RectangleGeometry Rect="73,0,73,100"/></Control.Clip>
+                        </Control>
+                    </Grid>
+                </RadioButton>
+                <RadioButton Name="LightChoice" Style="{StaticResource Choice}" Tag="Светлая" HorizontalAlignment="Center">
+                    <Control Template="{StaticResource Sample}" Background="#E5EDF8" BorderBrush="White" Foreground="#324265"/>
+                </RadioButton>
+                <RadioButton Name="DarkChoice" Style="{StaticResource Choice}" Tag="Тёмная" HorizontalAlignment="Right">
+                    <Control Template="{StaticResource Sample}" Background="#242935" BorderBrush="#383F4D" Foreground="#ECF3FF"/>
+                </RadioButton>
+            </Grid>
+            <Border Height="1" Background="{StaticResource Line}" Margin="0,26,0,20"/>
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE946;" Margin="0,3,11,0" VerticalAlignment="Top" Foreground="{StaticResource Accent}"/>
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" LineHeight="21" Text="Тема общая для всех профилей. Цвет и прозрачность текста, которые вы настроили в профиле, сохранятся."/>
+            </DockPanel>
+        </StackPanel>
+    </Border>
+</Grid>

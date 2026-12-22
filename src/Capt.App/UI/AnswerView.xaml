@@ -4,12 +4,22 @@
              x:ClassModifier="internal" ClipToBounds="True">
     <Grid>
     <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+        <DockPanel x:Name="Heading" DockPanel.Dock="Top" Margin="0,0,0,4">
+            <Button x:Name="OpenButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8A7;"
+                    MinHeight="24" MinWidth="28" Margin="2,0,0,0" Click="OnOpen" Visibility="Collapsed"
+                    ToolTip="Открыть ответ в отдельном окне" AutomationProperties.Name="Открыть ответ в отдельном окне" />
+            <Button x:Name="CopyButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8C8;"
+                    MinHeight="24" MinWidth="28" Margin="2,0,0,0" Click="OnCopy"
+                    ToolTip="Скопировать ответ" AutomationProperties.Name="Скопировать ответ"
+                    IsEnabled="{Binding IsIdle}" Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}" />
             <Button DockPanel.Dock="Right" Content="Уточнить…" MinHeight="24" Margin="6,0,0,0" Padding="6,1"
                     x:Name="FollowUpButton" Click="OnFollowUp" ToolTip="Выбрать команду для последнего ответа"
                     Visibility="{Binding CanFollowUp, Converter={StaticResource VisibleWhen}}" />
             <ProgressBar IsIndeterminate="True" Width="40" Height="4" Margin="0,0,10,0"
                          Visibility="{Binding IsSending, Converter={StaticResource VisibleWhen}}" />
+            <TextBlock x:Name="ReadyMark" Style="{StaticResource Glyph}" Text="&#xE930;" FontSize="16"
+                       Foreground="{DynamicResource SuccessBrush}"
+                       Visibility="{Binding IsAnswerComplete, Converter={StaticResource VisibleWhen}}" />
             <TextBlock x:Name="Status" Text="{Binding ResultStatus}" Style="{StaticResource Header}"
                        AutomationProperties.LiveSetting="Polite" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                        VerticalAlignment="Center" ToolTip="{Binding ResultStatus}" />
@@ -46,13 +56,13 @@
                     ToolTip="Выбрать запасную модель для повтора исходного запроса"
                     Visibility="{Binding CanRetryWithFallback, Converter={StaticResource VisibleWhen}}" />
         </WrapPanel>
-        <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}">
-            <WrapPanel Margin="0,4,0,0">
-                <Button x:Name="HintButton" Padding="5,2" MinHeight="24" Content="Читать по строкам" Click="OnHint" Margin="0,0,4,0"
-                        ToolTip="Открыть отдельное окно для чтения" />
-                <Button x:Name="TickerButton" Padding="5,2" MinHeight="24" Content="Бегущая строка" Click="OnTicker" />
-            </WrapPanel>
-        </StackPanel>
+        <WrapPanel x:Name="Actions" DockPanel.Dock="Bottom">
+            <Button x:Name="HintButton" Padding="5,2" MinHeight="24" Content="По строкам" Click="OnHint" Margin="0,4,4,0"
+                    Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}"
+                    ToolTip="Читать ответ по строкам в отдельном окне" />
+            <Button x:Name="TickerButton" Padding="5,2" MinHeight="24" Content="Бегущая строка" Click="OnTicker" Margin="0,4,0,0"
+                    Visibility="{Binding Answer, Converter={StaticResource VisibleWhen}}" />
+        </WrapPanel>
         <TextBox x:Name="Body" Text="{Binding ResultText, Mode=OneWay}" IsReadOnly="True"
                  AutomationProperties.Name="Текст ответа или ошибки" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent"

@@ -43,6 +43,173 @@
             <Setter Property="AutomationProperties.Name" Value="" />
         </Style>
 
+        <Style TargetType="Border" x:Key="Card">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+
+        <!-- For both navigation styles Header is the section title and Tag is its glyph.
+             Sections on the window background. Actions shared by every section sit to the right of the tabs. -->
+        <Style TargetType="TabControl" x:Key="NavigationTabs" BasedOn="{StaticResource {x:Type TabControl}}">
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                        <Setter Property="Margin" Value="0,0,8,0" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TabItem">
+                                    <Grid>
+                                        <Border x:Name="Tab" CornerRadius="4" Padding="7,6" Background="Transparent">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Glyph}" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                <Grid>
+                                                    <!-- Reserves the bold width, so selecting a section does not move the others. -->
+                                                    <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                                               FontWeight="SemiBold" Visibility="Hidden" />
+                                                    <TextBlock x:Name="Title" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border x:Name="Indicator" Height="3" Margin="7,0" CornerRadius="2" VerticalAlignment="Bottom" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel KeyboardNavigation.TabNavigation="Local">
+                            <TabPanel DockPanel.Dock="Top" IsItemsHost="True" Margin="16,8,16,4" HorizontalAlignment="Left"
+                                      KeyboardNavigation.TabIndex="1" />
+                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
+                                              KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Local"
+                                              KeyboardNavigation.DirectionalNavigation="Contained" />
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Section list on the left, the selected page with its title in a card on the right. -->
+        <Style TargetType="TabControl" x:Key="SideNavigation" BasedOn="{StaticResource {x:Type TabControl}}">
+            <Setter Property="TabStripPlacement" Value="Left" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                        <Setter Property="Margin" Value="0,0,0,4" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TabItem">
+                                    <Grid>
+                                        <Border x:Name="Tab" CornerRadius="5" Padding="12,9" Background="Transparent">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Glyph}" FontSize="16" Margin="0,0,12,0"
+                                                           Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                <Grid>
+                                                    <!-- Reserves the bold width, so selecting a section does not move the others. -->
+                                                    <TextBlock Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                                               FontWeight="SemiBold" Visibility="Hidden" />
+                                                    <TextBlock x:Name="Title" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border x:Name="Indicator" Width="3" Height="18" CornerRadius="2" HorizontalAlignment="Left" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                            <Setter TargetName="Tab" Property="TextElement.Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                                            <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="Title" Property="FontWeight" Value="SemiBold" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel KeyboardNavigation.TabNavigation="Local">
+                            <DockPanel DockPanel.Dock="Left" Width="212" Margin="12,16,12,12">
+                                <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Tag}" FontSize="18" FontWeight="SemiBold" Margin="12,0,0,16" />
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Once"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </DockPanel>
+                            <Border Style="{StaticResource Card}" Margin="0,12,12,12" Padding="0,18,0,0">
+                                <DockPanel>
+                                    <TextBlock x:Name="PageTitle" DockPanel.Dock="Top" FontSize="24" FontWeight="SemiBold" Margin="24,0,24,14"
+                                               TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1"
+                                               Text="{Binding SelectedItem.Header, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
+                                                      KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Local"
+                                                      KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </DockPanel>
+                            </Border>
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Low-emphasis action without a frame, for toolbars and icons. -->
+        <Style TargetType="Button" x:Key="QuietButton" BasedOn="{StaticResource ThemedControl}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="MinWidth" Value="30" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SelectionBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="Button" x:Key="IconButton" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
+
+        <Style TargetType="ComboBox" x:Key="QuietComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+
         <Style TargetType="Button" x:Key="LinkButton" BasedOn="{StaticResource ThemedControl}">
             <Setter Property="Foreground" Value="{DynamicResource LinkBrush}" />
             <Setter Property="Cursor" Value="Hand" />

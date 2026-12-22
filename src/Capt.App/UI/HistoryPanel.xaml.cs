@@ -61,12 +61,12 @@ internal partial class HistoryPanel : UserControl
             var entries = RecordingEntry.List(MusicFolder, Live?.ActiveWav);
             Entries.ItemsSource = entries;
             Entries.SelectedItem = entries.Find(r => r.Stem == selected) ?? entries.FirstOrDefault();
-            Empty.Text = "Здесь появятся завершённые записи.";
+            EmptyText.Text = "Здесь появятся завершённые записи.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Entries.ItemsSource = null;
-            Empty.Text = "Не удалось открыть историю. " + ex.Message;
+            EmptyText.Text = "Не удалось открыть историю. " + ex.Message;
         }
         finally { _preferredDocument = null; }
     }

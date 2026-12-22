@@ -4,139 +4,130 @@
                xmlns:ui="clr-namespace:Capt.App.UI"
                x:ClassModifier="internal"
                Title="Capt" Width="1040" Height="680" MinWidth="820" MinHeight="560"
-               WindowStartupLocation="CenterScreen">
-    <TabControl>
-    <TabItem Header="Снимки">
-    <DockPanel>
-        <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}"
-                BorderThickness="0,0,0,1" Padding="20,10">
-            <DockPanel LastChildFill="False">
-                <Button DockPanel.Dock="Left" Click="OnShortcutGuide"
-                        IsEnabled="{Binding IsSelecting, Converter={x:Static ui:Negate.Instance}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE765;" />
-                        <TextBlock Text="Памятка" />
-                    </StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnSettings" x:Name="SettingsButton">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
-                        <TextBlock Text="Настройки" />
-                    </StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="OnCaptureScreen" IsEnabled="{Binding CanCapture}"
-                        ToolTip="Снять основной экран. Глобальный хоткей указан в меню Capt.">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE722;" />
-                        <TextBlock Text="Снять экран" />
-                    </StackPanel>
-                </Button>
-                <Button DockPanel.Dock="Right" Click="OnCaptureRegion" IsEnabled="{Binding CanCapture}"
-                        ToolTip="Выделить область мышью. Глобальный хоткей указан в меню Capt.">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE7A8;" />
-                        <TextBlock Text="Снять область" />
-                    </StackPanel>
-                </Button>
-            </DockPanel>
-        </Border>
+               Background="{DynamicResource PanelBrush}" WindowStartupLocation="CenterScreen">
+    <Grid>
+    <TabControl x:Name="Sections" Style="{StaticResource NavigationTabs}">
+    <TabItem x:Name="SnapshotsTab" Header="Снимки" Tag="&#xE722;">
+    <DockPanel Margin="16,4,16,0">
+        <!-- Buffer state and the two ways to send it -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="4,8,4,10">
+            <TextBlock Style="{StaticResource Glyph}" Text="&#xE77F;" Foreground="{DynamicResource SecondaryTextBrush}" />
+            <TextBlock x:Name="BufferStatus" Style="{StaticResource Caption}" Text="{Binding BufferLabel}" TextWrapping="NoWrap"
+                       VerticalAlignment="Center" Margin="0,0,24,0" />
+            <TextBlock Style="{StaticResource Caption}" Text="{Binding ScreenshotHint}" TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding ScreenshotHint}"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.67*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" MinWidth="312" MaxWidth="480" />
+            </Grid.ColumnDefinitions>
 
-        <!-- Inspector -->
-        <Border DockPanel.Dock="Right" Width="330" Background="{DynamicResource PanelBrush}"
-                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1,0,0,0" Padding="20">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE8BD;" />
-                        <TextBlock Style="{StaticResource Header}" Text="Вопрос к снимку" />
-                    </StackPanel>
-                    <Grid Height="96">
-                        <TextBox x:Name="PromptBox" Text="{Binding Prompt, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                 AutomationProperties.Name="Вопрос к снимку" />
-                        <TextBlock Text="Например, что означает эта ошибка?" Margin="7,5,0,0" IsHitTestVisible="False"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                   Visibility="{Binding Prompt, Converter={StaticResource CollapsedWhen}}" />
-                    </Grid>
-                    <TextBlock x:Name="PromptHint" Style="{StaticResource Caption}" Margin="0,8,0,0" />
-                    <Button Style="{StaticResource AccentButton}" Margin="0,12,0,0" MinHeight="36"
-                            HorizontalContentAlignment="Center" Click="OnSend" IsEnabled="{Binding CanSend}"
-                            x:Name="SendButton">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE724;" />
-                            <TextBlock Text="Отправить" />
+            <!-- Preview -->
+            <Border Style="{StaticResource Card}" Padding="16,14,16,10">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" LastChildFill="False">
+                        <Button x:Name="RegionButton" Click="OnCaptureRegion" IsEnabled="{Binding CanCapture}" MinHeight="34">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE7A8;" />
+                                <TextBlock Text="Снять область" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ScreenButton" Click="OnCaptureScreen" IsEnabled="{Binding CanCapture}" MinHeight="34"
+                                Margin="8,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE7F4;" />
+                                <TextBlock Text="Снять экран" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="ScreenshotSize" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center"
+                                   Text="{Binding Screenshot, Converter={StaticResource ScreenshotSize}}" />
+                    </DockPanel>
+                    <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0" MinHeight="32"
+                          Visibility="{Binding Screenshot, Converter={StaticResource VisibleWhen}}">
+                        <StackPanel x:Name="Browse" Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="PreviousShot" Style="{StaticResource IconButton}" Content="&#xE76B;" Click="OnPreviousScreenshot"
+                                    IsEnabled="{Binding CanBrowseScreenshots}" ToolTip="Предыдущий снимок"
+                                    AutomationProperties.Name="Предыдущий снимок" />
+                            <TextBlock x:Name="Position" Text="{Binding ScreenshotPosition}" VerticalAlignment="Center" Margin="8,0" />
+                            <Button x:Name="NextShot" Style="{StaticResource IconButton}" Content="&#xE76C;" Click="OnNextScreenshot"
+                                    IsEnabled="{Binding CanBrowseScreenshots}" ToolTip="Следующий снимок"
+                                    AutomationProperties.Name="Следующий снимок" />
                         </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource LinkButton}" Margin="0,10,0,0" HorizontalAlignment="Left"
-                            Click="OnSettings" Content="{Binding Provider}" ContentStringFormat="Ввести ключ {0}"
-                            Visibility="{Binding HasKey, Converter={StaticResource CollapsedWhen}}" />
-                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,16" />
-                    <Button Style="{StaticResource LinkButton}" Content="Открыть в отдельном окне"
-                            HorizontalAlignment="Left" Click="OnShowAnswer" Margin="0,0,0,10" />
-                </StackPanel>
+                        <Button x:Name="DiscardButton" Style="{StaticResource QuietButton}" Click="OnDiscardScreenshot"
+                                HorizontalAlignment="Right" ToolTip="Убрать выбранный снимок из буфера"
+                                Visibility="{Binding CanDiscardScreenshot, Converter={StaticResource VisibleWhen}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;" />
+                                <TextBlock Text="Убрать" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Border Background="{DynamicResource PanelBrush}" CornerRadius="6">
+                        <Grid>
+                            <StackPanel x:Name="CapturingPanel" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ProgressBar IsIndeterminate="True" Width="160" Height="4" />
+                                <TextBlock Text="Захват экрана…" Margin="0,10,0,0" HorizontalAlignment="Center" />
+                            </StackPanel>
+                            <Image x:Name="PreviewImage" Stretch="Uniform" Margin="4"
+                                   Source="{Binding Screenshot, Converter={StaticResource JpegImage}}"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   AutomationProperties.Name="Предпросмотр снимка экрана" />
+                            <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE722;" FontSize="36"
+                                           HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                <TextBlock Text="Сделайте первый снимок" FontSize="18" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" Margin="0,12,0,0" />
+                                <TextBlock x:Name="EmptyHint" Style="{StaticResource Caption}" TextAlignment="Center" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </Border>
 
-                <ui:AnswerView x:Name="Result" />
-            </DockPanel>
-        </Border>
-
-        <!-- Preview -->
-        <DockPanel Margin="20">
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE7F4;" />
-                    <TextBlock Style="{StaticResource Header}" Text="Снимок экрана" />
-                </StackPanel>
-                <Border HorizontalAlignment="Right" CornerRadius="10" Padding="8,3" Background="{DynamicResource SubtleBrush}">
-                    <TextBlock FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
-                               Text="{Binding Screenshot, Converter={StaticResource ScreenshotSize}}" />
+            <DockPanel Grid.Column="2">
+                <!-- Question -->
+                <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="16,12,16,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8" MinHeight="28">
+                            <ComboBox x:Name="PromptPicker" DockPanel.Dock="Right" Style="{StaticResource QuietComboBox}"
+                                      MaxWidth="150" Margin="8,0,-6,0" DisplayMemberPath="Name" SelectionChanged="OnPromptSelected"
+                                      AutomationProperties.Name="Системный промпт" />
+                            <TextBlock Style="{StaticResource Header}" FontSize="16" Text="Вопрос к снимку" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Grid Height="76">
+                            <TextBox x:Name="PromptBox" Text="{Binding Prompt, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="8,6"
+                                     AutomationProperties.Name="Вопрос к снимку" />
+                            <TextBlock Text="Например, что означает эта ошибка?" Margin="11,7,0,0" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Visibility="{Binding Prompt, Converter={StaticResource CollapsedWhen}}" />
+                        </Grid>
+                        <TextBlock x:Name="PromptHint" Style="{StaticResource Caption}" Margin="0,8,0,0" />
+                        <Button Style="{StaticResource AccentButton}" Margin="0,10,0,0" MinHeight="36"
+                                Click="OnSend" IsEnabled="{Binding CanSend}" x:Name="SendButton">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE724;" />
+                                <TextBlock Text="Отправить" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource LinkButton}" Margin="0,10,0,0" HorizontalAlignment="Left"
+                                Click="OnSettings" Content="{Binding Provider}" ContentStringFormat="Ввести ключ {0}"
+                                Visibility="{Binding HasKey, Converter={StaticResource CollapsedWhen}}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="16,12">
+                    <ui:AnswerView x:Name="Result" />
                 </Border>
             </DockPanel>
-            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Убрать" Click="OnDiscardScreenshot"
-                            Style="{StaticResource LinkButton}" IsEnabled="{Binding CanDiscardScreenshot}"
-                            ToolTip="Убрать выбранный снимок из буфера" />
-                    <Button DockPanel.Dock="Right" Content="Листать" Click="OnBrowseScreenshots" Margin="0,0,8,0"
-                            Style="{StaticResource LinkButton}" IsEnabled="{Binding CanBrowseScreenshots}" />
-                    <TextBlock Style="{StaticResource Caption}" Text="{Binding BufferLabel}" VerticalAlignment="Center" />
-                </DockPanel>
-                <TextBlock Style="{StaticResource Caption}" Text="{Binding ScreenshotHint}" />
-            </StackPanel>
-            <Border CornerRadius="12" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}"
-                    BorderThickness="1">
-                <Grid>
-                    <StackPanel x:Name="CapturingPanel" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <ProgressBar IsIndeterminate="True" Width="160" Height="4" />
-                        <TextBlock Text="Захват экрана…" Margin="0,10,0,0" HorizontalAlignment="Center" />
-                    </StackPanel>
-                    <Image x:Name="PreviewImage" Margin="12" Stretch="Uniform"
-                           Source="{Binding Screenshot, Converter={StaticResource JpegImage}}"
-                           RenderOptions.BitmapScalingMode="HighQuality"
-                           AutomationProperties.Name="Предпросмотр снимка экрана" />
-                    <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE722;" FontSize="42"
-                                   HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <TextBlock Text="Сделайте первый снимок" FontSize="18" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
-                        <TextBlock Text="Здесь появится предпросмотр снимка." Margin="0,6,0,0"
-                                   HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0"
-                                    IsEnabled="{Binding CanCapture}">
-                            <Button Style="{StaticResource AccentButton}" Content="Снять область" MinHeight="36"
-                                    Padding="16,6" Click="OnCaptureRegion" />
-                            <Button Content="Снять экран" MinHeight="36" Padding="16,6" Margin="8,0,0,0"
-                                    Click="OnCaptureScreen" />
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </DockPanel>
+        </Grid>
     </DockPanel>
     </TabItem>
-    <TabItem x:Name="TranscriptionTab" Header="Расшифровка">
-        <DockPanel>
-            <DockPanel DockPanel.Dock="Bottom" Margin="20,0,20,12">
+    <TabItem x:Name="TranscriptionTab" Header="Расшифровка" Tag="&#xE720;">
+        <DockPanel Margin="16,4,16,0">
+            <DockPanel DockPanel.Dock="Bottom" Margin="4,10,0,12">
                 <Button x:Name="SendTranscriptButton" DockPanel.Dock="Right" Click="OnSendTranscript" Style="{StaticResource AccentButton}"
                         Content="Отправить буфер" ToolTip="Команда отправляет снимки и тексты из буфера вместе с новыми фразами до нажатия. После остановки добавляется остаток расшифровки." />
                 <Button DockPanel.Dock="Right" Content="Отменить запрос" Click="OnCancelAnalysis" Margin="0,0,8,0"
@@ -156,11 +147,29 @@
             <ui:TranscriptionPanel x:Name="Transcription" />
         </DockPanel>
     </TabItem>
-    <TabItem x:Name="BufferTab" Header="Буфер">
+    <TabItem x:Name="BufferTab" Header="Буфер" Tag="&#xE77F;">
         <ui:BufferPanel x:Name="Attachments" />
     </TabItem>
-    <TabItem x:Name="HistoryTab" Header="История">
+    <TabItem x:Name="HistoryTab" Header="История" Tag="&#xE81C;">
         <ui:HistoryPanel x:Name="History" />
     </TabItem>
     </TabControl>
+    <!-- Declared after the tabs so that Tab reaches the sections first. -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,16,0">
+        <Button x:Name="GuideButton" Style="{StaticResource QuietButton}" Click="OnShortcutGuide"
+                IsEnabled="{Binding IsSelecting, Converter={x:Static ui:Negate.Instance}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Glyph}" Text="&#xE765;" />
+                <TextBlock Text="Памятка" />
+            </StackPanel>
+        </Button>
+        <Border Width="1" Height="18" Background="{DynamicResource DividerBrush}" Margin="6,0" />
+        <Button x:Name="SettingsButton" Style="{StaticResource QuietButton}" Click="OnSettings">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
+                <TextBlock Text="Настройки" />
+            </StackPanel>
+        </Button>
+    </StackPanel>
+    </Grid>
 </ui:CaptWindow>

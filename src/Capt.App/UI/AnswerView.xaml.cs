@@ -18,6 +18,17 @@ internal partial class AnswerView : UserControl
         IsVisibleChanged += (_, _) => { if (!IsVisible) Reader?.Close(); };
     }
 
+    /// <summary>Card inside the workspace: more room below the text, and a way to open the separate window.</summary>
+    internal void Embed()
+    {
+        OpenButton.Visibility = Visibility.Visible;
+        Heading.Children.Remove(FollowUpButton);
+        Heading.Margin = new Thickness(0, 0, 0, 10);
+        FollowUpButton.Margin = new Thickness(0, 4, 4, 0);
+        Actions.Children.Insert(0, FollowUpButton);
+        Actions.Margin = new Thickness(0, 6, 0, 0);
+    }
+
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         // A growing answer keeps the reader's scroll position. A new answer starts from the top.
@@ -42,6 +53,10 @@ internal partial class AnswerView : UserControl
     }
 
     private void OnFollowUp(object sender, RoutedEventArgs e) => Commands?.Perform(CaptAction.PickFollowUp);
+
+    private void OnCopy(object sender, RoutedEventArgs e) => Commands?.Perform(CaptAction.CopyAnswer);
+
+    private void OnOpen(object sender, RoutedEventArgs e) => Commands?.ShowAnswerWindow();
 
     private void OnTicker(object sender, RoutedEventArgs e) => Ticker.Open();
 

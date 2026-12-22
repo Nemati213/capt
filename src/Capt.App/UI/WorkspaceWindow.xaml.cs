@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Data;
 using Capt.App.Audio;
 using Capt.Core;
@@ -12,6 +13,7 @@ internal partial class WorkspaceWindow : CaptWindow
     private readonly CaptureSession _session;
     private readonly ICaptCommands _commands;
     private readonly RecordingSession _recording;
+    private bool _loadingPrompts;
 
     public WorkspaceWindow(CaptureSession session, ICaptCommands commands, ISettingsStore settings, TickerPresenter ticker,
                            RecordingSession recording)
@@ -21,6 +23,7 @@ internal partial class WorkspaceWindow : CaptWindow
         InitializeComponent();
         Result.Ticker = ticker;
         Result.Commands = commands;
+        Result.Embed();
         _recording = recording;
         Transcription.Attach(recording);
         Attachments.Attach(session, recording, commands, settings);
@@ -28,6 +31,7 @@ internal partial class WorkspaceWindow : CaptWindow
         History.OpenAnswer = commands.ShowAnswerWindow;
         DataContext = session;
         RefreshShortcuts();
+        RefreshPrompts();
         WindowPlacement.Attach(this, "CaptWorkspace", settings);
 
         session.PropertyChanged += OnSessionChanged;
@@ -39,16 +43,36 @@ internal partial class WorkspaceWindow : CaptWindow
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(CaptureSession.ScreenshotHint)) RefreshShortcuts();
+        if (e.PropertyName is nameof(CaptureSession.SystemPrompts) or nameof(CaptureSession.ActiveSystemPrompt)) RefreshPrompts();
         Refresh();
     }
 
     private void RefreshShortcuts()
     {
         SettingsButton.ToolTip = $"Настройки Capt · {_session.ShortcutOrTitle(CaptAction.Settings)}";
+        RegionButton.ToolTip = $"Выделить область мышью · {_session.ShortcutOrTitle(CaptAction.CaptureRegion)}";
+        ScreenButton.ToolTip = $"Снять основной экран · {_session.ShortcutOrTitle(CaptAction.CaptureScreen)}";
+        EmptyHint.Text = $"Область — {_session.ShortcutOrTitle(CaptAction.CaptureRegion)}, " +
+            $"весь экран — {_session.ShortcutOrTitle(CaptAction.CaptureScreen)}";
         SendButton.ToolTip = $"Отправить снимок · {_session.ShortcutOrTitle(CaptAction.Send)}";
         SendTranscriptButton.ToolTip = $"{_session.ShortcutOrTitle(CaptAction.SendTranscript)} · Снимки, тексты и новые фразы до нажатия. " +
             "После остановки добавляется остаток расшифровки.";
         Transcription.RecordingShortcut = _session.ShortcutOrTitle(CaptAction.ToggleRecording);
+    }
+
+    private void RefreshPrompts()
+    {
+        _loadingPrompts = true;
+        PromptPicker.ItemsSource = _session.SystemPrompts.Prepend(SettingsWindow.NoPrompt).ToArray();
+        PromptPicker.SelectedItem = _session.ActiveSystemPrompt ?? SettingsWindow.NoPrompt;
+        PromptPicker.Visibility = Show(_session.SystemPrompts.Count > 0);
+        _loadingPrompts = false;
+    }
+
+    private void OnPromptSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingPrompts || PromptPicker.SelectedItem is not SystemPrompt prompt) return;
+        _session.SelectSystemPrompt(prompt == SettingsWindow.NoPrompt ? null : prompt.Id);
     }
 
     private void RefreshTranscriptButton() =>
@@ -66,6 +90,8 @@ internal partial class WorkspaceWindow : CaptWindow
         CapturingPanel.Visibility = Show(capturing);
         PreviewImage.Visibility = Show(!capturing && _session.Screenshot is not null);
         EmptyPanel.Visibility = Show(!capturing && _session.Screenshot is null);
+        ScreenshotSize.Visibility = Show(_session.Screenshot is not null);
+        Browse.Visibility = Show(_session.ScreenshotPosition is not null || _session.CanBrowseScreenshots);
     }
 
     private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -77,7 +103,8 @@ internal partial class WorkspaceWindow : CaptWindow
     private void OnCaptureScreen(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.CaptureScreen);
     private void OnSend(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.Send);
     private void OnDiscardScreenshot(object sender, RoutedEventArgs e) => _session.DiscardScreenshot();
-    private void OnBrowseScreenshots(object sender, RoutedEventArgs e) => _session.BrowseScreenshots();
+    private void OnPreviousScreenshot(object sender, RoutedEventArgs e) => _session.BrowseScreenshots();
+    private void OnNextScreenshot(object sender, RoutedEventArgs e) => _session.BrowseScreenshots(forward: true);
     private void OnSendTranscript(object sender, RoutedEventArgs e) => _commands.Perform(CaptAction.SendTranscript);
     private void OnCancelAnalysis(object sender, RoutedEventArgs e) => _session.CancelAnalysis();
 }

@@ -27,7 +27,7 @@ internal partial class TranscriptionPanel : UserControl
         set
         {
             _recordingShortcut = value;
-            RecordButton.ToolTip = _session.CanToggle ? value : null;
+            Refresh();
         }
     }
 
@@ -37,6 +37,12 @@ internal partial class TranscriptionPanel : UserControl
         RecordButton.IsEnabled = _session.CanExecute;
         RecordButton.Content = _session.CommandTitle;
         RecordButton.ToolTip = _session.CanToggle ? _recordingShortcut : null;
+        var recording = _session.Phase == RecordingPhase.Recording;
+        RecordingMark.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTitle.Text = recording ? "Жду первую фразу" : "Здесь появится текст речи";
+        EmptyHint.Text = recording ? "Текст появится после первой паузы в речи."
+            : "Выберите приложение, в котором идёт звук, и начните запись" +
+              (_recordingShortcut is null ? "." : $" · {_recordingShortcut}");
     }
 
     private void UpdateText(string? addition)
@@ -47,6 +53,7 @@ internal partial class TranscriptionPanel : UserControl
             Transcript.AppendText(addition);
             Transcript.ScrollToEnd();
         }
+        Empty.Visibility = Transcript.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OnRecord(object sender, RoutedEventArgs e) => await _session.ExecuteAsync();

@@ -8,7 +8,7 @@ namespace Capt.App.UI;
 
 internal partial class SettingsWindow : CaptWindow
 {
-    private static readonly SystemPrompt NoPrompt = new() { Id = Guid.Empty, Name = "Без системного промпта" };
+    internal static readonly SystemPrompt NoPrompt = new() { Id = Guid.Empty, Name = "Без системного промпта" };
 
     private readonly CaptureSession _session;
     private readonly ISettingsStore _settings;

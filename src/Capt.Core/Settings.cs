@@ -6,6 +6,8 @@ namespace Capt.Core;
 /// <summary>How Capt reports the result of a keyboard command.</summary>
 public enum CommandFeedback { Notification, Taskbar, ErrorsOnly, Off }
 
+public enum AppTheme { System, Light, Dark }
+
 public sealed class SystemPrompt
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -27,6 +29,7 @@ public sealed class SystemPromptPreferences
 /// </summary>
 public sealed class AppSettings
 {
+    public AppTheme Theme { get; set; } = AppTheme.System;
     public string? OpenRouterModel { get; set; }
     public ApiProvider Provider { get; set; } = ApiProvider.OpenRouter;
     public string? GeminiModel { get; set; }
@@ -81,6 +84,12 @@ public interface ISettingsStore
     /// <summary>Applies the change and writes it to disk.</summary>
     void Update(Action<AppSettings> change);
 
+    bool TrySaveTheme(AppTheme theme)
+    {
+        Update(settings => settings.Theme = theme);
+        return true;
+    }
+
     bool TrySaveShortcuts(ShortcutMap map)
     {
         Update(settings => settings.Shortcuts = map);
@@ -124,6 +133,15 @@ public sealed class JsonSettingsStore : ISettingsStore
         return false;
     }
 
+    public bool TrySaveTheme(AppTheme theme)
+    {
+        var previous = Current.Theme;
+        Current.Theme = theme;
+        if (Write()) return true;
+        Current.Theme = previous;
+        return false;
+    }
+
     private static AppSettings Read(string path)
     {
         try
@@ -134,6 +152,7 @@ public sealed class JsonSettingsStore : ISettingsStore
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return new();
             var settings = root.Deserialize<AppSettings>(JsonOptions)!;
+            if (!Enum.IsDefined(settings.Theme)) settings.Theme = AppTheme.System;
             // Recreate collections so a damaged file cannot leave nulls or a case-sensitive dictionary behind.
             settings.Shortcuts ??= new();
             if (settings.CommandFeedback == CommandFeedback.Taskbar || !Enum.IsDefined(settings.CommandFeedback)) settings.CommandFeedback = CommandFeedback.Notification;

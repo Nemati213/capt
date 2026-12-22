@@ -322,7 +322,7 @@ public sealed partial class CaptureSession : ObservableObject
     {
         ScreenshotAnalysis image => $"Повторить анализ снимка · {image.Provider}",
         BufferAnalysis buffer => $"Повторить запрос · снимки {buffer.Images.Count} · тексты " +
-            $"{buffer.Saved.Count + (buffer.Fragment is null ? 0 : 1)} · {buffer.Provider}",
+            $"{buffer.TextCount} · {buffer.Provider}",
         TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
         FollowUpAnalysis turn => $"Повторить уточнение · {turn.Provider}",
         _ => null

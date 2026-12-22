@@ -256,6 +256,11 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 _outputs.ToggleLive();
                 Report(feedback, _outputs.Live != TextDestination.Hidden ? "Расшифровка показана" : "Расшифровка скрыта. Запись продолжается");
                 break;
+            case CaptAction.AttachClipboardText:
+                var error = ReadClipboardAttachment(_session, Clipboard.GetText);
+                if (error is not null) Report(feedback, error, error: true);
+                else Report(feedback, $"Текст добавлен · {_session.BufferLabel}");
+                break;
             case CaptAction.RemoveLastAttachment:
                 if (_session.DiscardLast()) Report(feedback, $"Вложение убрано · {_session.BufferLabel}");
                 break;
@@ -361,6 +366,20 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (_recording.CanExcludePending && _recording.CurrentRecording is { } entry) _recording.ExcludeFinal(entry);
         _session.ClearBuffer();
         return true;
+    }
+
+    internal static string? ReadClipboardAttachment(CaptureSession session, Func<string> read)
+    {
+        try
+        {
+            var text = read();
+            if (string.IsNullOrWhiteSpace(text)) return "В буфере обмена нет текста.";
+            return session.AttachClipboardText(text) ? null : "Не удалось добавить текст. Повторите позже.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            return "Буфер обмена занят другой программой. Повторите позже.";
+        }
     }
 
     private bool CopyAnswer() => CopyableAnswer is { } text && CopyText(text, WindowPrivacy.Current.Enabled);

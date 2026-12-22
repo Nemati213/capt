@@ -34,7 +34,8 @@ public enum CaptAction
     SlowerTicker,
     FasterTicker,
     PickFollowUp,
-    ResetFollowUp
+    ResetFollowUp,
+    AttachClipboardText
 }
 
 public static class CaptActions
@@ -58,6 +59,7 @@ public static class CaptActions
         CaptAction.ToggleStealth => "Stealth Mode",
         CaptAction.Quit => "Завершить Capt",
         CaptAction.ToggleLiveTranscript => "Показать или скрыть расшифровку",
+        CaptAction.AttachClipboardText => "Добавить текст из буфера обмена",
         CaptAction.RemoveLastAttachment => "Убрать последнее вложение",
         CaptAction.ClearBuffer => "Очистить буфер…",
         CaptAction.CancelRequest => "Отменить запрос к ИИ",
@@ -102,6 +104,7 @@ public static class CaptActions
             CaptAction.SaveKey => session.CanSaveKey,
             CaptAction.ToggleStealth => session.CanToggleStealth,
             CaptAction.ToggleLiveTranscript => session.IsStealthEnabled,
+            CaptAction.AttachClipboardText => session.CanAttachClipboardText,
             CaptAction.RemoveLastAttachment => session.LastAttachment is not null,
             CaptAction.ClearBuffer => session.CanClearBuffer,
             CaptAction.CancelRequest => session.CanCancelAnalysis,
@@ -141,6 +144,7 @@ public static class CaptActions
                 "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
             CaptAction.Send => "Снимок уже отправлен или ключ провайдера не задан.",
             CaptAction.SendTranscript => "Нечего отправлять: буфер пуст и новых фраз нет.",
+            CaptAction.AttachClipboardText => "Дождитесь окончания захвата.",
             CaptAction.RemoveLastAttachment => "В буфере нет вложений, которые можно убрать.",
             CaptAction.ClearBuffer => "Буфер уже пуст.",
             CaptAction.CancelRequest => "Нет активного запроса к ИИ.",

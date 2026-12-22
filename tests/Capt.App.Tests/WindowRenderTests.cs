@@ -251,6 +251,18 @@ public class WindowRenderTests
             Assert.Contains("кратчайший путь", panel.TextPreview.Text);
             panel.Remove.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert.Empty(session.Buffer.Transcripts);
+            Assert.Contains("Ctrl+Alt+I", panel.EmptyHint.Text);
+            Assert.NotNull(AppController.ReadClipboardAttachment(session, () => ""));
+            Assert.DoesNotContain("private", AppController.ReadClipboardAttachment(session,
+                () => throw new System.Runtime.InteropServices.COMException("private"))!);
+            Assert.Equal(2, panel.Items.Items.Count);
+            const string text = "  display: grid;";
+            Assert.Null(AppController.ReadClipboardAttachment(session, () => text));
+            panel.Items.SelectedIndex = 2;
+            Assert.Contains("буфера обмена", panel.Title.Text);
+            Assert.Equal(text, panel.TextPreview.Text);
+            panel.Remove.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert.Empty(session.Buffer.Texts);
             Assert.Equal(2, panel.Items.Items.Count);
             panel.Clear.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert.True(session.HasAttachments);

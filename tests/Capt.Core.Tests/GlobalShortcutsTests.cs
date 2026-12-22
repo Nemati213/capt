@@ -506,9 +506,10 @@ public class GlobalShortcutsTests
             Tap(new(ShortcutKey.C));
             Tap(new(ShortcutKey.W));
             Tap(new(ShortcutKey.W, shift));
+            Tap(new(ShortcutKey.I));
             Assert.Equal([CaptAction.RetryRequest, CaptAction.RemoveLastAttachment, CaptAction.ClearBuffer,
                 CaptAction.PickSource, CaptAction.PickProfile, CaptAction.PickInstruction, CaptAction.CancelRequest,
-                CaptAction.CopyAnswer, CaptAction.PickFollowUp, CaptAction.ResetFollowUp], rig.Actions);
+                CaptAction.CopyAnswer, CaptAction.PickFollowUp, CaptAction.ResetFollowUp, CaptAction.AttachClipboardText], rig.Actions);
         }
         Assert.Equal("Ctrl+Alt+N", rig.Shortcuts.ShortcutFor(CaptAction.ToggleLiveTranscript));
         rig.Actions.Clear();
@@ -527,13 +528,13 @@ public class GlobalShortcutsTests
         rig.Start(false);
         var map = new ShortcutMap
         {
-            [ShortcutCommand.For(CaptAction.Settings)] = new(ShortcutKey.I),
+            [ShortcutCommand.For(CaptAction.Settings)] = new(ShortcutKey.F8),
             [ShortcutCommand.For(StealthKey.Answer)] = new(ShortcutKey.F6, HotkeyModifiers.Ctrl)
         };
         Assert.Null(rig.Shortcuts.TryApply(map, new MemorySettingsStore()));
-        rig.Tap(ShortcutKey.I);
+        rig.Tap(ShortcutKey.F8);
         rig.Shortcuts.SetStealthEnabled(true);
-        Assert.False(rig.Platform.Has(ShortcutKey.I));
+        Assert.False(rig.Platform.Has(ShortcutKey.F8));
         Assert.False(rig.Platform.Has(ShortcutKey.Comma));
         var id = rig.Platform.Registered.Single(pair => pair.Value.Key == ShortcutKey.F6).Key;
         rig.Shortcuts.Handle(id, true);

@@ -2,24 +2,28 @@ namespace Capt.Core;
 
 public readonly record struct SpeechInterval(double Start, double End);
 public sealed record SpeechFragment(string Text, SpeechInterval? Interval = null);
+public abstract record BufferedText(string Text);
+public sealed record ClipboardAttachment(string Text) : BufferedText(Text);
 public sealed record BufferedTranscript(RecordingEntry Recording, string Text, bool IsFinal = true,
-    SpeechInterval? Interval = null);
+    SpeechInterval? Interval = null) : BufferedText(Text);
 
 /// <summary>Manual attachments only. Contents are never serialized with profile settings.</summary>
 public sealed class RequestBuffer
 {
     private readonly List<Screenshot> _images = [];
-    private readonly List<BufferedTranscript> _texts = [];
+    private readonly List<BufferedText> _texts = [];
     // Arrival order across both lists. Restored attachments go before everything still in the buffer.
     private readonly Dictionary<object, long> _order = new(ReferenceEqualityComparer.Instance);
     private long _next, _first;
     public IReadOnlyList<Screenshot> Screenshots { get; }
-    public IReadOnlyList<BufferedTranscript> Transcripts { get; }
+    public IReadOnlyList<BufferedText> Texts { get; }
+    public IReadOnlyList<BufferedTranscript> Transcripts => _texts.OfType<BufferedTranscript>().ToArray();
+    internal long OrderOf(object item) => _order[item];
 
     internal RequestBuffer()
     {
         Screenshots = _images.AsReadOnly();
-        Transcripts = _texts.AsReadOnly();
+        Texts = _texts.AsReadOnly();
     }
 
     internal void Add(Screenshot image)
@@ -28,7 +32,7 @@ public sealed class RequestBuffer
         _order[image] = ++_next;
     }
 
-    internal void Add(BufferedTranscript text)
+    internal void Add(BufferedText text)
     {
         _texts.Add(text);
         _order[text] = ++_next;
@@ -41,7 +45,7 @@ public sealed class RequestBuffer
         return true;
     }
 
-    internal bool Remove(BufferedTranscript text)
+    internal bool Remove(BufferedText text)
     {
         // Equal words from the same recording can belong to distinct attachments.
         var index = _texts.FindIndex(t => ReferenceEquals(t, text));
@@ -53,18 +57,23 @@ public sealed class RequestBuffer
 
     internal void Restore(BufferAnalysis request, RecordingEntry? removed)
     {
-        var images = request.Images.Where(image => !_images.Contains(image)).ToList();
-        var saved = request.Saved.Where(t => t.Recording.Stem != removed?.Stem).ToList();
+        // Keep the original order across screenshots, speech and clipboard text for "remove last".
+        var restored = request.ArrivalOrder.Where(item => item switch
+        {
+            Screenshot image => !_images.Contains(image),
+            BufferedTranscript speech => speech.Recording.Stem != removed?.Stem,
+            _ => true
+        }).ToList();
         if (request.Fragment is { } fragment && fragment.Recording.Stem != removed?.Stem)
-            saved.Add(fragment);
-        _images.InsertRange(0, images);
-        _texts.InsertRange(0, saved);
-        foreach (var item in Enumerable.Reverse<object>([.. images, .. saved])) _order[item] = --_first;
+            restored.Add(fragment);
+        _images.InsertRange(0, restored.OfType<Screenshot>());
+        _texts.InsertRange(0, restored.OfType<BufferedText>());
+        for (var i = restored.Count - 1; i >= 0; i--) _order[restored[i]] = --_first;
     }
 
     internal bool Remove(RecordingEntry entry, bool finalOnly)
     {
-        var removed = _texts.Where(t => (!finalOnly || t.IsFinal) &&
+        var removed = _texts.OfType<BufferedTranscript>().Where(t => (!finalOnly || t.IsFinal) &&
             string.Equals(t.Recording.Stem, entry.Stem, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var text in removed) Remove(text);
         return removed.Count > 0;
@@ -92,8 +101,11 @@ public sealed partial class CaptureSession
     }
 
     public bool AutoSendScreenshots => _settings.Current.ActiveProfile.AutoSendScreenshots;
+    private bool Available(BufferedText text) =>
+        text is not BufferedTranscript { IsFinal: true } final || !HasFinalAnalysis(final.Recording);
+
     public bool HasAttachments => Buffer.Screenshots.Any(s => !ImageSubmitted(s)) ||
-        Buffer.Transcripts.Any(t => !t.IsFinal || !HasFinalAnalysis(t.Recording));
+        Buffer.Texts.Any(Available);
 
     public Task FlushAsync(TranscriptTarget target, Action onStarting, RecordingEntry? entry = null,
                           Task<SpeechFragment>? pending = null, bool final = false)
@@ -101,11 +113,11 @@ public sealed partial class CaptureSession
         if (!CanQueueText) return Task.CompletedTask;
         var buffer = Buffer;
         var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
-        var texts = buffer.Transcripts.Where(t => !t.IsFinal || !HasFinalAnalysis(t.Recording)).ToArray();
+        var texts = buffer.Texts.Where(Available).ToArray();
         if (images.Length == 0 && texts.Length == 0 &&
             (pending is null || pending.IsCompletedSuccessfully && string.IsNullOrWhiteSpace(pending.Result.Text)))
             return Task.CompletedTask;
-        var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, entry, pending, final,
+        var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, buffer.OrderOf, entry, pending, final,
             target, ManualTarget, Prompt, ActiveSystemPrompt?.Text);
         // Transfer ownership synchronously, before any provider or UI callback can start a new capture.
         foreach (var image in images) buffer.Remove(image);
@@ -128,7 +140,7 @@ public sealed partial class CaptureSession
     }
     public bool ScreenshotBufferFull => Buffer.Screenshots.Count >= _settings.Current.ActiveProfile.ScreenshotLimit;
     public string BufferLabel => $"Снимки {Buffer.Screenshots.Count}/{_settings.Current.ActiveProfile.ScreenshotLimit}" +
-        $" · Тексты {Buffer.Transcripts.Count}" +
+        $" · Тексты {Buffer.Texts.Count}" +
         (!AutoSendScreenshots && ScreenshotBufferFull ? " · Лимит снимков исчерпан" : "");
     public string ScreenshotHint => AutoSendScreenshots
         ? $"Новые снимки сразу отправляются в {Provider}."
@@ -143,18 +155,18 @@ public sealed partial class CaptureSession
     public bool CanDiscardScreenshot => Screenshot is { } image && CanDiscard(image);
     public bool CanDiscard(Screenshot image) => !_stopping && _captureActivity is null &&
         Buffer.Screenshots.Contains(image) && !ImageSubmitted(image);
-    public bool CanDiscard(BufferedTranscript text) => !_stopping && _captureActivity is null &&
-        Buffer.Transcripts.Any(t => ReferenceEquals(t, text)) && (!text.IsFinal || !HasFinalAnalysis(text.Recording));
+    public bool CanDiscard(BufferedText text) => !_stopping && _captureActivity is null &&
+        Buffer.Texts.Any(t => ReferenceEquals(t, text)) && Available(text);
 
     public void Discard(Screenshot image)
     {
         if (CanDiscard(image)) RemoveBufferedScreenshot(image, discard: true);
     }
 
-    public void Discard(BufferedTranscript text)
+    public void Discard(BufferedText text)
     {
         if (!CanDiscard(text) || !Buffer.Remove(text)) return;
-        if (text.IsFinal) FinalDiscarded?.Invoke(text.Recording);
+        if (text is BufferedTranscript { IsFinal: true } final) FinalDiscarded?.Invoke(final.Recording);
         RaiseBuffer();
     }
 
@@ -162,7 +174,7 @@ public sealed partial class CaptureSession
     public object? LastAttachment => Buffer.Latest(item => item switch
     {
         Screenshot image => CanDiscard(image),
-        BufferedTranscript text => CanDiscard(text),
+        BufferedText text => CanDiscard(text),
         _ => false
     });
 
@@ -171,7 +183,7 @@ public sealed partial class CaptureSession
         switch (LastAttachment)
         {
             case Screenshot image: Discard(image); return true;
-            case BufferedTranscript text: Discard(text); return true;
+            case BufferedText text: Discard(text); return true;
             default: return false;
         }
     }
@@ -183,12 +195,12 @@ public sealed partial class CaptureSession
         if (_stopping || _captureActivity is not null) return;
         var buffer = Buffer;
         var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
-        var texts = buffer.Transcripts.Where(t => !t.IsFinal || !HasFinalAnalysis(t.Recording)).ToArray();
+        var texts = buffer.Texts.Where(Available).ToArray();
         foreach (var image in images) buffer.Remove(image);
         foreach (var text in texts) buffer.Remove(text);
         if (Screenshot is { } preview && images.Contains(preview)) Screenshot = buffer.Screenshots.LastOrDefault();
         if (_retry?.Source is AnalysisSource.Screen retry && images.Contains(retry.Image)) ForgetRetry();
-        foreach (var text in texts.Where(t => t.IsFinal)) FinalDiscarded?.Invoke(text.Recording);
+        foreach (var text in texts.OfType<BufferedTranscript>().Where(t => t.IsFinal)) FinalDiscarded?.Invoke(text.Recording);
         RaiseBuffer();
     }
 
@@ -230,6 +242,16 @@ public sealed partial class CaptureSession
         Raise(nameof(CanSend));
         Raise(nameof(CanDiscardScreenshot));
         Raise(nameof(CanBrowseScreenshots));
+    }
+
+    public bool CanAttachClipboardText => !_stopping && _captureActivity is null;
+
+    public bool AttachClipboardText(string text)
+    {
+        if (!CanAttachClipboardText || string.IsNullOrWhiteSpace(text)) return false;
+        Buffer.Add(new ClipboardAttachment(text));
+        RaiseBuffer();
+        return true;
     }
 
     public void BufferTranscript(BufferedTranscript transcript)

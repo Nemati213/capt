@@ -68,7 +68,7 @@
                                         <TextBlock Text="&#xE8A5;" FontFamily="{StaticResource IconFont}" FontSize="20"
                                                    Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"
-                                                   Visibility="{Binding Transcript, Converter={StaticResource VisibleWhen}}" />
+                                                   Visibility="{Binding Text, Converter={StaticResource VisibleWhen}}" />
                                     </Grid>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
@@ -86,7 +86,7 @@
                                Foreground="{StaticResource SecondaryTextBrush}" />
                     <TextBlock Text="Буфер пуст" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center" Margin="0,12,0,6" />
                     <TextBlock Style="{StaticResource Caption}" TextAlignment="Center"
-                               Text="Здесь появятся снимки и расшифровки с выключенной автоотправкой. Во время записи команда «Отправить буфер» добавит к запросу новые фразы." />
+                               x:Name="EmptyHint" />
                 </StackPanel>
             </Border>
             <DockPanel Grid.Column="1" x:Name="Details" Margin="18,14,18,12" Visibility="Collapsed">

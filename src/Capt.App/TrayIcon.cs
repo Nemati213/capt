@@ -108,6 +108,7 @@ internal sealed class TrayIcon : IDisposable
             if (action == CaptAction.Send)
             {
                 _menu.Items.Add(_bufferStatus);
+                _menu.Items.Add(Command(CaptAction.AttachClipboardText, perform));
                 _menu.Items.Add(Command(CaptAction.RemoveLastAttachment, perform));
                 _menu.Items.Add(Command(CaptAction.ClearBuffer, perform));
             }

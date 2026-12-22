@@ -62,6 +62,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     ($"{Label(CaptAction.SlowerTicker)} / {Label(CaptAction.FasterTicker)}", "Замедлить / ускорить бегущую строку."));
 
         Section("Буфер и запросы", "",
+                (Label(CaptAction.AttachClipboardText), "Добавить текст из буфера обмена Windows к вложениям профиля без отправки."),
                 (Label(CaptAction.RemoveLastAttachment), "Убрать из буфера последний снимок или текст, ещё не назначенный запросу."),
                 (Label(CaptAction.ClearBuffer), "Очистить буфер активного профиля после подтверждения. WAV, TXT, история и назначенные запросы сохранятся."),
                 (Label(CaptAction.CancelRequest), "Отменить текущий запрос к ИИ. Запись и следующие запросы в очереди продолжатся."),

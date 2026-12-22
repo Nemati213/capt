@@ -8,9 +8,9 @@ namespace Capt.App.UI;
 
 internal partial class BufferPanel : UserControl
 {
-    private sealed record Row(string Title, string Detail, Screenshot? Image = null, BufferedTranscript? Transcript = null)
+    private sealed record Row(string Title, string Detail, Screenshot? Image = null, BufferedText? Text = null)
     {
-        public object Attachment => (object?)Image ?? Transcript!;
+        public object Attachment => (object?)Image ?? Text!;
     }
 
     private CaptureSession _session = null!;
@@ -66,8 +66,10 @@ internal partial class BufferPanel : UserControl
         Profile.Text = $"Буфер · {_settings.Current.ActiveProfile.Name}";
         var buffer = _session.Buffer;
         var rows = buffer.Screenshots.Select((s, i) => new Row($"Снимок {i + 1}", $"{s.Width} × {s.Height}", Image: s))
-            .Concat(buffer.Transcripts.Select(t => new Row(t.IsFinal ? "Расшифровка" : "Фрагмент речи",
-                t.Interval is { } range ? Interval(range) : t.Recording.Date.ToString("dd.MM · HH:mm:ss"), Transcript: t)))
+            .Concat(buffer.Texts.Select(text => text is BufferedTranscript t
+                ? new Row(t.IsFinal ? "Расшифровка" : "Фрагмент речи",
+                    t.Interval is { } range ? Interval(range) : t.Recording.Date.ToString("dd.MM · HH:mm:ss"), Text: t)
+                : new Row("Из буфера обмена", $"Знаков {text.Text.Length:N0}", Text: text)))
             .ToList();
         var previous = (Items.SelectedItem as Row)?.Attachment;
         var index = Items.SelectedIndex;
@@ -86,12 +88,12 @@ internal partial class BufferPanel : UserControl
             TextPreview.Clear();
             return;
         }
-        Title.Text = row.Transcript is { } t ? $"{row.Title} · {t.Recording.Title}" : row.Title;
-        Description.Text = row.Transcript is { } text
+        Title.Text = row.Text is BufferedTranscript t ? $"{row.Title} · {t.Recording.Title}" : row.Title;
+        Description.Text = row.Text is BufferedTranscript text
             ? (text.Interval is null ? "" : row.Detail + " · ") + $"Знаков {text.Text.Length:N0}"
             : row.Detail;
-        TextPreview.Visibility = Show(row.Transcript is not null);
-        TextPreview.Text = row.Transcript?.Text ?? "";
+        TextPreview.Visibility = Show(row.Text is not null);
+        TextPreview.Text = row.Text?.Text ?? "";
         TextPreview.ScrollToHome();
         RefreshActions();
     }
@@ -100,10 +102,11 @@ internal partial class BufferPanel : UserControl
     {
         if (Items.SelectedItem is Row row)
         {
-            Remove.IsEnabled = row.Image is { } image ? _session.CanDiscard(image) : _session.CanDiscard(row.Transcript!);
+            Remove.IsEnabled = row.Image is { } image ? _session.CanDiscard(image) : _session.CanDiscard(row.Text!);
             Hint.Text = _session.IsCapturing || _session.IsSelecting ? "Дождитесь окончания захвата."
                 : !Remove.IsEnabled ? "Вложение уже назначено запросу."
                 : row.Image is not null ? "Снимок хранится только в памяти. После удаления его нельзя восстановить."
+                : row.Text is ClipboardAttachment ? "Удаление вложения не изменит буфер обмена Windows."
                 : "Если убрать текст из буфера, запись и расшифровка останутся в истории.";
         }
         Clear.IsEnabled = !_session.IsCapturing && !_session.IsSelecting &&
@@ -124,6 +127,8 @@ internal partial class BufferPanel : UserControl
         Exclude.Visibility = Show(_recording.CanExcludePending);
         var interval = _recording.CurrentInterval is { } live ? " · " + Interval(live) : "";
         var shortcut = _session.ShortcutOrTitle(CaptAction.SendTranscript);
+        EmptyHint.Text = "Сделайте снимок без автоотправки или добавьте текст из буфера обмена Windows " +
+            $"({_session.ShortcutOrTitle(CaptAction.AttachClipboardText)}). Во время записи {shortcut} добавит новые фразы.";
         Send.ToolTip = $"{shortcut} · Отправить вложения и новые фразы до нажатия";
         RecordingInfo.Text = _recording.Phase switch
         {
@@ -151,7 +156,7 @@ internal partial class BufferPanel : UserControl
     {
         if (Items.SelectedItem is not Row row) return;
         if (row.Image is { } image) _session.Discard(image);
-        else _session.Discard(row.Transcript!);
+        else _session.Discard(row.Text!);
     }
 
     private void ResetClear()

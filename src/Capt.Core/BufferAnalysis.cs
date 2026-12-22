@@ -4,7 +4,7 @@ namespace Capt.Core;
 internal sealed class BufferAnalysis : AnalysisRequest
 {
     private readonly Screenshot[] _images;
-    private readonly BufferedTranscript[] _saved;
+    private readonly BufferedText[] _saved;
     private readonly RecordingEntry? _recording;
     private readonly TranscriptTarget _target;
     private readonly TranscriptTarget _imageTarget;
@@ -16,10 +16,12 @@ internal sealed class BufferAnalysis : AnalysisRequest
     internal bool IsFinal { get; }
     internal Guid ProfileId { get; }
     internal IReadOnlyList<Screenshot> Images => _images;
-    internal IReadOnlyList<BufferedTranscript> Saved => _saved;
+    internal IReadOnlyList<object> ArrivalOrder { get; }
+    internal int TextCount => _saved.Length + (Fragment is null ? 0 : 1);
+    private bool HasSpeech { get; set; }
     internal BufferedTranscript? Fragment { get; private set; }
 
-    internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedTranscript[] saved,
+    internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedText[] saved, Func<object, long> orderOf,
         RecordingEntry? recording, Task<SpeechFragment>? pending, bool isFinal, TranscriptTarget target,
         TranscriptTarget imageTarget, string question, string? imageInstruction)
         : base(Describe(images, saved, recording), target.Provider, target.Model)
@@ -27,6 +29,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
         ProfileId = profileId;
         _images = images;
         _saved = saved;
+        ArrivalOrder = images.Cast<object>().Concat(saved).OrderBy(orderOf).ToArray();
         _recording = recording;
         _target = target;
         _imageTarget = imageTarget;
@@ -41,17 +44,20 @@ internal sealed class BufferAnalysis : AnalysisRequest
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private static AnalysisSource Describe(Screenshot[] images, BufferedTranscript[] saved, RecordingEntry? entry)
+    private static AnalysisSource Describe(Screenshot[] images, BufferedText[] saved, RecordingEntry? entry)
     {
-        var records = saved.Select(t => t.Recording).DistinctBy(r => r.Stem).ToList();
+        var records = saved.OfType<BufferedTranscript>().Select(t => t.Recording).DistinctBy(r => r.Stem).ToList();
         if (entry is not null && records.All(r => r.Stem != entry.Stem)) records.Add(entry);
-        if (records.Count == 0 && images.Length == 1) return new AnalysisSource.Screen(images[0]);
-        if (records.Count == 1 && images.Length == 0) return new AnalysisSource.Transcript(records[0]);
+        if (!saved.Any(t => t is ClipboardAttachment))
+        {
+            if (records.Count == 0 && images.Length == 1) return new AnalysisSource.Screen(images[0]);
+            if (records.Count == 1 && images.Length == 0) return new AnalysisSource.Transcript(records[0]);
+        }
         return new AnalysisSource.Attachments(images.Length, records.AsReadOnly());
     }
 
     internal bool IncludesFinal(RecordingEntry entry) =>
-        (IsFinal && _recording?.Stem == entry.Stem) || _saved.Any(t => t.IsFinal && t.Recording.Stem == entry.Stem);
+        (IsFinal && _recording?.Stem == entry.Stem) || _saved.OfType<BufferedTranscript>().Any(t => t.IsFinal && t.Recording.Stem == entry.Stem);
 
     internal async Task<bool> ResolveMarkAsync(CancellationToken cancellation)
     {
@@ -71,31 +77,34 @@ internal sealed class BufferAnalysis : AnalysisRequest
         }
         else if (_recording is not null) Source = Describe(_images, _saved, null);
         _text = string.Join(Environment.NewLine + Environment.NewLine, parts);
-        if (parts.Count == 0)
+        HasSpeech = parts.Count > _saved.Length || _saved.Any(t => t is BufferedTranscript);
+        if (!HasSpeech)
         {
-            // A silent marker must not redirect an image-only request to the speech provider.
+            // Clipboard context belongs to the screenshot, even if a pending speech marker was silent.
             Provider = _imageTarget.Provider;
             Model = _imageTarget.Model;
         }
-        if (_images.Length == 0 && parts.Count > 0)
+        if (_images.Length == 0 && HasSpeech)
             _transcript = new TranscriptAnalysis(_text, _target, (Source as AnalysisSource.Transcript)?.Recording, fromProfile: false);
         return _images.Length > 0 || parts.Count > 0;
     }
 
-    public override FollowUpInput Input => _transcript?.Input ?? new(_images,
+    public override FollowUpInput Input => _transcript is not null ? _transcript.Input with { Texts = TextCount } : new(_images,
         string.Join(Environment.NewLine + Environment.NewLine,
             new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s))),
-        _text.Length == 0 ? _imageInstruction : _target.Instruction, _saved.Length + (Fragment is null ? 0 : 1));
+        HasSpeech ? _target.Instruction : _imageInstruction, TextCount);
 
     internal bool MaySplit => _transcript?.MaySplit == true;
 
-    public override AnswerLength Length => _target.Length;
+    public override AnswerLength Length => HasSpeech ? _target.Length : _imageTarget.Length;
 
     public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                           AnswerStream? stream, CancellationToken cancellation)
     {
         if (_transcript is not null) return _transcript.RunAsync(client, key, model, report, stream, cancellation);
         var input = Input;
+        if (_images.Length == 0)
+            return client.AnalyzeTextAsync(input.Question, input.SystemPrompt, model, key, cancellation, new(Length, stream));
         return client.AnalyzeImagesAsync(_images, input.Question, input.SystemPrompt,
             model, key, cancellation, new(Length, stream));
     }

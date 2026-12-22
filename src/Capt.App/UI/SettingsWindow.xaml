@@ -118,10 +118,8 @@
                 <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
                            Text="{Binding FallbackHint}" />
 
-                <CheckBox x:Name="AllowSplittingBox" Margin="0,12,0,0"
-                          IsChecked="{Binding AllowTranscriptSplitting, Mode=TwoWay}">
-                    <TextBlock TextWrapping="Wrap" Text="Разрешить несколько платных запросов для длинных расшифровок" />
-                </CheckBox>
+                <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AllowSplittingBox" Margin="0,12,0,0"
+                          IsChecked="{Binding AllowTranscriptSplitting, Mode=TwoWay}" Content="Разрешить несколько платных запросов для длинных расшифровок" />
                 <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
                            Text="Только для текста длиннее 12 000 знаков. Запрос со снимками всегда отправляется целиком." />
 
@@ -183,14 +181,14 @@
         <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
             <TextBlock Margin="0,0,0,8" Style="{StaticResource Caption}" Foreground="{DynamicResource WarningBrush}"
                        Text="{Binding ScreenshotHint}" />
-            <CheckBox x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
+            <CheckBox Style="{StaticResource SettingSwitch}" x:Name="CaptureProtectionBox" Content="Скрывать окна Capt от захвата экрана во всех профилях"
                       Checked="OnCaptureProtectionChanged" Unchecked="OnCaptureProtectionChanged" />
             <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0"
                        x:Name="PrivacyHint" />
             <DockPanel Margin="0,8,0,0">
                 <Button x:Name="EnterButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
                         Content="Войти в Stealth Mode" Click="OnEnter" IsEnabled="{Binding CanToggleStealth}" />
-                <CheckBox x:Name="ReviewBox" VerticalAlignment="Center" Content="Проверять профиль при входе"
+                <CheckBox Style="{StaticResource SettingSwitch}" x:Name="ReviewBox" VerticalAlignment="Center" Content="Проверять профиль при входе"
                           Click="OnReviewChanged" />
             </DockPanel>
         </StackPanel>
@@ -213,6 +211,9 @@
                                        Visibility="{Binding Text, ElementName=NewName, Converter={StaticResource CollapsedWhen}}" />
                         </Grid>
                     </DockPanel>
+                    <TextBlock x:Name="DuplicateName" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="{DynamicResource ErrorBrush}" Margin="0,0,0,10"
+                               Text="Профиль с таким названием уже есть. Введите другое название."/>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="ClearSource" Style="{StaticResource LinkButton}"
                                 Content="Сбросить источник" Click="OnClearSource" />
@@ -223,7 +224,7 @@
                     <TextBlock Style="{StaticResource GroupTitle}" Text="Формирование запроса" />
                     <Border Style="{StaticResource Group}" Margin="0,4,0,10" Padding="10">
                         <StackPanel>
-                            <CheckBox x:Name="AutoScreenshotsBox" Content="Отправлять каждый новый снимок сразу"
+                            <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AutoScreenshotsBox" Content="Отправлять каждый новый снимок сразу"
                                       Click="OnScreenshotOptionsChanged" />
                             <DockPanel Margin="0,8,0,4">
                                 <ComboBox x:Name="ScreenshotLimitPicker" DockPanel.Dock="Right" Width="72"
@@ -233,7 +234,7 @@
                             </DockPanel>
                             <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10"
                                        Text="В обоих режимах автоотправка снимков не добавляет расшифровку. Снимки в буфере не отправляются при изменении настройки." />
-                            <CheckBox x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
+                            <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
                                       Click="OnProfileChanged" />
                             <UniformGrid Columns="2" Margin="0,8,0,0">
                                 <ComboBox x:Name="TextProvider" Margin="0,0,4,0" AutomationProperties.Name="Провайдер для текста"
@@ -326,11 +327,11 @@
                         </DockPanel>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap"
                                    Text="Новый ответ не заменит открытый. Переключайтесь между ответами горячими клавишами или через трей. Для показа текста и индикатора нужна защита от захвата." />
-                        <CheckBox x:Name="CopyAnswers" Margin="0,10,0,0" Click="OnOutputChanged"
+                        <CheckBox Style="{StaticResource SettingSwitch}" x:Name="CopyAnswers" Margin="0,10,0,0" Click="OnOutputChanged"
                                   Content="Копировать ответ в буфер обмена Windows" />
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="Каждый готовый ответ заменит содержимое буфера, даже если ответ скрыт. Вставка — Ctrl+V. Другие приложения могут прочитать буфер." />
-                        <CheckBox x:Name="HideFullScreenBox" Content="Скрывать строки поверх полноэкранных окон"
+                        <CheckBox Style="{StaticResource SettingSwitch}" x:Name="HideFullScreenBox" Content="Скрывать строки поверх полноэкранных окон"
                                   Click="OnOutputChanged" Margin="0,10,0,0" />
                         <ui:CursorEditor x:Name="CursorEditor" Margin="0,14,0,0" />
                     </StackPanel>

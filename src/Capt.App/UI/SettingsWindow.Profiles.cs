@@ -101,8 +101,11 @@ internal partial class SettingsWindow
     private void OnNameChanged(object sender, TextChangedEventArgs e)
     {
         var name = NewName.Text.Trim();
-        AddProfile.IsEnabled = name.Length > 0 && !_settings.Current.Profiles.Any(p =>
+        var duplicate = name.Length > 0 && _settings.Current.Profiles.Any(p =>
             string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        AddProfile.IsEnabled = name.Length > 0 && !duplicate;
+        DuplicateName.Visibility = duplicate ? Visibility.Visible : Visibility.Collapsed;
+        FieldError.Set(NewName, duplicate ? DuplicateName.Text : null);
     }
 
     private void OnAddProfile(object sender, RoutedEventArgs e) =>

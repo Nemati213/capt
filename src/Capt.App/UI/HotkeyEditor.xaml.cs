@@ -243,6 +243,7 @@ internal partial class HotkeyEditor : UserControl
         }
         _candidate = problem == null || _replace != null ? key : null;
         ApplyButton.IsEnabled = problem == null;
+        FieldError.Set(CaptureBox, problem);
         ReassignButton.Visibility = _replace == null ? Visibility.Collapsed : Visibility.Visible;
         Feedback.SetResourceReference(TextBlock.ForegroundProperty, problem == null ? "SecondaryTextBrush" : "ErrorBrush");
         Feedback.Text = problem ?? "Сочетание доступно. После применения сохраните изменения в списке.";

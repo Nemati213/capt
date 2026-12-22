@@ -18,4 +18,6 @@
     <SolidColorBrush x:Key="AccentPressedBrush" Color="#004786"/>
     <SolidColorBrush x:Key="WarningBrush" Color="#984400"/>
     <SolidColorBrush x:Key="ErrorBrush" Color="#BD2323"/>
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#676F7A"/>
+    <SolidColorBrush x:Key="DisabledSurfaceBrush" Color="#E9ECF0"/>
 </ResourceDictionary>

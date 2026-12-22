@@ -33,6 +33,7 @@ internal sealed class CursorEditor : StackPanel
 
     public CursorEditor()
     {
+        _enabled.SetResourceReference(StyleProperty, "SettingSwitch");
         Children.Add(_enabled);
         _enabled.Click += (_, _) =>
         {

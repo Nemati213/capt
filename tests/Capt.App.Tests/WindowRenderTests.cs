@@ -1,5 +1,7 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Capt.App.Audio;
@@ -440,6 +442,114 @@ public class WindowRenderTests
             workspace.Close();
             live.Close();
         }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ProfileControlsRetainStateAndExplainErrorsAcrossThemes(bool stealth) => UiThread.Run(() =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession(stealth);
+        bool dark = false, contrast = false;
+        using var themes = new ThemeManager(settings.Current, () => dark, () => contrast);
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings),
+            new GlobalShortcuts(new TestHotkeys()));
+        try
+        {
+            Render(window, "controls-provider.png");
+            Assert.IsType<ScrollViewer>(window.KeyBox.Template.FindName("PART_ContentHost", window.KeyBox));
+            window.Width = window.MinWidth;
+            window.ProfilesTab.IsSelected = true;
+            window.ReviewBox.IsChecked = false;
+            window.NewName.Text = "  " + settings.Current.ActiveProfile.Name.ToUpperInvariant() + "  ";
+            Render(window, "controls-light.png");
+            var knob = Assert.IsType<Border>(window.ReviewBox.Template.FindName("Knob", window.ReviewBox));
+            Assert.Equal(HorizontalAlignment.Left, knob.HorizontalAlignment);
+            Assert.True(window.DuplicateName.IsVisible);
+            Assert.Equal(window.DuplicateName.Text, AutomationProperties.GetHelpText(window.NewName));
+            Assert.False(window.AddProfile.IsEnabled);
+            Assert.Same(window.FindResource("ErrorBrush"), window.NewName.BorderBrush);
+            foreach (Control control in new Control[] { window.ReviewBox, window.NewName, window.AddProfile, window.Profiles })
+                Assert.Same(window.FindResource("KeyboardFocus"), control.FocusVisualStyle);
+
+            dark = true;
+            themes.Refresh();
+            window.ReviewBox.IsChecked = true;
+            Render(window, "controls-dark.png");
+            Assert.Equal(HorizontalAlignment.Right, knob.HorizontalAlignment);
+            Assert.Same(window.FindResource("OnAccentBrush"), knob.Background);
+            Assert.Same(window.FindResource("ErrorBrush"), window.NewName.BorderBrush);
+            var chrome = Assert.IsType<Border>(window.AddProfile.Template.FindName("Chrome", window.AddProfile));
+            Assert.Same(window.FindResource("DisabledSurfaceBrush"), chrome.Background);
+            contrast = true;
+            themes.Refresh();
+            window.ReviewBox.IsEnabled = false;
+            Render(window, "controls-contrast.png");
+            Assert.Equal(SystemColors.GrayTextColor, Assert.IsType<SolidColorBrush>(knob.Background).Color);
+            window.NewName.Text = "  ";
+            Assert.False(window.AddProfile.IsEnabled);
+            Assert.False(window.DuplicateName.IsVisible);
+            window.NewName.Text = "Новый профиль";
+            Assert.True(window.AddProfile.IsEnabled);
+            Assert.Empty(AutomationProperties.GetHelpText(window.NewName));
+            Assert.Same(window.FindResource("ControlBorderBrush"), window.NewName.BorderBrush);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    // Exercise WPF's actual pressed state without moving the user's mouse or taking focus.
+    private sealed class TestButton : Button
+    {
+        internal void Press(bool pressed) => IsPressed = pressed;
+    }
+
+    [Fact]
+    public Task ButtonAndFocusStylesFollowThePalette() => UiThread.Run(() =>
+    {
+        EnsureAppResources();
+        var (_, settings, _) = CreateSession();
+        bool dark = false;
+        using var themes = new ThemeManager(settings.Current, () => dark, () => false);
+        var app = Application.Current;
+        var button = new TestButton { Content = "Отмена", Style = (Style)app.FindResource(typeof(Button)) };
+        var primary = new TestButton { Content = "Применить", Style = (Style)app.FindResource("AccentButton") };
+        var focus = new Control { Style = button.FocusVisualStyle };
+        var window = new Window
+        {
+            Width = 260, Height = 180, ShowInTaskbar = false, Style = (Style)app.FindResource("CaptWindow"),
+            Content = new StackPanel
+            {
+                Margin = new Thickness(12),
+                Children = { new Grid { Margin = new Thickness(0, 0, 0, 10), Children = { button, focus } }, primary }
+            }
+        };
+        try
+        {
+            Render(window, "controls-focus.png");
+            var ring = Assert.IsType<Border>(VisualTreeHelper.GetChild(focus, 0));
+            Assert.Contains(button.Style.Triggers.OfType<Trigger>(), trigger => trigger.Property == UIElement.IsMouseOverProperty);
+            foreach (var useDark in new[] { false, true })
+            {
+                dark = useDark;
+                themes.Refresh();
+                Assert.Same(app.FindResource("TextBrush"), ring.BorderBrush);
+                button.Press(true);
+                primary.Press(true);
+                Render(window, dark ? "controls-pressed-dark.png" : "controls-pressed-light.png");
+                Assert.Same(app.FindResource("SelectionBrush"), button.Background);
+                Assert.Same(app.FindResource("SelectedTextBrush"), button.Foreground);
+                Assert.Same(app.FindResource("AccentPressedBrush"), primary.Background);
+                Assert.Same(app.FindResource("OnAccentBrush"), primary.Foreground);
+                button.Press(false);
+                primary.Press(false);
+                Assert.Same(app.FindResource("ControlBrush"), button.Background);
+                Assert.Same(app.FindResource("AccentBrush"), primary.Background);
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -1074,6 +1184,8 @@ public class WindowRenderTests
             Assert.False(editor.ApplyButton.IsEnabled);
             Assert.Contains("запись", editor.Feedback.Text);
             Render(window, "hotkeys-conflict.png");
+            Assert.Same(window.FindResource("ErrorBrush"), editor.CaptureBox.BorderBrush);
+            Assert.Equal(editor.Feedback.Text, AutomationProperties.GetHelpText(editor.CaptureBox));
             Assert.True(editor.ReassignButton.IsVisible);
             editor.ReassignButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             editor.Search.Clear();
@@ -1087,6 +1199,7 @@ public class WindowRenderTests
             editor.SetCandidate(new(ShortcutKey.F9));
             Assert.False(editor.ApplyButton.IsEnabled);
             editor.SetCandidate(new(ShortcutKey.F8, HotkeyModifiers.Shift));
+            Assert.Empty(AutomationProperties.GetHelpText(editor.CaptureBox));
             Assert.True(editor.ApplyButton.IsEnabled);
             editor.ApplyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert.Equal("Ctrl+Alt+G", settings.Current.Shortcuts.Label(CaptAction.SendTranscript));

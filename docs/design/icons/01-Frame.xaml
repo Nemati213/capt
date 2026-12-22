@@ -1,0 +1,47 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Path Data="M 16,83 Q 16,12 88,12 L 198,12 A 28,28 0 0 1 198,68 L 98,68 Q 77,68 77,90 L 77,166 Q 77,188 98,188 L 198,188 A 28,28 0 0 1 198,244 H 88 Q 16,244 16,173 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0.2,1">
+                <GradientStop Color="#00D0F0" Offset="0"/>
+                <GradientStop Color="#007EF2" Offset="0.5"/>
+                <GradientStop Color="#063DC9" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 16,137 L 16,83 Q 16,12 88,12 H 198 A 28,28 0 0 1 198,68 H 98 Q 36,68 16,137 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0,0.65" EndPoint="1,0.22">
+                <GradientStop Color="#007CEB" Offset="0"/>
+                <GradientStop Color="#00BAE6" Offset="0.5"/>
+                <GradientStop Color="#04DDB9" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 16,137 V 83 Q 16,12 88,12 H 151 C 113,15 21,88 16,137 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.45,0" EndPoint="0.1,1">
+                <GradientStop Color="#40FCED" Offset="0"/>
+                <GradientStop Color="#00C8F6" Offset="0.5"/>
+                <GradientStop Color="#0293FF" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 16,169 C 16,202 57,188 98,188 H 198 A 28,28 0 0 1 198,244 H 88 Q 16,244 16,173 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.5">
+                <GradientStop Color="#009CF9" Offset="0"/>
+                <GradientStop Color="#006CFA" Offset="0.5"/>
+                <GradientStop Color="#0838EA" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Ellipse Canvas.Left="172" Canvas.Top="95" Width="66" Height="66">
+        <Ellipse.Fill>
+            <LinearGradientBrush StartPoint="0.25,0" EndPoint="0.7,1">
+                <GradientStop Color="#FFAE17" Offset="0"/>
+                <GradientStop Color="#FF6900" Offset="0.5"/>
+                <GradientStop Color="#FF350B" Offset="1"/>
+            </LinearGradientBrush>
+        </Ellipse.Fill>
+    </Ellipse>
+</Canvas>

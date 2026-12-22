@@ -1,0 +1,29 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Rectangle Canvas.Left="10" Canvas.Top="23" Width="196" Height="155" RadiusX="30" RadiusY="30">
+        <Rectangle.Fill>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0.67,0.82">
+                <GradientStop Color="#836DFF" Offset="0"/>
+                <GradientStop Color="#4939F4" Offset="0.5"/>
+                <GradientStop Color="#220BA5" Offset="1"/>
+            </LinearGradientBrush>
+        </Rectangle.Fill>
+    </Rectangle>
+    <Rectangle Canvas.Left="46" Canvas.Top="63" Width="198" Height="146" RadiusX="30" RadiusY="30">
+        <Rectangle.Fill>
+            <LinearGradientBrush StartPoint="0.1,0" EndPoint="0.9,1">
+                <GradientStop Color="#37F6FA" Offset="0"/>
+                <GradientStop Color="#008BFA" Offset="0.5"/>
+                <GradientStop Color="#0B3BE8" Offset="1"/>
+            </LinearGradientBrush>
+        </Rectangle.Fill>
+    </Rectangle>
+    <Path Data="M 112,120 Q 110,104 124,111 L 216,164 Q 227,172 213,176 L 190,181 L 217,215 Q 223,223 216,229 L 203,240 Q 196,245 189,237 L 161,201 L 145,220 Q 138,228 135,217 Z" Stroke="#7E3071CA" StrokeThickness="3" StrokeLineJoin="Round">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.5,0.55" EndPoint="0.76,1">
+                <GradientStop Color="#FFFFFF" Offset="0"/>
+                <GradientStop Color="#FAFCFF" Offset="0.5"/>
+                <GradientStop Color="#D8EAFF" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+</Canvas>

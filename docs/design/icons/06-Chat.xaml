@@ -1,0 +1,38 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Path Data="M 19,80 Q 19,12 86,12 H 211 A 27,27 0 0 1 211,66 H 103 Q 82,66 82,88 V 140 Q 82,161 103,161 H 211 A 27,27 0 0 1 211,215 H 198 L 161,246 Q 150,254 150,240 V 215 H 86 Q 19,215 19,147 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.12,0" EndPoint="0.64,1">
+                <GradientStop Color="#FFC521" Offset="0"/>
+                <GradientStop Color="#FF6509" Offset="0.5"/>
+                <GradientStop Color="#FF234E" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 19,131 V 80 Q 19,12 86,12 H 211 A 27,27 0 0 1 211,66 H 103 Q 36,66 19,131 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.26,0.95" EndPoint="0.81,0">
+                <GradientStop Color="#F34402" Offset="0"/>
+                <GradientStop Color="#FF8700" Offset="0.5"/>
+                <GradientStop Color="#FFC40D" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 19,131 V 80 Q 19,12 86,12 H 148 C 100,15 21,96 19,131 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.31,0" EndPoint="0.36,1">
+                <GradientStop Color="#FFF043" Offset="0"/>
+                <GradientStop Color="#FFB800" Offset="0.5"/>
+                <GradientStop Color="#FF8B00" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 19,141 C 19,185 60,161 103,161 H 211 A 27,27 0 0 1 211,215 H 198 L 161,246 Q 150,254 150,240 V 215 H 86 Q 19,215 19,147 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.67">
+                <GradientStop Color="#FF6900" Offset="0"/>
+                <GradientStop Color="#FF4232" Offset="0.5"/>
+                <GradientStop Color="#FF1B63" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+</Canvas>

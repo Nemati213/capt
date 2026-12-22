@@ -1,0 +1,64 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Path Data="M 13,128 A 115,115 0 1 1 243,128 A 115,115 0 1 1 13,128 Z M 80,128 L 104,86.4 H 152 L 176,128 L 152,169.6 H 104 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Color="#00D0B4" Offset="0"/>
+                <GradientStop Color="#1251D8" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="1,0,0,1,0,0">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#66FFB5" Offset="0"/>
+                <GradientStop Color="#09CB82" Offset="0.5"/>
+                <GradientStop Color="#007A57" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="0.5,0.866025,-0.866025,0.5,174.85,-46.85">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#3AFBBE" Offset="0"/>
+                <GradientStop Color="#0AD8AC" Offset="0.5"/>
+                <GradientStop Color="#008C92" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="-0.5,0.866025,-0.866025,-0.5,302.85,81.15">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#12E8E3" Offset="0"/>
+                <GradientStop Color="#039EEF" Offset="0.5"/>
+                <GradientStop Color="#1250CC" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="-1,0,0,-1,256,256">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#1098FF" Offset="0"/>
+                <GradientStop Color="#2748EC" Offset="0.5"/>
+                <GradientStop Color="#291DC7" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="-0.5,-0.866025,0.866025,-0.5,81.15,302.85">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#7449FF" Offset="0"/>
+                <GradientStop Color="#3F47ED" Offset="0.5"/>
+                <GradientStop Color="#1A1BB6" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 12,128 A 116,116 0 0 1 70,27.54 C 109,15.414 124.5,42.26 151,88.16 H 105 C 52,88.16 21,88.16 12,128 Z" RenderTransform="0.5,-0.866025,0.866025,0.5,-46.85,174.85">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.28,0.12" EndPoint="0.7,0.71">
+                <GradientStop Color="#00C1CF" Offset="0"/>
+                <GradientStop Color="#009DBF" Offset="0.5"/>
+                <GradientStop Color="#00619C" Offset="1"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+</Canvas>

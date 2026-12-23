@@ -106,11 +106,12 @@ public class KeyboardCaptureTests(ITestOutputHelper output)
             Assert.Equal(protection ? WdaExcludeFromCapture : 0u, affinity);
 
             // External capture: with protection the backdrop shows through, without it the list's margin does.
+            var panel = ((System.Windows.Media.SolidColorBrush)picker.Background).Color.ToString()[3..];
             var area = Sample(picker.Header, new Point(-12, -12));
             backdrop = await BackdropAsync(area);
             Raise(hwnd);
             await Settle();
-            await DisplayAffinityCaptureTests.AssertExternalCapture("wgc", area, protection ? "00FF00" : "F3F3F3",
+            await DisplayAffinityCaptureTests.AssertExternalCapture("wgc", area, protection ? "00FF00" : panel,
                 protection ? "with the protected quick list on top" : "with the unprotected quick list on top");
 
             Assert.True(GetForegroundWindow() == hwnd, "The quick list lost the foreground; keys were not sent.");
@@ -160,6 +161,7 @@ public class KeyboardCaptureTests(ITestOutputHelper output)
     [InlineData(true)]
     public Task FeedbackToastIsProtectedAndDroppedWhileHidden(bool protection) => UiThread.Run(async () =>
     {
+        WindowRenderTests.EnsureAppResources();
         var privacy = WindowPrivacy.Current;
         var wasEnabled = privacy.Enabled;
         var (_, settings, _) = WindowRenderTests.CreateSession();

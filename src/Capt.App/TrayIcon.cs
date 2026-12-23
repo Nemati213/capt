@@ -27,6 +27,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly System.Drawing.Icon _appIcon;
     private System.Drawing.Icon? _statusIcon;
     private bool _stealth;
+    private readonly TrayMenuRenderer _renderer = new();
     private readonly Forms.ToolStripMenuItem _skipItem = new("Оставить исходную") { Visible = false };
     private readonly Forms.ToolStripMenuItem _recordStatus = new() { Enabled = false };
     private readonly OutputRouter _outputs;
@@ -139,8 +140,11 @@ internal sealed class TrayIcon : IDisposable
         }
         _menu.Items.Add(_unavailableItem);
         foreach (var menu in new[] { _menu, _outputItem.DropDown, _liveTarget.DropDown, _answerTarget.DropDown, _pickItem.DropDown })
+        {
+            menu.Renderer = _renderer;
             menu.Opening += (_, _) =>
             {
+                TrayMenuRenderer.Prepare(menu);
                 var privacy = WindowPrivacy.Current;
                 var error = DisplayAffinity.Apply(menu.Handle, privacy.Enabled);
                 if (menu == _menu)
@@ -151,6 +155,7 @@ internal sealed class TrayIcon : IDisposable
                         _privacyStatus.Text = "Меню видно при захвате · подробности скрыты";
                 }
             };
+        }
 
         _appIcon = LoadIcon();
         _icon = new Forms.NotifyIcon

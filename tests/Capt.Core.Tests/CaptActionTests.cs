@@ -52,6 +52,7 @@ public class CaptActionTests
         foreach (var action in new[] { CaptAction.CaptureRegion, CaptAction.CaptureScreen, CaptAction.ToggleRecording, CaptAction.SendTranscript, CaptAction.ToggleStealth, CaptAction.Quit })
             Assert.True(action.IsEnabled(session), action.ToString());
         Assert.True(CaptAction.Quit.IsMenuOnlyInStealth());
+        Assert.False(CaptAction.ToggleStealth.IsMenuOnlyInStealth());
         Assert.False(CaptAction.CaptureRegion.IsMenuOnlyInStealth());
     }
 

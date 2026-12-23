@@ -62,11 +62,13 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
                                      StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
     /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
-    public const int Layout = 5;
+    public const int Layout = 6;
+    // Until this layout Stealth Mode released the key of its own switch, so another command could use it there.
+    internal const int StealthSwitchInBothModes = 6;
 
     public string Id => Action?.ToString() ?? Stealth!.Value.ToString();
     public bool NormalOnly => Action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
-        or CaptAction.ToggleStealth or CaptAction.Quit or CaptAction.ToggleTicker or CaptAction.SlowerTicker
+        or CaptAction.Quit or CaptAction.ToggleTicker or CaptAction.SlowerTicker
         or CaptAction.FasterTicker;
     // The live transcript surfaces exist only in Stealth Mode. Normal mode shows phrases in the workspace.
     public bool StealthOnly => Stealth != null || Action is CaptAction.ToggleLiveTranscript or CaptAction.PreviousAnswer
@@ -80,6 +82,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
     public static readonly IReadOnlyList<ShortcutCommand> All =
     [
         Main("Приватность", CaptAction.HideContent, ShortcutKey.V),
+        Main("Приватность", CaptAction.ToggleStealth, ShortcutKey.T),
         Main("Снимки и запись", CaptAction.CaptureRegion, ShortcutKey.R, ShortcutKey.E),
         Main("Снимки и запись", CaptAction.CaptureScreen, ShortcutKey.S, ShortcutKey.D),
         Main("Снимки и запись", CaptAction.Send, ShortcutKey.Enter),
@@ -99,7 +102,6 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Обычный режим", CaptAction.ToggleWindow, ShortcutKey.O),
         Main("Обычный режим", CaptAction.Settings, ShortcutKey.Comma),
         Main("Обычный режим", CaptAction.SaveKey, ShortcutKey.K),
-        Main("Обычный режим", CaptAction.ToggleStealth, ShortcutKey.T),
         Main("Обычный режим", CaptAction.Quit, ShortcutKey.U),
         Main("Чтение ответа", CaptAction.ToggleAnswer, ShortcutKey.A, shift: true, since: 3),
         Main("Чтение ответа", CaptAction.ToggleTicker, ShortcutKey.M, since: 3),
@@ -214,6 +216,9 @@ public sealed class ShortcutMapConverter : JsonConverter<ShortcutMap>
         foreach (var command in ShortcutCommand.All)
             if (command.Since > layout && !stored.Contains(command) && result.Problem(command) != null)
                 result[command] = null;
+        var stealthSwitch = ShortcutCommand.For(CaptAction.ToggleStealth);
+        if (layout < ShortcutCommand.StealthSwitchInBothModes && result.Problem(stealthSwitch) != null)
+            result[stealthSwitch] = null;
         return ShortcutCommand.All.Any(c => result.Problem(c) != null) ? new() : result;
     }
 

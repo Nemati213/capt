@@ -34,7 +34,9 @@ internal partial class ShortcutGuideWindow : CaptWindow
         Sections.Children.Clear();
         Section("Приватность", "\uE72E",
                 (Label(CaptAction.HideContent), "Сразу скрыть все окна и строки Capt. Запись продолжится. " +
-                 "Чтобы вернуть текст, выберите «Возобновить показ» в трее."));
+                 "Чтобы вернуть текст, выберите «Возобновить показ» в трее."),
+                (Label(CaptAction.ToggleStealth), stealth ? "Выключить Stealth Mode и открыть окно Capt."
+                    : "Включить Stealth Mode или проверить профиль перед входом."));
         Section("Съёмка", "\uE722",
                 (Label(CaptAction.CaptureRegion), "Выделить область мышью."),
                 (Label(CaptAction.CaptureScreen), "Снять основной экран."),
@@ -83,7 +85,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
         if (stealth)
         {
             Note("Автоотправка снимков включается отдельно в профиле. Количество вложений видно в трее. " +
-                 "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
+                 "Завершить Capt можно через меню значка.", secondary: false);
             Section("Чтение ответа", "\uE736",
                     (KeyFor(StealthKey.Answer), "Нажмите для показа или скрытия. Удерживайте для временного просмотра."),
                     ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка или страница у курсора."),
@@ -102,7 +104,6 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     (Label(CaptAction.ToggleWindow), "Показать или скрыть основное окно."),
                     (Label(CaptAction.Settings), "Открыть настройки."),
                     (Label(CaptAction.SaveKey), "Сохранить ключ выбранного провайдера."),
-                    (Label(CaptAction.ToggleStealth), "Включить Stealth Mode или проверить профиль перед входом."),
                     (Label(CaptAction.Quit), "Завершить Capt."));
         }
     }

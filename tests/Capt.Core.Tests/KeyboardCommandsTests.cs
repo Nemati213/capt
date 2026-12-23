@@ -69,6 +69,32 @@ public sealed class KeyboardCommandsTests
         Assert.Equal("Ctrl+Alt+F", current.Label(CaptAction.PickProfile));
     }
 
+    [Fact]
+    public void StealthSwitchGivesItsKeyUpToAStealthCommandSavedByAnOlderLayout()
+    {
+        var toggle = ShortcutCommand.For(CaptAction.ToggleStealth);
+        Assert.False(toggle.NormalOnly);
+        Assert.False(toggle.StealthOnly);
+
+        // Layout 5 released Ctrl+Alt+T in Stealth Mode, so this assignment was valid there.
+        var restored = JsonSerializer.Deserialize<ShortcutMap>(
+            """{"Layout":5,"PickOutput":"Ctrl+Alt+T","CopyAnswer":"Ctrl+Alt+F7"}""")!;
+        Assert.Equal("Ctrl+Alt+T", restored.Label(CaptAction.PickOutput));
+        Assert.Equal("Ctrl+Alt+F7", restored.Label(CaptAction.CopyAnswer));
+        Assert.Null(restored.Label(CaptAction.ToggleStealth));
+        var reopened = JsonSerializer.Deserialize<ShortcutMap>(JsonSerializer.Serialize(restored))!;
+        Assert.Equal("Ctrl+Alt+T", reopened.Label(CaptAction.PickOutput));
+        Assert.Null(reopened.Label(CaptAction.ToggleStealth));
+
+        // The switch moved onto the default key of a Stealth Mode command.
+        var moved = JsonSerializer.Deserialize<ShortcutMap>("""{"Layout":5,"ToggleStealth":"Ctrl+Alt+P"}""")!;
+        Assert.Equal("Ctrl+Alt+P", moved[ShortcutCommand.For(StealthKey.Pin)]?.ToString());
+        Assert.Null(moved.Label(CaptAction.ToggleStealth));
+
+        var untouched = JsonSerializer.Deserialize<ShortcutMap>("""{"Layout":5,"ToggleStealth":"Ctrl+Alt+F8"}""")!;
+        Assert.Equal("Ctrl+Alt+F8", untouched.Label(CaptAction.ToggleStealth));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

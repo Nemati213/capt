@@ -562,7 +562,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private async void OnShortcut(CaptAction action)
     {
-        // Shortcuts of menu-only commands stay released in Stealth Mode.
+        // A press made before the switch must not run a command that Stealth Mode leaves to the tray menu.
         if (_session.IsStealthEnabled && action.IsMenuOnlyInStealth()) return;
         await RunAsync(action, feedback: true);
     }
@@ -662,7 +662,13 @@ internal sealed class AppController : ICaptCommands, IDisposable
             _answerWindow?.Hide();
             _ticker.Window?.Close();
         }
-        else _answerLine.Dismiss();
+        else
+        {
+            _answerLine.Dismiss();
+            // A start in Stealth Mode postpones the key until the first request, but the window needs it to offer sending.
+            _ = _session.LoadApiKeyIfNeededAsync();
+            ShowWorkspace();
+        }
     }
 
     private void ShowSettings(bool reviewProfile = false)

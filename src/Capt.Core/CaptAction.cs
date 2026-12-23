@@ -83,9 +83,9 @@ public static class CaptActions
     public static string? AlternateKeyLabel(this CaptAction action) => ShortcutCommand.For(action).Fallback?.KeyLabel;
     public static string Shortcut(this CaptAction action) => ShortcutCommand.For(action).Default.ToString();
 
-    /// <summary>In stealth mode these commands work from the tray menu only; their shortcuts are released.</summary>
+    /// <summary>In stealth mode this command works from the tray menu only; its shortcut is released.</summary>
     public static bool IsMenuOnlyInStealth(this CaptAction action) =>
-        action is CaptAction.ToggleStealth or CaptAction.Quit;
+        action is CaptAction.Quit;
 
     /// <summary>Whether the command may run now. Mirrors the macOS menu validation.</summary>
     public static bool IsEnabled(this CaptAction action, CaptureSession session)
@@ -130,7 +130,7 @@ public static class CaptActions
         if (session.Activity == CaptureActivity.Selecting) return "Сначала завершите выделение области или нажмите Esc.";
         if (session.IsStealthEnabled && action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
                 or CaptAction.ToggleTicker or CaptAction.SlowerTicker or CaptAction.FasterTicker)
-            return "Недоступно в Stealth Mode. Выйдите из режима через меню значка Capt.";
+            return "Недоступно в Stealth Mode. Сначала выключите режим.";
         if (!session.IsStealthEnabled && action is CaptAction.ToggleLiveTranscript or CaptAction.PreviousAnswer
                 or CaptAction.NextAnswer or CaptAction.PickOutput)
             return "Работает в Stealth Mode. В обычном режиме текст виден в окне Capt.";

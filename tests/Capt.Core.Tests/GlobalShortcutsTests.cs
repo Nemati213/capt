@@ -219,7 +219,6 @@ public class GlobalShortcutsTests
         rig.Start(stealth: false);
         rig.Shortcuts.SetStealthEnabled(true);
 
-        Assert.False(rig.Platform.Has(ShortcutKey.T));
         Assert.False(rig.Platform.Has(ShortcutKey.U));
         Assert.True(rig.Platform.Has(ShortcutKey.A));
         Assert.False(rig.Platform.Has(ShortcutKey.Left)); // Arrows only during a chord.
@@ -228,8 +227,35 @@ public class GlobalShortcutsTests
         Assert.False(rig.Platform.Has(ShortcutKey.M));
 
         rig.Shortcuts.SetStealthEnabled(false);
-        Assert.True(rig.Platform.Has(ShortcutKey.T));
+        Assert.True(rig.Platform.Has(ShortcutKey.U));
         Assert.False(rig.Platform.Has(ShortcutKey.A));
+    }
+
+    [Fact]
+    public void StealthSwitchTogglesOncePerPressInBothDirections()
+    {
+        var platform = new FakePlatform();
+        var shortcuts = new GlobalShortcuts(platform);
+        var stealth = false;
+        shortcuts.Start(stealth, action =>
+        {
+            Assert.Equal(CaptAction.ToggleStealth, action);
+            shortcuts.SetStealthEnabled(stealth = !stealth);
+        }, _ => false);
+        var id = platform.IdOf(ShortcutKey.T);
+
+        foreach (var expected in new[] { true, false, true })
+        {
+            shortcuts.Handle(id, true);
+            Assert.Equal(!expected, stealth); // Holding the keys changes nothing.
+            shortcuts.Handle(id, false);
+            Assert.Equal(expected, stealth);
+            shortcuts.Handle(id, false);
+            Assert.Equal(expected, stealth);
+            Assert.Equal(id, platform.IdOf(ShortcutKey.T)); // Never handed back to Windows during the switch.
+            Assert.Equal("Ctrl+Alt+T", shortcuts.ShortcutFor(CaptAction.ToggleStealth));
+        }
+        shortcuts.Stop();
     }
 
     [Fact]

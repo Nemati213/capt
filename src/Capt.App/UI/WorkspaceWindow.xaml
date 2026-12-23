@@ -71,8 +71,8 @@
                                 <ProgressBar IsIndeterminate="True" Width="160" Height="4" />
                                 <TextBlock Text="Захват экрана…" Margin="0,10,0,0" HorizontalAlignment="Center" />
                             </StackPanel>
-                            <Image x:Name="PreviewImage" Stretch="Uniform" Margin="4"
-                                   Source="{Binding Screenshot, Converter={StaticResource JpegImage}}"
+                            <ui:ScreenshotImage x:Name="PreviewImage" Stretch="Uniform" Margin="4"
+                                   Screenshot="{Binding Screenshot}"
                                    RenderOptions.BitmapScalingMode="HighQuality"
                                    AutomationProperties.Name="Предпросмотр снимка экрана" />
                             <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">

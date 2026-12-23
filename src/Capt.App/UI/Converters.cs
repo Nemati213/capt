@@ -7,20 +7,23 @@ using Capt.Core;
 
 namespace Capt.App.UI;
 
-/// <summary>Decodes the in-memory JPEG for the preview.</summary>
+/// <summary>Decodes the in-memory JPEG for a thumbnail.</summary>
 internal sealed class JpegImageConverter : IValueConverter
 {
     public int DecodeSize { get; set; }
 
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is Screenshot screenshot ? Decode(screenshot, DecodeSize) : null;
+
+    /// <param name="longSide">Longest side in pixels. Smaller screenshots keep their size.</param>
+    internal static BitmapSource Decode(Screenshot screenshot, int longSide)
     {
-        if (value is not Screenshot screenshot) return null;
         var image = new BitmapImage();
         image.BeginInit();
-        if (DecodeSize > 0 && Math.Max(screenshot.Width, screenshot.Height) > DecodeSize)
+        if (Math.Max(screenshot.Width, screenshot.Height) > longSide)
         {
-            if (screenshot.Width >= screenshot.Height) image.DecodePixelWidth = DecodeSize;
-            else image.DecodePixelHeight = DecodeSize;
+            if (screenshot.Width >= screenshot.Height) image.DecodePixelWidth = longSide;
+            else image.DecodePixelHeight = longSide;
         }
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.StreamSource = new MemoryStream(screenshot.Jpeg);

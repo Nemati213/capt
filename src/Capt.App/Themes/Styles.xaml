@@ -7,7 +7,6 @@
         </ResourceDictionary.MergedDictionaries>
         <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-        <ui:JpegImageConverter x:Key="JpegImage" />
         <ui:VisibleWhenConverter x:Key="VisibleWhen" />
         <ui:VisibleWhenConverter x:Key="CollapsedWhen" Invert="True" />
         <ui:ScreenshotSizeConverter x:Key="ScreenshotSize" />

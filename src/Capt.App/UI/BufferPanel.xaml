@@ -97,8 +97,8 @@
                 <TextBlock DockPanel.Dock="Bottom" x:Name="Hint" Style="{StaticResource Caption}" Margin="0,9,0,0" />
                 <Border Background="{DynamicResource PanelBrush}" CornerRadius="6" Padding="10">
                     <Grid>
-                        <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                               Source="{Binding SelectedItem.Image, ElementName=Items, Converter={StaticResource JpegImage}}"
+                        <ui:ScreenshotImage x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                               Screenshot="{Binding SelectedItem.Image, ElementName=Items}"
                                AutomationProperties.Name="Предпросмотр вложения" />
                         <TextBox x:Name="TextPreview" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent"
                                  VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Текст вложения" />

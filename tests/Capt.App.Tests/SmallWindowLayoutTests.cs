@@ -15,6 +15,32 @@ public sealed class SmallWindowLayoutTests
     // A Windows 11 frame takes about 16 × 39 device-independent pixels from the window size.
     private const double Frame = 16, Caption = 39;
 
+    [Fact]
+    public Task FallbackDialogKeepsCancelAsDefaultAcrossThemeChanges() => UiThread.Run(async () =>
+    {
+        using var themes = Themes("light", out var settings);
+        var dialog = PrivateDialog.CreateFallbackDialog(null,
+            new FallbackOffer(ApiProvider.OpenRouter, "main", "backup", 1, 0, false));
+        var page = Detach(dialog, background: "CardBrush");
+        try
+        {
+            foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark, AppTheme.Light })
+            {
+                settings.Current.Theme = theme;
+                themes.Refresh();
+                ApplyPalette(page);
+                var size = await LayoutToHeight(page, dialog.Width - Frame);
+                var cancel = Assert.Single(Descendants<Button>(page).Where(button => button.IsDefault));
+                Assert.True(cancel.IsCancel);
+                Assert.Same(Application.Current.FindResource("CardBrush"), page.Background);
+                var footer = Assert.IsType<Border>(((StackPanel)page.Child).Children[1]);
+                Assert.Same(Application.Current.FindResource("PanelBrush"), footer.Background);
+                Save(page, size, $"small-fallback-{theme}.png");
+            }
+        }
+        finally { dialog.Close(); }
+    });
+
     [Theory]
     [InlineData("light")]
     [InlineData("dark")]

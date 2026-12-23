@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Capt.App.Audio;
 using Capt.App.UI;
 using Capt.Core;
@@ -17,6 +18,7 @@ public sealed class WorkspaceLayoutTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
+    [InlineData(true, true)]
     public Task SnapshotStatesFitBothSizes(bool dark, bool stealth) => UiThread.Run(async () =>
     {
         WindowRenderTests.EnsureAppResources();
@@ -70,6 +72,17 @@ public sealed class WorkspaceLayoutTests
             Assert.True(window.Result.Body.ExtentHeight > window.Result.Body.ViewportHeight);
             Assert.Equal("Снимок 2 из 2", window.Position.Text);
             Assert.Equal(Bounds(window.Result.FollowUpButton, page).Top, Bounds(window.Result.TickerButton, page).Top);
+
+            // Exercise WPF rounding at monitor DPIs without changing the desktop's display settings.
+            await foreach (var percent in LayoutAtCommonScales(page, Smallest))
+            {
+                Assert.Equal(percent / 100d, VisualTreeHelper.GetDpi(window.PromptBox).DpiScaleX);
+                Assert.True(Bounds(window.HistoryTab, page).Right < Bounds(window.GuideButton, page).Left);
+                Assert.True(Bounds(window.SettingsButton, page).Right <= Smallest.Width);
+                Assert.True(Bounds(window.SendButton, page).Bottom <= Smallest.Height);
+                Assert.True(window.Result.Body.ActualHeight >= 45);
+                Save(page, Smallest, $"snapshots-answer-{percent}-{suffix}.png");
+            }
 
             client.Fail = true;
             session.FallbackModel = "other/model";

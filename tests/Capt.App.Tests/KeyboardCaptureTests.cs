@@ -3,9 +3,11 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Capt.App.Audio;
 using Capt.App.Platform;
 using Capt.App.UI;
 using Capt.Core;
@@ -24,6 +26,78 @@ public class KeyboardCaptureTests(ITestOutputHelper output)
 {
     private const uint WdaExcludeFromCapture = 0x11;
     private const ushort VkEscape = 0x1B, VkEnter = 0x0D, VkDown = 0x28;
+
+    [DisplayAffinityTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SettingsTabAndPopupFollowThemeWhenReopened(bool stealth) => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        var (session, settings, _) = WindowRenderTests.CreateSession(stealth);
+        bool dark = false;
+        using var themes = new ThemeManager(settings.Current, () => dark, () => false);
+        using var hotkeys = new Win32Hotkeys();
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(hotkeys));
+        var privacy = WindowPrivacy.Current;
+        var wasEnabled = privacy.Enabled;
+        var wasQuitting = CaptWindow.IsQuitting;
+        var opened = new TaskCompletionSource<bool>();
+        hotkeys.SetHandler((_, pressed) =>
+        {
+            if (pressed) return;
+            window.Present();
+            opened.TrySetResult(window.IsVisible);
+        });
+        var shortcut = new Hotkey(ShortcutKey.F18);
+        try
+        {
+            Assert.True(hotkeys.Register(1, shortcut));
+            privacy.SetProtection(stealth);
+            foreach (var useDark in new[] { false, true })
+            {
+                dark = useDark;
+                themes.Refresh();
+                opened = new TaskCompletionSource<bool>();
+                Input.Chord((ushort)shortcut.Key);
+                Assert.True(await opened.Task.WaitAsync(TimeSpan.FromSeconds(5)), privacy.Failure);
+                await Settle();
+                window.CloudCheckButton.BringIntoView();
+                Assert.True(window.CloudCheckButton.Focus());
+                await Tap(0x09);
+                Assert.True(window.CheckButton.IsKeyboardFocused);
+                Assert.Equal(!stealth, window.ProviderPicker.IsEnabled);
+                var picker = window.AnswerLengthPicker;
+                picker.BringIntoView();
+                Assert.True(picker.Focus());
+                var selected = picker.SelectedIndex;
+                picker.IsDropDownOpen = true;
+                await Settle();
+                var popup = Assert.IsType<Popup>(picker.Template.FindName("PART_Popup", picker));
+                Assert.True(popup.IsOpen);
+                Assert.Same(window.FindResource("CardBrush"), Assert.IsType<Border>(popup.Child).Background);
+                var source = Assert.IsType<HwndSource>(PresentationSource.FromVisual(popup.Child));
+                Assert.True(GetWindowDisplayAffinity(source.Handle, out var affinity));
+                Assert.Equal(stealth ? WdaExcludeFromCapture : 0u, affinity);
+                await Tap(VkEscape);
+                Assert.False(picker.IsDropDownOpen);
+                Assert.Equal(selected, picker.SelectedIndex);
+                window.Hide();
+            }
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            window.Close();
+            CaptWindow.IsQuitting = wasQuitting;
+            privacy.SetProtection(wasEnabled);
+        }
+
+        async Task Tap(ushort key)
+        {
+            Assert.Equal(new WindowInteropHelper(window).Handle, GetForegroundWindow());
+            await Input.Tap(key);
+        }
+    });
 
     [DisplayAffinityTheory]
     [InlineData(false)]

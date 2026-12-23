@@ -13,7 +13,7 @@ $icon = Join-Path $root 'src\Capt.App\Assets\Capt.ico'
 $models = Join-Path $publish 'models'
 $source = Join-Path $root 'installer\Capt.wxs'
 $destination = Join-Path $publish 'Capt-Setup.msi'
-$work = [IO.Directory]::CreateTempSubdirectory('capt-msi-')
+$work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "capt-msi-$([Guid]::NewGuid().ToString('N'))")
 try {
     $object = Join-Path $work.FullName 'Capt.wixobj'
     $package = Join-Path $work.FullName 'Capt-Setup.msi'

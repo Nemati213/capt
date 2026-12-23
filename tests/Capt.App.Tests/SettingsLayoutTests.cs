@@ -49,6 +49,16 @@ public sealed class SettingsLayoutTests
                     foreach (var button in Descendants<Button>((DependencyObject)tab.Content).Where(b => b.ActualWidth > 0))
                         Assert.True(Bounds(button, page).Right <= size.Width - 20, $"{name}: {button.Content} is cut off");
                 }
+                if (tab == window.ProviderTab)
+                {
+                    await foreach (var percent in LayoutAtCommonScales(page, Smallest))
+                    {
+                        var title = window.ReadinessTitle;
+                        Assert.True(Bounds(title, page).Right < Bounds(window.CheckButton, page).Left);
+                        Assert.True(title.ActualHeight > 1.5 * title.FontSize, $"Title didn't wrap at {percent}%");
+                        Save(page, Smallest, $"settings-provider-{percent}-{palette}.png");
+                    }
+                }
                 if (tab == window.ProfilesTab)
                 {
                     // The long page: look at every part of it.

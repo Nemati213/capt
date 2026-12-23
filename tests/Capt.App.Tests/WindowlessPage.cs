@@ -21,6 +21,7 @@ internal static class WindowlessPage
         var content = (UIElement)window.Content;
         window.Content = null;
         var page = new Border { DataContext = session, UseLayoutRounding = true };
+        VisualTreeHelper.SetRootDpi(page, new DpiScale(1, 1));
         NameScope.SetNameScope(page, NameScope.GetNameScope(window)); // Keeps ElementName bindings working.
         page.Child = content;
         page.SetResourceReference(Border.BackgroundProperty, background);
@@ -52,6 +53,18 @@ internal static class WindowlessPage
         }
     }
 
+    // Keep the 100% pass last to restore the baseline for subsequent checks on the same page.
+    internal static async IAsyncEnumerable<int> LayoutAtCommonScales(FrameworkElement page, Size size)
+    {
+        foreach (var percent in new[] { 125, 150, 200, 100 })
+        {
+            var scale = percent / 100d;
+            VisualTreeHelper.SetRootDpi(page, new DpiScale(scale, scale));
+            await Layout(page, size);
+            yield return percent;
+        }
+    }
+
     /// <summary>The application only notifies open windows, so hand the new palette to the detached content.</summary>
     internal static void ApplyPalette(FrameworkElement page) =>
         page.Resources = new ResourceDictionary { MergedDictionaries = { Application.Current.Resources.MergedDictionaries[^1] } };
@@ -76,7 +89,9 @@ internal static class WindowlessPage
 
     internal static void Save(Visual page, Size size, string name)
     {
-        var bitmap = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        var dpi = VisualTreeHelper.GetDpi(page);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi.DpiScaleX),
+            (int)Math.Ceiling(size.Height * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         bitmap.Render(page);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));

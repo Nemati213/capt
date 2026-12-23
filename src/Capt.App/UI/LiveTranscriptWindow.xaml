@@ -6,11 +6,11 @@
                Width="510" Height="290" MinWidth="320" MinHeight="180"
                WindowStartupLocation="CenterScreen" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
                Background="{DynamicResource PanelBrush}">
-    <DockPanel Margin="14">
+    <DockPanel Margin="16,14,16,12">
         <TextBlock DockPanel.Dock="Top" x:Name="Status" Style="{StaticResource Header}" TextWrapping="Wrap" Margin="0,0,0,10" />
         <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Caption}"
                    Text="Переключить текст можно из трея. Закрытие окна не останавливает запись." />
-        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Padding="10"
+        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Padding="12,10"
                  VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
                  AutomationProperties.Name="Готовые фразы" AutomationProperties.LiveSetting="Polite" />
     </DockPanel>

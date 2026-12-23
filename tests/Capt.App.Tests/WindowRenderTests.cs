@@ -667,14 +667,15 @@ public class WindowRenderTests
                     Render(dialog, "fallback-confirm.png");
                     var panel = Assert.IsType<System.Windows.Controls.StackPanel>(dialog.Content);
                     var scroll = Assert.IsType<System.Windows.Controls.ScrollViewer>(panel.Children[0]);
-                    var text = Assert.IsType<System.Windows.Controls.TextBlock>(scroll.Content).Text;
+                    var text = WindowlessPage.TextOf(Assert.IsType<System.Windows.Controls.TextBlock>(scroll.Content));
                     Assert.Contains("other/model", text);
                     Assert.Contains(session.Model, text);
                     Assert.Contains("платным", text);
                     Assert.DoesNotContain("private", text);
                     Assert.DoesNotContain("sk-test", text);
                     Assert.False(dialog.ShowInTaskbar);
-                    var buttons = Assert.IsType<System.Windows.Controls.StackPanel>(panel.Children[1]);
+                    var buttons = Assert.IsType<System.Windows.Controls.StackPanel>(
+                        Assert.IsType<System.Windows.Controls.Border>(panel.Children[1]).Child);
                     var cancel = Assert.IsType<System.Windows.Controls.Button>(buttons.Children[0]);
                     Assert.True(cancel.IsDefault && cancel.IsCancel);
                 }

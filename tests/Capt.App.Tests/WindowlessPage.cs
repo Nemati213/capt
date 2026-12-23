@@ -16,19 +16,29 @@ namespace Capt.App.Tests;
 /// </summary>
 internal static class WindowlessPage
 {
-    internal static Border Detach(Window window, CaptureSession session)
+    internal static Border Detach(Window window, CaptureSession? session = null, string background = "PanelBrush")
     {
         var content = (UIElement)window.Content;
         window.Content = null;
         var page = new Border { DataContext = session, UseLayoutRounding = true };
         NameScope.SetNameScope(page, NameScope.GetNameScope(window)); // Keeps ElementName bindings working.
         page.Child = content;
-        page.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        page.SetResourceReference(Border.BackgroundProperty, background);
         page.SetResourceReference(TextElement.ForegroundProperty, "TextBrush");
         TextElement.SetFontFamily(page, new FontFamily("Segoe UI Variable Text, Segoe UI"));
         TextElement.SetFontSize(page, 13);
         TextOptions.SetTextFormattingMode(page, TextFormattingMode.Display);
         return page;
+    }
+
+    /// <summary>The size a window with SizeToContent="Height" gives its content.</summary>
+    internal static async Task<Size> LayoutToHeight(FrameworkElement page, double width)
+    {
+        await Layout(page, new Size(width, 2000));
+        page.Measure(new Size(width, double.PositiveInfinity));
+        var size = new Size(width, Math.Ceiling(page.DesiredSize.Height));
+        await Layout(page, size);
+        return size;
     }
 
     internal static async Task Layout(FrameworkElement page, Size size)
@@ -55,6 +65,9 @@ internal static class WindowlessPage
             foreach (var nested in Descendants<T>(child)) yield return nested;
         }
     }
+
+    /// <summary>TextBlock.Text stays empty when the block is built from several runs.</summary>
+    internal static string TextOf(TextBlock block) => new TextRange(block.ContentStart, block.ContentEnd).Text;
 
     internal static Rect Bounds(FrameworkElement part, Visual page) =>
         part.TransformToAncestor(page).TransformBounds(new Rect(part.RenderSize));

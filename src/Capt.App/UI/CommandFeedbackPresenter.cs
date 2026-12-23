@@ -59,7 +59,13 @@ internal sealed class FeedbackToast : Window
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(2.5), ErrorDuration = TimeSpan.FromSeconds(4);
     private readonly TextBlock _text = new()
     {
-        Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, FontSize = 13, MaxWidth = 340
+        TextWrapping = TextWrapping.Wrap, FontSize = 13, MaxWidth = 340, VerticalAlignment = VerticalAlignment.Center
+    };
+    // Decorative: the text itself says whether the command ran.
+    private readonly TextBlock _mark = new()
+    {
+        FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15, Margin = new Thickness(0, 1, 10, 0),
+        VerticalAlignment = VerticalAlignment.Top
     };
     private readonly Border _frame;
     private readonly DispatcherTimer _timer = new();
@@ -79,7 +85,16 @@ internal sealed class FeedbackToast : Window
         Left = -32000;
         Top = -32000;
         AutomationProperties.SetLiveSetting(_text, AutomationLiveSetting.Polite);
-        _frame = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 8), Child = _text };
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        AutomationProperties.SetName(_mark, "");
+        var row = new DockPanel();
+        row.Children.Add(_mark);
+        row.Children.Add(_text);
+        _frame = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 16, 10), BorderThickness = new Thickness(1), Child = row };
+        _frame.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        _text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         Content = _frame;
         _timer.Tick += (_, _) => Dismiss();
         SourceInitialized += (_, _) =>
@@ -93,10 +108,17 @@ internal sealed class FeedbackToast : Window
 
     public string Text => _text.Text;
 
-    public bool Display(string text, bool error)
+    internal void SetMessage(string text, bool error)
     {
         _text.Text = text;
-        _frame.Background = new SolidColorBrush(error ? Color.FromArgb(0xF0, 0x8A, 0x2A, 0x10) : Color.FromArgb(0xF0, 0x20, 0x24, 0x2B));
+        _mark.Text = error ? "\uE783" : "\uE930";
+        _mark.SetResourceReference(TextBlock.ForegroundProperty, error ? "ErrorBrush" : "SuccessBrush");
+        _frame.SetResourceReference(Border.BorderBrushProperty, error ? "ErrorBrush" : "ControlBorderBrush");
+    }
+
+    public bool Display(string text, bool error)
+    {
+        SetMessage(text, error);
         if (!IsVisible && !WindowPrivacy.Current.TryShow(this)) return false;
         UpdateLayout();
         var area = SystemParameters.WorkArea;

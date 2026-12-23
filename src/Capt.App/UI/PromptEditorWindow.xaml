@@ -2,19 +2,23 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:ClassModifier="internal"
-        Title="Системный промпт" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        Title="Системный промпт" Width="500" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource CaptWindow}">
-    <StackPanel Margin="20">
+    <StackPanel>
+    <StackPanel Margin="20,18,20,20">
         <TextBlock Text="Название" Margin="0,0,0,4" />
         <TextBox x:Name="NameBox" TextChanged="OnChanged" AutomationProperties.Name="Название" />
         <TextBlock Text="Текст" Margin="0,12,0,4" />
         <TextBox x:Name="TextBox" Height="180" AcceptsReturn="True" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" TextChanged="OnChanged"
                  AutomationProperties.Name="Текст системного промпта" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="Отмена" IsCancel="True" MinWidth="90" />
-            <Button x:Name="SaveButton" Content="Сохранить" IsDefault="True" MinWidth="90" Margin="8,0,0,0"
+    </StackPanel>
+    <Border Style="{StaticResource DialogFooter}">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Отмена" IsCancel="True" MinWidth="100" />
+            <Button x:Name="SaveButton" Content="Сохранить" IsDefault="True" MinWidth="100" Margin="8,0,0,0"
                     Style="{StaticResource AccentButton}" HorizontalContentAlignment="Center" Click="OnSave" />
         </StackPanel>
+    </Border>
     </StackPanel>
 </Window>

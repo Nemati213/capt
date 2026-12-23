@@ -4,9 +4,9 @@
                xmlns:ui="clr-namespace:Capt.App.UI"
                x:ClassModifier="internal"
                Title="Памятка по сочетаниям" Width="660" Height="580" MinWidth="540" MinHeight="350"
-               WindowStartupLocation="CenterScreen">
+               WindowStartupLocation="CenterScreen" Background="{DynamicResource PanelBrush}">
     <DockPanel>
-        <Border DockPanel.Dock="Top" Padding="20" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+        <Border DockPanel.Dock="Top" Padding="20,16,20,14">
             <StackPanel>
                 <Border HorizontalAlignment="Left" Background="{DynamicResource SubtleBrush}" CornerRadius="6" Padding="2">
                     <StackPanel Orientation="Horizontal">
@@ -23,7 +23,7 @@
             </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Sections" Margin="20" />
+            <StackPanel x:Name="Sections" Margin="20,0,18,8" />
         </ScrollViewer>
     </DockPanel>
 </ui:CaptWindow>

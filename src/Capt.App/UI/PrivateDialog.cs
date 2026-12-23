@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using Capt.App.Platform;
 using Capt.Core;
 
@@ -38,13 +39,13 @@ internal static class PrivateDialog
     public static bool Confirm(Window? owner, string title, string message, string accept) =>
         WindowPrivacy.Current.ShowDialog(Create(owner, title, message, accept));
 
-    private static Window Create(Window? owner, string title, string message, string accept)
+    internal static Window Create(Window? owner, string title, string message, string accept)
     {
-        var panel = new StackPanel { Margin = new Thickness(18) };
+        var panel = new StackPanel();
         var dialog = new Window
         {
             Owner = owner, Title = title, ShowInTaskbar = false, Content = panel,
-            Width = 430, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            Width = 450, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             Topmost = owner is null
         };
@@ -53,19 +54,36 @@ internal static class PrivateDialog
         {
             MaxHeight = SystemParameters.WorkArea.Height * 0.6,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
+            Content = Body(message)
         });
         var buttons = new StackPanel
         {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 16, 0, 0)
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right
         };
-        var cancel = new Button { Content = "Отмена", IsCancel = true, IsDefault = true, MinWidth = 90 };
-        var confirm = new Button { Content = accept, Margin = new Thickness(8, 0, 0, 0), MinWidth = 90 };
+        var cancel = new Button { Content = "Отмена", IsCancel = true, IsDefault = true, MinWidth = 100 };
+        var confirm = new Button { Content = accept, Margin = new Thickness(8, 0, 0, 0), MinWidth = 100 };
         confirm.Click += (_, _) => dialog.DialogResult = true;
         buttons.Children.Add(cancel);
         buttons.Children.Add(confirm);
-        panel.Children.Add(buttons);
+        var footer = new Border { Child = buttons };
+        footer.SetResourceReference(FrameworkElement.StyleProperty, "DialogFooter");
+        panel.Children.Add(footer);
         return dialog;
+    }
+
+    // The question stands out when details follow it after an empty line.
+    private static TextBlock Body(string message)
+    {
+        var text = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20, 18, 20, 20), LineHeight = 19 };
+        var split = message.ReplaceLineEndings("\n").IndexOf("\n\n", StringComparison.Ordinal);
+        if (split < 0)
+        {
+            text.Text = message;
+            return text;
+        }
+        message = message.ReplaceLineEndings("\n");
+        text.Inlines.Add(new Run(message[..split]) { FontSize = 15, FontWeight = FontWeights.SemiBold });
+        text.Inlines.Add(new Run(message[split..]));
+        return text;
     }
 }

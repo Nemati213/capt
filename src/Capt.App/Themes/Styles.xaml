@@ -50,6 +50,14 @@
             <Setter Property="CornerRadius" Value="8" />
         </Style>
 
+        <!-- Bottom strip of a dialog with its buttons, as in Windows 11. -->
+        <Style TargetType="Border" x:Key="DialogFooter">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="20,14" />
+        </Style>
+
         <!-- For both navigation styles Header is the section title and Tag is its glyph.
              Sections on the window background. Actions shared by every section sit to the right of the tabs. -->
         <Style TargetType="TabControl" x:Key="NavigationTabs" BasedOn="{StaticResource {x:Type TabControl}}">

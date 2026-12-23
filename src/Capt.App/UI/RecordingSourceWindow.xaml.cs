@@ -25,7 +25,7 @@ internal partial class RecordingSourceWindow : CaptWindow
         };
     }
 
-    private void Refresh()
+    internal void Refresh()
     {
         if (!_recording.CanConfigure)
         {
@@ -36,6 +36,7 @@ internal partial class RecordingSourceWindow : CaptWindow
         var preferred = _recording.PreferredProcessName;
         Sources.ItemsSource = _recording.AvailableSources.OrderByDescending(source => source.Matches(preferred)).ToArray();
         Sources.SelectedIndex = -1;
+        Empty.Visibility = Sources.HasItems ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) =>

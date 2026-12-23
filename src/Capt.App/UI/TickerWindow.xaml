@@ -3,19 +3,19 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource CaptWindow}" Title="Бегущая строка — Capt"
         ResizeMode="NoResize" ShowInTaskbar="True" WindowStartupLocation="Manual">
-    <Grid Margin="12,6">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <ScrollViewer x:Name="Track" VerticalAlignment="Center" Focusable="False"
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Style="{StaticResource DialogFooter}" Padding="6,3">
+            <DockPanel LastChildFill="False">
+                <Button x:Name="PauseButton" Style="{StaticResource QuietButton}" Content="Пауза" MinWidth="104" Click="OnPause" />
+                <Button x:Name="Faster" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Ускорить"
+                        AutomationProperties.Name="Ускорить" Click="OnFaster" />
+                <Button x:Name="Slower" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE738;" ToolTip="Замедлить"
+                        AutomationProperties.Name="Замедлить" Click="OnSlower" />
+            </DockPanel>
+        </Border>
+        <ScrollViewer x:Name="Track" VerticalAlignment="Center" Focusable="False" Margin="14,0"
                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
             <TextBlock x:Name="TickerText" TextWrapping="NoWrap" FontSize="16" />
         </ScrollViewer>
-        <DockPanel Grid.Row="1" LastChildFill="False">
-            <Button x:Name="PauseButton" Content="Пауза" MinWidth="104" Click="OnPause" />
-            <Button x:Name="Faster" DockPanel.Dock="Right" Content="+" ToolTip="Ускорить" AutomationProperties.Name="Ускорить" Click="OnFaster" />
-            <Button x:Name="Slower" DockPanel.Dock="Right" Content="−" ToolTip="Замедлить" AutomationProperties.Name="Замедлить" Click="OnSlower" />
-        </DockPanel>
-    </Grid>
+    </DockPanel>
 </Window>

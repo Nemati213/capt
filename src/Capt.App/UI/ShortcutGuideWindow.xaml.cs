@@ -32,10 +32,10 @@ internal partial class ShortcutGuideWindow : CaptWindow
     private void Render(bool stealth)
     {
         Sections.Children.Clear();
-        Section("Приватность", "",
+        Section("Приватность", "\uE72E",
                 (Label(CaptAction.HideContent), "Сразу скрыть все окна и строки Capt. Запись продолжится. " +
                  "Чтобы вернуть текст, выберите «Возобновить показ» в трее."));
-        Section("Съёмка", "",
+        Section("Съёмка", "\uE722",
                 (Label(CaptAction.CaptureRegion), "Выделить область мышью."),
                 (Label(CaptAction.CaptureScreen), "Снять основной экран."),
                 (Label(CaptAction.Send), "Отправить выбранный снимок с вопросом. В Stealth Mode доступно для снимков из буфера."),
@@ -43,25 +43,25 @@ internal partial class ShortcutGuideWindow : CaptWindow
         Note("Если заняты стандартные клавиши снимков, Capt пробует свободные Ctrl+Alt+E и Ctrl+Alt+D. " +
              "Действующие сочетания указаны в меню значка Capt в трее.");
 
-        Section("Запись звука", "",
+        Section("Запись звука", "\uE720",
                 (Label(CaptAction.ToggleRecording), "Начать или остановить запись приложения из профиля. " +
                  "Если источник не найден или совпадений несколько, выберите процесс. Уточнение текста не прерывается."),
                 (Label(CaptAction.SendTranscript), "Собрать снимки и тексты из буфера. Во время записи добавить новые фразы до нажатия. " +
                  (stealth ? "Для запроса с речью используется провайдер текста из профиля." : "Следующие снимки попадут в новый запрос.")));
         if (stealth)
-            Section("Расшифровка и ответы", "",
+            Section("Расшифровка и ответы", "\uE8BD",
                     (Label(CaptAction.ToggleLiveTranscript), "Показать или скрыть готовые фразы. Запись продолжается, место вывода в профиле не меняется."),
                     (Label(CaptAction.ToggleAnswer), "Показать ответ ИИ там, где его выводит профиль, или скрыть его."),
                     ($"{Label(CaptAction.PreviousAnswer)} / {Label(CaptAction.NextAnswer)}",
                      "Предыдущий / следующий из последних девяти ответов. Ничего не отправляется повторно."),
                     (Label(CaptAction.PickOutput), "Выбрать место вывода расшифровки и ответа для профиля."));
         else
-            Section("Ответ ИИ", "",
+            Section("Ответ ИИ", "\uE8BD",
                     (Label(CaptAction.ToggleAnswer), "Показать или скрыть окно ответа."),
                     (Label(CaptAction.ToggleTicker), "Запустить бегущую строку с ответом или поставить её на паузу."),
                     ($"{Label(CaptAction.SlowerTicker)} / {Label(CaptAction.FasterTicker)}", "Замедлить / ускорить бегущую строку."));
 
-        Section("Буфер и запросы", "",
+        Section("Буфер и запросы", "\uE77F",
                 (Label(CaptAction.AttachClipboardText), "Добавить текст из буфера обмена Windows к вложениям профиля без отправки."),
                 (Label(CaptAction.RemoveLastAttachment), "Убрать из буфера последний снимок или текст, ещё не назначенный запросу."),
                 (Label(CaptAction.ClearBuffer), "Очистить буфер активного профиля после подтверждения. WAV, TXT, история и назначенные запросы сохранятся."),
@@ -71,7 +71,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.ResetFollowUp), "Сбросить контекст уточнений, сохранив ответ и новые вложения."),
                 (Label(CaptAction.CopyAnswer), stealth ? "Скопировать показанный ответ ИИ." : "Скопировать последний ответ ИИ."));
 
-        Section("Быстрый выбор", "",
+        Section("Быстрый выбор", "\uE8FD",
                 (Label(CaptAction.PickProfile), "Открыть список профилей."),
                 (Label(CaptAction.PickSource), "Открыть список приложений для записи."),
                 (Label(CaptAction.PickInstruction), stealth ? "Выбрать инструкцию для текста в профиле." : "Выбрать инструкцию ручного анализа."),
@@ -84,21 +84,21 @@ internal partial class ShortcutGuideWindow : CaptWindow
         {
             Note("Автоотправка снимков включается отдельно в профиле. Количество вложений видно в трее. " +
                  "Выключить Stealth Mode и завершить Capt можно через меню значка.", secondary: false);
-            Section("Чтение ответа", "",
+            Section("Чтение ответа", "\uE736",
                     (KeyFor(StealthKey.Answer), "Нажмите для показа или скрытия. Удерживайте для временного просмотра."),
                     ($"{KeyFor(StealthKey.Next)} / {KeyFor(StealthKey.Previous)}", "Следующая / предыдущая строка или страница у курсора."),
                     ($"{KeyFor(StealthKey.Answer)} + ← ↑ / ↓ →", "Удерживая сочетание, листайте назад / вперёд. H и L работают так же."),
                     (KeyFor(StealthKey.Pin), "Закрепить строку на 20 секунд. Нажмите ещё раз, чтобы снять закрепление."),
                     (KeyFor(StealthKey.ExtendPin), "Продлить закрепление на 30 секунд."),
                     (KeyFor(StealthKey.Scroll), "Начать перелистывание. Для текста у курсора интервал задаётся в профиле, для строки он равен 2 с."));
-            Section("Положение и вид строки", "",
+            Section("Положение и вид строки", "\uE7C2",
                     ($"{KeyFor(StealthKey.Corner)} + стрелка", "Изменить общий угол и сбросить позиции отдельных приложений."),
                     ($"{KeyFor(StealthKey.Nudge)} + стрелка", "Сдвинуть строку на 5% по выбранной оси для текущего приложения."),
                     ($"{KeyFor(StealthKey.LessOpaque)} / {KeyFor(StealthKey.MoreOpaque)}", "Уменьшить / увеличить непрозрачность текста на 10 п. п."));
         }
         else
         {
-            Section("Окна и отправка", "",
+            Section("Окна и отправка", "\uE737",
                     (Label(CaptAction.ToggleWindow), "Показать или скрыть основное окно."),
                     (Label(CaptAction.Settings), "Открыть настройки."),
                     (Label(CaptAction.SaveKey), "Сохранить ключ выбранного провайдера."),
@@ -126,7 +126,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
         var list = new StackPanel();
         foreach (var (keys, description) in rows)
         {
-            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
             var chip = new Border
@@ -148,12 +148,11 @@ internal partial class ShortcutGuideWindow : CaptWindow
         }
         var section = new Border
         {
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(8),
+            Padding = new Thickness(12, 9, 12, 9),
             Margin = new Thickness(0, 0, 0, 18),
             Child = list
         };
-        section.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        section.SetResourceReference(StyleProperty, "Card");
         Sections.Children.Add(section);
     }
 }

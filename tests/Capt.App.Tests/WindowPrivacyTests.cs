@@ -80,6 +80,41 @@ public class WindowPrivacyTests
     });
 
     [Fact]
+    public Task NativeWindowsFollowTheSamePolicy() => UiThread.Run(() =>
+    {
+        const nint window = 42;
+        var (applied, shows, hides, fail) = (new List<(nint, bool)>(), 0, 0, false);
+        var privacy = new WindowPrivacy((handle, enable) =>
+        {
+            applied.Add((handle, enable));
+            return fail && enable ? "error" : null;
+        });
+        bool TryShow() => privacy.TryShow(window, () => shows++, () => hides++);
+
+        privacy.SetProtection(true);
+        Assert.True(TryShow());
+        Assert.Equal([(window, true)], applied); // Checked before the first frame.
+        Assert.Equal((1, 0), (shows, hides));
+
+        privacy.SetProtection(false);
+        Assert.Equal((window, false), applied[^1]);
+        privacy.Hide();
+        Assert.Equal(1, hides);
+        Assert.False(TryShow());
+        Assert.True(privacy.Resume());
+
+        privacy.Forget(window);
+        applied.Clear();
+        privacy.SetProtection(true);
+        Assert.Empty(applied);
+        fail = true;
+        Assert.False(TryShow());
+        Assert.True(privacy.Hidden);
+        Assert.Equal((1, 1), (shows, hides));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task RealWindowsAndNewEditorsRespectHiddenState() => UiThread.Run(() =>
     {
         WindowRenderTests.EnsureAppResources();

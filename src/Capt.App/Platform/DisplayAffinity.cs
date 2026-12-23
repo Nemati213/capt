@@ -43,6 +43,8 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
 
     private static Window[] Windows => Application.Current?.Windows.Cast<Window>().ToArray() ?? [];
     private readonly HashSet<ComboBox> _openLists = [];
+    // Plain Win32 windows are not in Application.Windows. Each comes with the action that takes it off the screen.
+    private readonly Dictionary<nint, Action> _nativeWindows = [];
 
     // ComboBox lists live in separate native windows outside Application.Windows.
     public static void RegisterPopups()
@@ -103,9 +105,9 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
         Enabled = enable;
         Failure = null;
         // A failure can close owned windows, so finish the pass before hiding anything.
-        foreach (var window in Windows)
+        foreach (var handle in Windows.Select(window => new WindowInteropHelper(window).Handle)
+                     .Concat(_nativeWindows.Keys).ToArray())
         {
-            var handle = new WindowInteropHelper(window).Handle;
             if (handle == 0) continue;
             var error = apply(handle, enable);
             Failure ??= error;
@@ -128,6 +130,7 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
         CloseLists();
         foreach (var window in Windows)
             if (window.IsVisible) window.Hide();
+        foreach (var hide in _nativeWindows.Values.ToArray()) hide();
         Changed?.Invoke();
     }
 
@@ -142,10 +145,11 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
     }
 
     // EnsureHandle creates a hidden native window. Loaded is too late to protect its first frame.
-    private bool Prepare(Window window)
+    private bool Prepare(Window window) => !Hidden && Prepare(new WindowInteropHelper(window).EnsureHandle());
+
+    private bool Prepare(nint handle)
     {
         if (Hidden) return false;
-        var handle = new WindowInteropHelper(window).EnsureHandle();
         if (Enabled && apply(handle, true) is { } error)
         {
             Report(error);
@@ -160,6 +164,18 @@ internal sealed class WindowPrivacy(Func<nint, bool, string?> apply)
         window.Show();
         return window.IsVisible;
     }
+
+    /// <summary>The same check for a plain Win32 window. Call <see cref="Forget"/> before destroying it.</summary>
+    /// <param name="hide">Runs when Capt hides all of its content.</param>
+    public bool TryShow(nint window, Action show, Action hide)
+    {
+        if (!Prepare(window)) return false;
+        _nativeWindows[window] = hide;
+        show();
+        return !Hidden;
+    }
+
+    public void Forget(nint window) => _nativeWindows.Remove(window);
 
     public bool ShowDialog(Window window)
     {

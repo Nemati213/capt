@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Interop;
 using Capt.App.Platform;
 using Capt.Core;
 using Microsoft.Win32;
@@ -12,8 +11,6 @@ namespace Capt.App.Capture;
 /// </summary>
 internal sealed class RegionPicker : IRegionPicker
 {
-    private const int EscapeHotKeyId = 0xCA70;
-
     public async Task<CaptureRegion?> SelectAsync(bool stealth, Action<bool> onDraggingChanged)
     {
         var monitors = Monitors.All();
@@ -28,16 +25,8 @@ internal sealed class RegionPicker : IRegionPicker
         EventHandler displaysChanged = (_, _) =>
             dispatcher.BeginInvoke(() => Fail(CaptureException.DisplayUnavailable()));
         EventHandler deactivated = (_, _) => Finish(null);
-        HwndSource? escapeSource = null;
-        HwndSourceHook escapeHook = (IntPtr _, int message, IntPtr wParam, IntPtr _, ref bool handled) =>
-        {
-            if (message == Native.WmHotKey && wParam.ToInt32() == EscapeHotKeyId)
-            {
-                handled = true;
-                Finish(null);
-            }
-            return IntPtr.Zero;
-        };
+        SelectionWindow? escapeWindow = null;
+        CaptureRegion? selection = null;
 
         // Show the same desktop that the screenshot will contain, without Capt's own windows.
         var hidden = OwnWindows.Hide([.. OwnWindows.ShownDuringSelection]);
@@ -51,23 +40,24 @@ internal sealed class RegionPicker : IRegionPicker
             var cursor = Monitors.UnderCursor();
             var keyWindow = windows.FirstOrDefault(window => window.Monitor.Id == cursor?.Id) ?? windows[0];
             foreach (var window in windows)
-                if (!WindowPrivacy.Current.TryShow(window)) return null;
+                if (!window.TryShow()) return null;
+            foreach (var window in windows)
+                if (!window.TryShowHint()) return null;
 
             if (stealth)
             {
                 // The windows never take focus, so Esc is reserved only while the selection is open.
-                escapeSource = HwndSource.FromHwnd(keyWindow.Handle);
-                escapeSource?.AddHook(escapeHook);
-                Native.RegisterHotKey(keyWindow.Handle, EscapeHotKeyId, 0, Native.VkEscape);
+                escapeWindow = keyWindow;
+                Native.RegisterHotKey(keyWindow.Handle, SelectionWindow.EscapeHotKeyId, 0, Native.VkEscape);
             }
             else
             {
-                keyWindow.Activate();
-                keyWindow.Focus();
+                // The windows are already on screen: activation is the slowest step of opening.
+                Native.SetForegroundWindow(keyWindow.Handle);
                 Application.Current.Deactivated += deactivated;
             }
 
-            var selection = await completion.Task;
+            selection = await completion.Task;
             RestoreFocus(stealth, selection, previousForeground);
             return selection;
         }
@@ -75,13 +65,15 @@ internal sealed class RegionPicker : IRegionPicker
         {
             SystemEvents.DisplaySettingsChanged -= displaysChanged;
             Application.Current.Deactivated -= deactivated;
-            if (escapeSource is not null)
-            {
-                Native.UnregisterHotKey(escapeSource.Handle, EscapeHotKeyId);
-                escapeSource.RemoveHook(escapeHook);
-            }
-            foreach (var window in windows) window.Close();
+            if (escapeWindow is not null) Native.UnregisterHotKey(escapeWindow.Handle, SelectionWindow.EscapeHotKeyId);
+            foreach (var window in windows) window.Dispose();
             hidden.Dispose();
+            if (selection is not null)
+            {
+                // The screenshot is next. Without capture protection it would still show the dimmed desktop.
+                Native.DwmFlush();
+                Native.DwmFlush();
+            }
         }
     }
 

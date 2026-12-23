@@ -159,6 +159,113 @@ public class CaptureTests
         }
     }
 
+    [Fact]
+    public async Task HidingContentCancelsSelection()
+    {
+        var center = (X: Primary.Bounds.X + Primary.Bounds.Width / 2, Y: Primary.Bounds.Y + Primary.Bounds.Height / 2);
+        var picking = UiThread.Run(() => new RegionPicker().SelectAsync(true, _ => { }));
+        try
+        {
+            Assert.True(await WaitForPicker(center.X, center.Y), "Selection window did not cover the display.");
+            await UiThread.Run(() =>
+            {
+                WindowPrivacy.Current.Hide();
+                return Task.CompletedTask;
+            });
+            Assert.Null(await picking.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(Input.IsOwnWindowAt(center.X, center.Y), "Selection window stayed open.");
+        }
+        finally
+        {
+            await UiThread.Run(() => Task.FromResult(WindowPrivacy.Current.Resume()));
+        }
+    }
+
+    /// <summary>Protection is off, so the test can see what the user sees.</summary>
+    [Fact]
+    public async Task SelectionIsClearWithBorderWhileTheRestIsDimmedAndTheScreenshotIsClean()
+    {
+        var display = Primary.Bounds;
+        var area = new PixelRect(display.X + display.Width / 2 - 300, display.Y + display.Height / 2 - 200, 600, 400);
+        var start = (X: area.X + 100, Y: area.Y + 100);
+        var original = Input.Cursor;
+        var protection = WindowPrivacy.Current.Enabled;
+        Window? backdrop = null;
+        try
+        {
+            var picking = await UiThread.Run(async () =>
+            {
+                WindowPrivacy.Current.SetProtection(false);
+                backdrop = new Window
+                {
+                    WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Topmost = true,
+                    Background = new SolidColorBrush(Color.FromRgb(200, 100, 0)), ShowInTaskbar = false, ShowActivated = false
+                };
+                backdrop.Show();
+                var handle = new WindowInteropHelper(backdrop).Handle;
+                Native.SetWindowPos(handle, Native.HwndTopmost, area.X, area.Y, area.Width, area.Height, Native.SwpNoActivate);
+                await Task.Delay(300);
+                Input.MoveTo(start.X, start.Y);
+                // The picker hides Capt's own windows. Bring the backdrop back to look through the selection.
+                var pick = new RegionPicker().SelectAsync(false, _ => { });
+                var cloak = 0;
+                Native.DwmSetWindowAttribute(handle, Native.DwmCloak, ref cloak, sizeof(int));
+                return new { Task = pick };
+            });
+            Assert.True(await WaitForPicker(start.X, start.Y), "Selection window did not cover the pointer.");
+
+            var dimmed = (R: 200 * 140 / 255, G: 100 * 140 / 255);
+            await Input.HoldDrag(start.X, start.Y, start.X + 300, start.Y + 200);
+            AssertColor(dimmed.R, dimmed.G, 0, start.X - 20, start.Y - 20);
+            AssertColor(200, 100, 0, start.X + 150, start.Y + 100);
+            Assert.True(ScreenColor(start.X, start.Y + 100).B > 80, "The left border is missing.");
+            // Moving back must dim the released part and leave no old border.
+            await Input.HoldMove(start.X + 150, start.Y + 120);
+            AssertColor(dimmed.R, dimmed.G, 0, start.X + 250, start.Y + 100);
+            AssertColor(dimmed.R, dimmed.G, 0, start.X + 299, start.Y + 150);
+            AssertColor(200, 100, 0, start.X + 100, start.Y + 60);
+            Input.ReleaseLeft();
+
+            var region = await picking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(new PixelRect(start.X, start.Y, 150, 120), region?.Bounds);
+            // Checked at once: the dimming must be gone before the first screenshot can start.
+            AssertColor(200, 100, 0, start.X - 20, start.Y - 20);
+        }
+        finally
+        {
+            Input.ReleaseLeft();
+            await CloseLeftoverPicker();
+            await UiThread.Run(() =>
+            {
+                backdrop?.Close();
+                WindowPrivacy.Current.SetProtection(protection);
+                return Task.CompletedTask;
+            });
+            Input.MoveTo(original.X, original.Y);
+        }
+    }
+
+    private static void AssertColor(int red, int green, int blue, int x, int y)
+    {
+        var color = ScreenColor(x, y);
+        Assert.True(Math.Abs(color.R - red) < 8 && Math.Abs(color.G - green) < 8 && Math.Abs(color.B - blue) < 8,
+                    $"Expected {red},{green},{blue} at {x},{y}, got {color.R},{color.G},{color.B}.");
+    }
+
+    private static (int R, int G, int B) ScreenColor(int x, int y)
+    {
+        var screen = Native.GetDC(IntPtr.Zero);
+        try
+        {
+            var color = GetPixel(screen, x, y);
+            return ((int)(color & 0xFF), (int)(color >> 8 & 0xFF), (int)(color >> 16 & 0xFF));
+        }
+        finally { Native.ReleaseDC(IntPtr.Zero, screen); }
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern uint GetPixel(IntPtr hdc, int x, int y);
+
     // Windows can deny foreground activation to a background test runner. Open the picker
     // from a real registered hotkey release, as Capt does when another app has focus.
     private static async Task<CaptureRegion?> PickWithShortcutAsync()

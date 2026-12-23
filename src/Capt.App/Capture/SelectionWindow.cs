@@ -1,90 +1,87 @@
-using System.Globalization;
-using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
 using Capt.App.Platform;
 using Capt.Core;
 
 namespace Capt.App.Capture;
 
-/// <summary>A borderless window that covers one display while the user drags a rectangle.</summary>
-internal sealed class SelectionWindow : Window
+/// <summary>
+/// Covers one display while the user drags a rectangle. Windows dims the display with the opacity of the window,
+/// and the selection is a hole in its shape, so a drag repaints only the edges.
+/// </summary>
+internal sealed class SelectionWindow : NativeWindow
 {
-    private const string Hint = "Выделите область мышью  ·  Esc — отмена";
-    private static readonly Brush Shade = Frozen(new SolidColorBrush(Color.FromArgb(115, 0, 0, 0)));
-    private static readonly Brush HintBackground = Frozen(new SolidColorBrush(Color.FromArgb(204, 0, 0, 0)));
-    private static readonly Pen Border = Frozen(new Pen(Brushes.White, 1));
-    // A fully transparent pixel would let the click reach the window underneath.
-    private static readonly Brush HitTestable = Frozen(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
+    public const int EscapeHotKeyId = 0xCA70;
+    private const byte ShadeAlpha = 115;
+    // A fully transparent window would let the click reach the window underneath.
+    private const byte InvisibleAlpha = 1;
 
     private readonly bool _stealth;
     private readonly Action<bool> _onDraggingChanged;
     private readonly Action<CaptureRegion?> _onFinish;
+    private readonly IntPtr _cursor;
+    private readonly int _border;
+    private readonly SelectionHint? _hint;
     private (int X, int Y)? _start;
     private PixelRect _selection;
     private bool _isDragging;
 
     public SelectionWindow(MonitorDescriptor monitor, bool stealth, Action<bool> onDraggingChanged,
                            Action<CaptureRegion?> onFinish)
+        : base("Выделите область мышью. Escape — отмена.", monitor.Bounds, stealth ? InvisibleAlpha : ShadeAlpha,
+               stealth ? Native.WsExNoActivate : 0)
     {
         Monitor = monitor;
         _stealth = stealth;
         _onDraggingChanged = onDraggingChanged;
         _onFinish = onFinish;
-
-        Title = "Выделение области";
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        AllowsTransparency = true;
-        Background = HitTestable;
-        Topmost = true;
-        ShowInTaskbar = false;
-        ShowActivated = !stealth;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = -32000;
-        Top = -32000;
-        Width = 1;
-        Height = 1;
-        if (!stealth) Cursor = Cursors.Cross;
-        AutomationProperties.SetName(this, "Выделите область мышью. Escape — отмена.");
-
-        IsVisibleChanged += (_, _) => { if (!IsVisible) _onFinish(null); };
-        SourceInitialized += (_, _) => PlaceOnMonitor(applyStyle: true);
-        DpiChanged += (_, _) => PlaceOnMonitor(applyStyle: false);
+        _cursor = Native.LoadCursor(IntPtr.Zero, stealth ? Native.CursorArrow : Native.CursorCross);
+        if (stealth) return;
+        var scale = Desktop.Scale(monitor);
+        _border = Math.Max(1, (int)Math.Round(scale));
+        _hint = SelectionHint.Create(monitor.Bounds, scale, Handle);
     }
 
     public MonitorDescriptor Monitor { get; }
 
-    public IntPtr Handle => new WindowInteropHelper(this).Handle;
+    public bool TryShowHint() => _hint is null || _hint.TryShow();
 
-    private void PlaceOnMonitor(bool applyStyle)
+    protected override void OnContentHidden() => _onFinish(null);
+
+    protected override IntPtr? OnMessage(uint message, IntPtr wParam, IntPtr lParam)
     {
-        var handle = Handle;
-        if (applyStyle)
+        switch (message)
         {
-            var style = Native.GetWindowLongPtr(handle, Native.GwlExStyle).ToInt64() | Native.WsExToolWindow;
-            if (_stealth) style |= Native.WsExNoActivate;
-            Native.SetWindowLongPtr(handle, Native.GwlExStyle, new IntPtr(style));
+            case Native.WmSetCursor:
+                Native.SetCursor(_cursor);
+                return 1;
+            case Native.WmLeftDown:
+                _start = Monitors.MessagePosition();
+                Select(default);
+                Native.SetCapture(Handle);
+                return 0;
+            case Native.WmMouseMove:
+                Drag(leftDown: (wParam.ToInt64() & Native.MkLeftButton) != 0);
+                return 0;
+            case Native.WmLeftUp:
+                Release();
+                return 0;
+            case Native.WmCaptureChanged when _start is not null:
+                // Another window took the mouse, so the button release will never arrive.
+                Reset();
+                return 0;
+            case Native.WmRightDown:
+            case Native.WmClose:
+            case Native.WmKeyDown when wParam.ToInt64() == Native.VkEscape:
+            case Native.WmHotKey when wParam.ToInt64() == EscapeHotKeyId:
+                _onFinish(null);
+                return 0;
+            default:
+                return null;
         }
-        var bounds = Monitor.Bounds;
-        var flags = _stealth ? Native.SwpNoActivate : 0u;
-        Native.SetWindowPos(handle, Native.HwndTopmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, flags);
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    private void Drag(bool leftDown)
     {
-        _start = Monitors.MessagePosition();
-        _selection = default;
-        CaptureMouse();
-        InvalidateVisual();
-        e.Handled = true;
-    }
-
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        if (_start is null || e.LeftButton != MouseButtonState.Pressed) return;
+        if (_start is null || !leftDown) return;
         if (_stealth && !_isDragging)
         {
             _isDragging = true;
@@ -93,88 +90,91 @@ internal sealed class SelectionWindow : Window
         UpdateSelection();
     }
 
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    private void Release()
     {
         if (_start is null) return;
         UpdateSelection();
         _start = null;
-        ReleaseMouseCapture();
-        e.Handled = true;
+        Native.ReleaseCapture();
+        if (CaptureGeometry.IsUsableSelection(_selection)) _onFinish(new CaptureRegion(Monitor.Id, _selection));
+        else Reset();
+    }
 
-        if (CaptureGeometry.IsUsableSelection(_selection))
-        {
-            _onFinish(new CaptureRegion(Monitor.Id, _selection));
-            return;
-        }
+    private void Reset()
+    {
+        _start = null;
         if (_isDragging)
         {
             _isDragging = false;
             _onDraggingChanged(false);
         }
-        _selection = default;
-        InvalidateVisual();
-    }
-
-    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        _onFinish(null);
-    }
-
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        _onFinish(null);
+        Select(default);
     }
 
     private void UpdateSelection()
     {
         if (_start is not { } start) return;
         var end = Monitors.MessagePosition();
-        _selection = CaptureGeometry.SelectionBetween(start.X, start.Y, end.X, end.Y, Monitor.Bounds);
-        if (!_stealth) InvalidateVisual();
+        Select(CaptureGeometry.SelectionBetween(start.X, start.Y, end.X, end.Y, Monitor.Bounds));
     }
 
-    protected override void OnRender(DrawingContext context)
+    private void Select(PixelRect selection)
     {
-        base.OnRender(context);
+        if (selection == _selection) return;
+        var previous = _selection;
+        _selection = selection;
         if (_stealth) return;
 
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        Geometry shade = new RectangleGeometry(bounds);
-        if (!_selection.IsEmpty)
+        if (selection.IsEmpty) TryShowHint();
+        else _hint?.Hide();
+        var shape = Native.CreateRectRgn(0, 0, Bounds.Width, Bounds.Height);
+        if (Hole(selection) is { } hole)
         {
-            var selection = new Rect((_selection.X - Monitor.Bounds.X) / dpi.DpiScaleX,
-                                     (_selection.Y - Monitor.Bounds.Y) / dpi.DpiScaleY,
-                                     _selection.Width / dpi.DpiScaleX,
-                                     _selection.Height / dpi.DpiScaleY);
-            shade = new CombinedGeometry(GeometryCombineMode.Exclude, shade, new RectangleGeometry(selection));
-            context.DrawGeometry(Shade, null, shade);
-            selection.Inflate(-0.5, -0.5);
-            context.DrawRectangle(null, Border, selection);
-            return;
+            var cut = Native.CreateRectRgn(hole.Left, hole.Top, hole.Right, hole.Bottom);
+            Native.CombineRgn(shape, shape, cut, Native.RegionDifference);
+            Native.DeleteObject(cut);
         }
-
-        context.DrawGeometry(Shade, null, shade);
-        DrawHint(context, bounds, dpi);
+        Native.SetWindowRgn(Handle, shape, false);
+        // Windows skips the hole, so this repaints the strip between the two rectangles and their borders.
+        Native.InvalidateRect(Handle, Local(previous), false);
+        Native.InvalidateRect(Handle, Local(selection), false);
+        Native.UpdateWindow(Handle);
     }
 
-    private static void DrawHint(DrawingContext context, Rect bounds, DpiScale dpi)
+    protected override void Paint(IntPtr hdc)
     {
-        var text = new FormattedText(Hint, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                                     new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Medium,
-                                                  FontStretches.Normal),
-                                     14, Brushes.White, dpi.PixelsPerDip);
-        var pill = new Rect(bounds.Width / 2 - text.Width / 2 - 14, 45, text.Width + 28, text.Height + 14);
-        context.DrawRoundedRectangle(HintBackground, null, pill, pill.Height / 2, pill.Height / 2);
-        context.DrawText(text, new Point(pill.X + 14, pill.Y + 7));
+        if (!_stealth && !_selection.IsEmpty)
+        {
+            var border = Local(_selection);
+            Native.FillRect(hdc, border, Native.GetStockObject(Native.WhiteBrush));
+            Native.ExcludeClipRect(hdc, border.Left, border.Top, border.Right, border.Bottom);
+        }
+        var display = new Native.Rect { Right = Bounds.Width, Bottom = Bounds.Height };
+        Native.FillRect(hdc, display, Native.GetStockObject(Native.BlackBrush));
     }
 
-    private static T Frozen<T>(T freezable) where T : Freezable
+    /// <summary>The selection without its border, or null while it is thinner than the border.</summary>
+    private Native.Rect? Hole(PixelRect selection)
     {
-        freezable.Freeze();
-        return freezable;
+        if (selection.Width <= 2 * _border || selection.Height <= 2 * _border) return null;
+        var hole = Local(selection);
+        return new Native.Rect
+        {
+            Left = hole.Left + _border, Top = hole.Top + _border,
+            Right = hole.Right - _border, Bottom = hole.Bottom - _border
+        };
+    }
+
+    private Native.Rect Local(PixelRect area) => new()
+    {
+        Left = area.X - Bounds.X, Top = area.Y - Bounds.Y,
+        Right = area.Right - Bounds.X, Bottom = area.Bottom - Bounds.Y
+    };
+
+    public override void Dispose()
+    {
+        _start = null;
+        _hint?.Dispose();
+        base.Dispose();
     }
 }

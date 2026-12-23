@@ -125,6 +125,25 @@ internal static class Input
         await Task.Delay(80);
     }
 
+    /// <summary>Presses the left button and drags without releasing it. Always pair with <see cref="ReleaseLeft"/>.</summary>
+    public static async Task HoldDrag(int fromX, int fromY, int toX, int toY)
+    {
+        SetCursorPos(fromX, fromY);
+        await Task.Delay(80);
+        Mouse(LeftDown);
+        await Task.Delay(80);
+        await HoldMove((fromX + toX) / 2, (fromY + toY) / 2);
+        await HoldMove(toX, toY);
+    }
+
+    public static async Task HoldMove(int x, int y)
+    {
+        SetCursorPos(x, y);
+        await Task.Delay(120);
+    }
+
+    public static void ReleaseLeft() => Mouse(LeftUp);
+
     public static async Task RightClick(int x, int y)
     {
         SetCursorPos(x, y);

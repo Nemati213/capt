@@ -52,6 +52,9 @@ internal static partial class Native
     public const int DwmCloak = 13;
     public const int DwmUseImmersiveDarkMode = 20;
     public const int DwmWindowCornerPreference = 33;
+    public const int DwmSystemBackdropType = 38;
+    public const int DwmBackdropNone = 1;
+    public const int DwmBackdropMainWindow = 2;
     public const int DwmRoundSmall = 3;
     public const int GwlExStyle = -20;
     public const int WsExNoActivate = 0x08000000;
@@ -159,6 +162,15 @@ internal static partial class Native
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Margins
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmExtendFrameIntoClientArea(nint window, in Margins margins);
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmFlush();

@@ -48,7 +48,17 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
         }
     });
 
-    private async Task CheckMonitor(PixelRect workArea, string backend, bool overlay, RenderMode mode)
+    [DisplayAffinityTheory]
+    [InlineData("gdi", false)]
+    [InlineData("wgc", true)]
+    public Task MicaRespectsCaptureProtection(string backend, bool dark) => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        using var themes = new ThemeManager(new AppSettings(), () => dark, () => false, () => true);
+        await CheckMonitor(Monitors.All().First().WorkArea, backend, false, RenderMode.Default, mica: true);
+    });
+
+    private async Task CheckMonitor(PixelRect workArea, string backend, bool overlay, RenderMode mode, bool mica = false)
     {
         var x = workArea.X + workArea.Width / 2;
         var y = workArea.Y + workArea.Height / 2;
@@ -73,10 +83,10 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
             Content = new Border { Background = Brushes.Magenta, Width = 36, Height = 36 }
         } : new CaptWindow
         {
-            Style = null,
+            Style = mica ? (Style)Application.Current.FindResource("MicaWindow") : null,
             WindowStyle = WindowStyle.None,
             ResizeMode = ResizeMode.NoResize,
-            Content = new Border { Background = Brushes.Magenta },
+            Content = new Border { Background = Brushes.Magenta, Margin = new Thickness(mica ? 8 : 0) },
             Topmost = true,
             ShowInTaskbar = false,
             ShowActivated = false,
@@ -94,6 +104,12 @@ public class DisplayAffinityCaptureTests(ITestOutputHelper output)
             WindowPrivacy.Current.SetProtection(true);
             Assert.Null(DisplayAffinity.Apply(backdropHwnd, false));
             var hwnd = await ShowAtAsync(window, x - 48, y - 48, 96);
+            if (mica && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
+            {
+                Assert.True(((CaptWindow)window).MicaActive);
+                Assert.Equal(0, Native.DwmGetWindowAttribute(hwnd, Native.DwmSystemBackdropType, out int backdropType, sizeof(int)));
+                Assert.Equal(Native.DwmBackdropMainWindow, backdropType);
+            }
             var target = HwndSource.FromHwnd(hwnd).CompositionTarget;
             target.RenderMode = mode;
             output.WriteLine($"Windows {Environment.OSVersion.Version}, WPF rendering tier {RenderCapability.Tier >> 16}, target {target.RenderMode}.");

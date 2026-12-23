@@ -8,7 +8,7 @@
                Title="Настройки Capt"
                Width="820" Height="706" MinWidth="680" MinHeight="500"
                WindowStartupLocation="CenterScreen"
-               Background="{DynamicResource PanelBrush}">
+               Style="{StaticResource MicaWindow}">
 
     <Window.Resources>
         <Style TargetType="Border" x:Key="Group">

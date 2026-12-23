@@ -4,7 +4,7 @@
                xmlns:ui="clr-namespace:Capt.App.UI"
                x:ClassModifier="internal"
                Title="Памятка по сочетаниям" Width="660" Height="580" MinWidth="540" MinHeight="350"
-               WindowStartupLocation="CenterScreen" Background="{DynamicResource PanelBrush}">
+               WindowStartupLocation="CenterScreen" Style="{StaticResource MicaWindow}">
     <DockPanel>
         <Border DockPanel.Dock="Top" Padding="20,16,20,14">
             <StackPanel>

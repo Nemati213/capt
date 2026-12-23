@@ -4,7 +4,7 @@
                xmlns:ui="clr-namespace:Capt.App.UI"
                x:ClassModifier="internal"
                Title="Capt" Width="1040" Height="680" MinWidth="820" MinHeight="560"
-               Background="{DynamicResource PanelBrush}" WindowStartupLocation="CenterScreen">
+               Style="{StaticResource MicaWindow}" WindowStartupLocation="CenterScreen">
     <Grid>
     <TabControl x:Name="Sections" Style="{StaticResource NavigationTabs}">
     <TabItem x:Name="SnapshotsTab" Header="Снимки" Tag="&#xE722;">

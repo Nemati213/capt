@@ -23,6 +23,11 @@
             <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         </Style>
 
+        <Style TargetType="ui:CaptWindow" x:Key="MicaWindow" BasedOn="{StaticResource CaptWindow}">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+            <Setter Property="UseMica" Value="{DynamicResource UseMica}"/>
+        </Style>
+
         <Style TargetType="TextBlock" x:Key="Header">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />

@@ -2,9 +2,11 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Capt.App.Audio;
+using Capt.App.Platform;
 using Capt.App.UI;
 using Capt.Core;
 
@@ -361,12 +363,90 @@ public class WindowRenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task MicaTracksThemeAndTransparencyWithoutRecreatingWindows(bool stealth) => UiThread.Run(async () =>
+    {
+        EnsureAppResources();
+        var (session, settings, _) = CreateSession(stealth);
+        bool dark = false, contrast = false, transparency = true;
+        using var themes = new ThemeManager(settings.Current, () => dark, () => contrast, () => transparency);
+        using var ticker = new TickerPresenter(session);
+        var recording = new RecordingSession(settings: settings);
+        var workspace = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording);
+        var windows = new CaptWindow[]
+        {
+            workspace, new SettingsWindow(session, settings, recording, new GlobalShortcuts(new TestHotkeys())),
+            new ShortcutGuideWindow(settings), new LiveTranscriptWindow(recording, settings)
+        };
+        var supported = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
+        var quitting = CaptWindow.IsQuitting;
+        try
+        {
+            session.Prompt = "Черновик";
+            foreach (var window in windows)
+            {
+                Assert.Equal(0, new WindowInteropHelper(window).Handle);
+                window.ShowActivated = window.ShowInTaskbar = false;
+                window.WindowStartupLocation = WindowStartupLocation.Manual;
+                window.Left = -20000;
+                Assert.True(WindowPrivacy.Current.TryShow(window));
+            }
+            await System.Windows.Threading.Dispatcher.Yield();
+            var handles = windows.Select(w => new WindowInteropHelper(w).Handle).ToArray();
+            Check(supported);
+            workspace.Hide();
+            dark = true;
+            themes.Refresh();
+            Assert.True(WindowPrivacy.Current.TryShow(workspace));
+            Check(supported);
+            transparency = false;
+            themes.Refresh();
+            Check(false);
+            transparency = true;
+            themes.Refresh();
+            Check(supported);
+            contrast = true;
+            themes.Refresh();
+            Check(false);
+            contrast = false;
+            themes.Refresh();
+            Check(supported);
+            Assert.Equal("Черновик", workspace.PromptBox.Text);
+
+            void Check(bool active)
+            {
+                foreach (var (window, hwnd) in windows.Zip(handles))
+                {
+                    Assert.Equal(hwnd, new WindowInteropHelper(window).Handle);
+                    Assert.Equal(dark && !contrast, ThemeManager.GetDarkCaption(window));
+                    Assert.Equal(active, window.MicaActive);
+                    if (active)
+                    {
+                        Assert.Same(Brushes.Transparent, window.Background);
+                        Assert.Equal(0, HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor.A);
+                        Assert.Equal(0, Native.DwmGetWindowAttribute(hwnd, Native.DwmSystemBackdropType, out int type, sizeof(int)));
+                        Assert.Equal(Native.DwmBackdropMainWindow, type);
+                    }
+                    else Assert.Same(window.FindResource("PanelBrush"), window.Background);
+                }
+            }
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            foreach (var window in windows) window.Close();
+            CaptWindow.IsQuitting = quitting;
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task ThemeChangesOpenWindowsWithoutResettingInputs(bool stealth) => UiThread.Run(async () =>
     {
         EnsureAppResources();
         var (session, settings, _) = CreateSession(stealth);
         bool windowsDark = false, highContrast = false;
-        using var themes = new ThemeManager(settings.Current, () => windowsDark, () => highContrast);
+        using var themes = new ThemeManager(settings.Current, () => windowsDark, () => highContrast, () => false);
         using var ticker = new TickerPresenter(session);
         var recording = new RecordingSession(settings: settings);
         var workspace = new WorkspaceWindow(session, new NoCommands(), settings, ticker, recording);
@@ -1395,7 +1475,9 @@ public class WindowRenderTests
                                             dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         var background = new DrawingVisual();
         using (var context = background.RenderOpen())
-            context.DrawRectangle(window.Background ?? Brushes.White, null,
+            // RenderTargetBitmap cannot include the DWM material behind WPF.
+            context.DrawRectangle(window is CaptWindow { MicaActive: true }
+                    ? (Brush)window.FindResource("PanelBrush") : window.Background ?? Brushes.White, null,
                                   new Rect(0, 0, content.ActualWidth, content.ActualHeight));
         bitmap.Render(background);
         bitmap.Render(content);

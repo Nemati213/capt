@@ -358,7 +358,7 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
         var path = Path.GetTempFileName();
         try
         {
-            var recognizer = new FakeRecognizer();
+            var recognizer = new FakeRecognizer { Final = RefuseJoined };
             await using (var queue = new TranscriptionQueue(recognizer))
             {
                 var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru", path);
@@ -403,7 +403,7 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task EmptyResultsAreSkippedAndErrorsDoNotStopTheStream()
     {
-        var recognizer = new FakeRecognizer { Answer = n => n switch { 1 => "", 2 => "throw", _ => "after the error" } };
+        var recognizer = new FakeRecognizer { Answer = n => n switch { 1 => "", 2 => "throw", _ => "after the error" }, Final = RefuseJoined };
         await using var queue = new TranscriptionQueue(recognizer);
         var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
         var errors = new List<Exception>();
@@ -414,6 +414,113 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(["after the error"], live.Lines.Select(l => l.Text));
         Assert.IsType<InvalidOperationException>(Assert.Single(errors));
         await live.DisposeAsync();
+    }
+
+    /// <summary>The phrases are then recognized one by one, and this failure is not reported.</summary>
+    private static Task<IReadOnlyList<TimedText>> RefuseJoined(float[] samples, string language, CancellationToken cancellation) =>
+        Task.FromException<IReadOnlyList<TimedText>>(new IOException("joined call refused"));
+
+    /// <summary>Holds the first phrase of a stream in the recognizer until the given number of phrases waits behind it.</summary>
+    private static async Task PileUp(TranscriptionQueue queue, TaskCompletionSource gate, int waiting, Action feed)
+    {
+        feed();
+        for (var i = 0; i < 500 && queue.Pending < waiting + 1; i++) await Task.Delay(10);
+        Assert.Equal(waiting + 1, queue.Pending);
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task WaitingPhrasesAreRecognizedTogetherAndKeepTheirPlaces()
+    {
+        var gate = new TaskCompletionSource();
+        var joined = new List<int>();
+        var recognizer = new FakeRecognizer
+        {
+            Gate = gate.Task,
+            Final = (samples, language, _) =>
+            {
+                Assert.Equal("ru", language);
+                joined.Add(samples.Length);
+                // The gap of silence before each following phrase shows where it starts.
+                var starts = new List<double> { 0 };
+                for (int i = 1, quiet = 0; i < samples.Length; i++)
+                {
+                    if (samples[i] == 0) { quiet++; continue; }
+                    if (quiet >= TranscriptionQueue.JoinGap) starts.Add(i / 16000.0);
+                    quiet = 0;
+                }
+                Assert.Equal(3, starts.Count);
+                var end = samples.Length / 16000.0;
+                // The first segment runs a little into the second phrase, the second one covers two phrases.
+                return Task.FromResult<IReadOnlyList<TimedText>>([new(0, starts[1] + 0.1, "вторая"), new(starts[1] + 0.1, end, "третья и четвёртая")]);
+            }
+        };
+        await using var queue = new TranscriptionQueue(recognizer);
+        var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        Feed(live, (3, true), (1.5, false));
+        for (var i = 0; i < 500 && queue.Pending < 1; i++) await Task.Delay(10);
+        await Task.Delay(50); // the first phrase is in the recognizer now
+        await PileUp(queue, gate, 3, () => Feed(live, (3, true), (1.5, false), (3, true), (1.5, false), (3, true), (1.5, false)));
+        await live.CompleteAsync();
+
+        var speech = live.SpeechIntervals;
+        Assert.Equal(4, speech.Count);
+        Assert.Equal(["phrase 1", "вторая", "третья и четвёртая"], live.Lines.Select(l => l.Text));
+        Assert.Equal([speech[0], speech[1], (speech[2].Start, speech[3].End)], live.Lines.Select(l => (l.Start, l.End)));
+        Assert.Single(joined);
+        Assert.Single(recognizer.Calls);
+        Assert.Equal(0, queue.Pending);
+        await live.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task JoinedPhrasesFitOneWhisperWindowAndNoneIsLost()
+    {
+        var gate = new TaskCompletionSource();
+        var joined = new List<int>();
+        var recognizer = new FakeRecognizer
+        {
+            Gate = gate.Task,
+            Final = (samples, _, _) =>
+            {
+                joined.Add(samples.Length);
+                return Task.FromResult<IReadOnlyList<TimedText>>([new(0, samples.Length / 16000.0, "часть")]);
+            }
+        };
+        await using var queue = new TranscriptionQueue(recognizer);
+        var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        Feed(live, (3, true), (1.5, false));
+        for (var i = 0; i < 500 && queue.Pending < 1; i++) await Task.Delay(10);
+        await Task.Delay(50);
+        await PileUp(queue, gate, 9, () => Feed(live, Enumerable.Repeat(new[] { (6.0, true), (1.5, false) }, 9).SelectMany(p => p).ToArray()));
+        await live.CompleteAsync();
+
+        Assert.All(joined, length => Assert.InRange(length, 1, TranscriptionQueue.JoinedSamples));
+        Assert.Equal(2, joined.Count);           // four phrases each
+        Assert.Equal(2, recognizer.Calls.Count); // the first phrase and the last one, which was left alone
+        Assert.All(live.SpeechIntervals, p => Assert.Contains(live.Lines, l => l.Start <= p.Start && l.End >= p.End));
+        await live.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PhrasesOfOtherStreamsAndOfUnknownLanguageStaySeparate()
+    {
+        var gate = new TaskCompletionSource();
+        var recognizer = new FakeRecognizer { Gate = gate.Task, Final = (_, _, _) => throw new InvalidOperationException("must not be joined") };
+        await using var queue = new TranscriptionQueue(recognizer);
+        var auto = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "auto");
+        Feed(auto, (3, true), (1.5, false), (3, true), (1.5, false), (3, true), (1.5, false));
+        for (var i = 0; i < 500 && queue.Pending < 3; i++) await Task.Delay(10);
+        var ru = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        Feed(ru, (3, true), (1.5, false));
+        for (var i = 0; i < 500 && queue.Pending < 4; i++) await Task.Delay(10);
+        var en = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "en");
+        await PileUp(queue, gate, 4, () => Feed(en, (3, true), (1.5, false)));
+        await Task.WhenAll(auto.CompleteAsync(), ru.CompleteAsync(), en.CompleteAsync());
+
+        Assert.Equal(["auto", "auto", "auto", "ru", "en"], recognizer.Calls.Select(c => c.Language));
+        Assert.Equal([3, 1, 1], new[] { auto, ru, en }.Select(l => l.Lines.Count));
+        foreach (var live in new[] { auto, ru, en }) await live.DisposeAsync();
     }
 
     [Fact]

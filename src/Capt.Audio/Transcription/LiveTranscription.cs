@@ -119,6 +119,12 @@ public sealed class TranscriptionQueue : IAsyncDisposable
     /// </summary>
     public int PromptChars { get; init; }
 
+    // Whisper always works on a 30 s window: a one second phrase takes as long as half a minute of speech, about 3 s
+    // on an integrated GPU and much more when Windows is short of memory. Phrases that piled up meanwhile are
+    // recognized in one call, otherwise the text falls behind the speech without limit.
+    internal const int JoinedSamples = PhraseSegmenter.SampleRate * 28;
+    internal const int JoinGap = PhraseSegmenter.SampleRate / 2;
+
     public TranscriptionQueue(IPhraseRecognizer recognizer)
     {
         _recognizer = recognizer;
@@ -190,28 +196,100 @@ public sealed class TranscriptionQueue : IAsyncDisposable
                 finally { Interlocked.Decrement(ref _pending); }
                 continue;
             }
-            var job = (Job)item;
-            try
+            var jobs = TakeWaiting((Job)item);
+            var joined = jobs.Count > 1 ? await RecognizeJoinedAsync(jobs) : null;
+            for (var i = 0; i < jobs.Count; i++)
             {
-                if (_stop.IsCancellationRequested) continue;
-                var prompt = PromptChars > 0 ? job.Stream.Context : string.Empty;
-                var result = await _recognizer.RecognizeAsync(job.Phrase.Samples, job.Stream.Language,
-                                                              prompt.Length > 0 ? prompt : null, _stop.Token);
-                var latency = Stopwatch.GetElapsedTime(job.Queued);
-                job.Stream.Deliver(new TranscriptLine(job.Phrase.StartSeconds, job.Phrase.EndSeconds,
-                                                      result.Text, result.Language, latency));
-            }
-            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-            catch (Exception error)
-            {
-                job.Stream.Fail(error);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _pending);
-                job.Stream.Done();
+                var job = jobs[i];
+                try
+                {
+                    if (_stop.IsCancellationRequested) continue;
+                    if (joined is null) job.Stream.Deliver(await RecognizeAsync(job));
+                    else foreach (var line in joined.Where(line => line.First == i)) job.Stream.Deliver(line.Line);
+                }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+                catch (Exception error)
+                {
+                    job.Stream.Fail(error);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _pending);
+                    job.Stream.Done();
+                }
             }
         }
+    }
+
+    private async Task<TranscriptLine> RecognizeAsync(Job job)
+    {
+        var prompt = PromptChars > 0 ? job.Stream.Context : string.Empty;
+        var result = await _recognizer.RecognizeAsync(job.Phrase.Samples, job.Stream.Language,
+                                                      prompt.Length > 0 ? prompt : null, _stop.Token);
+        return new(job.Phrase.StartSeconds, job.Phrase.EndSeconds, result.Text, result.Language,
+                   Stopwatch.GetElapsedTime(job.Queued));
+    }
+
+    /// <summary>
+    /// The phrase and those of the same stream waiting right behind it, as many as fit one Whisper window.
+    /// With "auto" every phrase stays separate: Whisper picks one language per call and garbles the other one.
+    /// </summary>
+    private List<Job> TakeWaiting(Job first)
+    {
+        var jobs = new List<Job> { first };
+        if (PromptChars > 0 || string.IsNullOrEmpty(first.Stream.Language) || first.Stream.Language == "auto") return jobs;
+        var length = first.Phrase.Samples.Length;
+        while (_jobs.Reader.TryPeek(out var next) && next is Job job && job.Stream == first.Stream &&
+               (length += JoinGap + job.Phrase.Samples.Length) <= JoinedSamples && _jobs.Reader.TryRead(out _))
+            jobs.Add(job);
+        return jobs;
+    }
+
+    /// <summary>
+    /// Recognizes the phrases in one call and puts the lines back on the recording timeline. A line starts and ends
+    /// with a phrase, <c>First</c> is the index of the phrase it starts with. Null means: recognize them one by one.
+    /// </summary>
+    private async Task<List<(int First, TranscriptLine Line)>?> RecognizeJoinedAsync(List<Job> jobs)
+    {
+        var samples = new float[jobs.Sum(job => job.Phrase.Samples.Length) + JoinGap * (jobs.Count - 1)];
+        var spans = new (double Start, double End)[jobs.Count];
+        for (int i = 0, offset = 0; i < jobs.Count; i++)
+        {
+            var phrase = jobs[i].Phrase.Samples;
+            phrase.CopyTo(samples, offset);
+            spans[i] = (offset / (double)PhraseSegmenter.SampleRate, (offset + phrase.Length) / (double)PhraseSegmenter.SampleRate);
+            offset += phrase.Length + JoinGap;
+        }
+        var language = jobs[0].Stream.Language;
+        IReadOnlyList<TimedText> segments;
+        try { segments = await _recognizer.TranscribeAsync(samples, language, _stop.Token); }
+        catch (Exception) { return null; } // one phrase that breaks the worker must not take the others with it
+        if (segments.Count == 0) return null;
+
+        var lines = new List<(int First, TranscriptLine Line)>();
+        var last = -1;
+        foreach (var segment in segments)
+        {
+            // Segments meet somewhere in the pause, and a phrase begins with up to 0.3 s of it: a slight overlap does not count.
+            var enough = Math.Min(0.5, (segment.End - segment.Start) / 4);
+            bool Covers((double Start, double End) span) =>
+                Math.Min(segment.End, span.End) - Math.Max(segment.Start, span.Start) >= enough;
+            var from = Array.FindIndex(spans, Covers);
+            var to = Array.FindLastIndex(spans, Covers);
+            if (from < 0) from = to = Math.Max(0, Array.FindLastIndex(spans, span => span.Start <= segment.Start));
+            from = Math.Max(from, last);
+            to = Math.Max(to, from);
+            if (from == last)
+            {
+                var (first, line) = lines[^1];
+                lines[^1] = (first, line with { End = jobs[to].Phrase.EndSeconds, Text = line.Text + " " + segment.Text });
+            }
+            else
+                lines.Add((from, new(jobs[from].Phrase.StartSeconds, jobs[to].Phrase.EndSeconds, segment.Text, language,
+                                     Stopwatch.GetElapsedTime(jobs[from].Queued))));
+            last = to;
+        }
+        return lines;
     }
 
     /// <summary>Stops after the current phrase; phrases still queued are dropped.</summary>

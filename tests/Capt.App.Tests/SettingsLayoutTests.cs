@@ -116,6 +116,41 @@ public sealed class SettingsLayoutTests
         }
     });
 
+    [Fact]
+    public Task SelectionSwitchChangesOnlyItsOwnConsent() => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        var (session, settings, _) = WindowRenderTests.CreateSession();
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(new FreeHotkeys()));
+        var page = Detach(window, session);
+        try
+        {
+            window.ProfilesTab.IsSelected = true;
+            await Layout(page, Normal);
+            var profile = settings.Current.ActiveProfile;
+            var before = (profile.AutoSendScreenshots, profile.AfterStop, profile.ScreenshotLimit);
+            Assert.False(window.AutoSelectionBox.IsChecked);
+            foreach (var send in new[] { true, false })
+            {
+                window.AutoSelectionBox.IsChecked = send;
+                window.AutoSelectionBox.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Assert.Equal(send, profile.AutoSendSelection);
+                Assert.Equal(before, (profile.AutoSendScreenshots, profile.AfterStop, profile.ScreenshotLimit));
+                await Layout(page, Normal);
+                var hint = Descendants<TextBlock>(page).Single(t => t.Text == session.SelectionHint);
+                hint.BringIntoView();
+                await Layout(page, Normal);
+                Assert.Contains(send ? "сразу в" : "в буфер Capt", hint.Text);
+                Save(page, Normal, $"settings-selection-{(send ? "send" : "buffer")}.png");
+            }
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            window.Close();
+        }
+    });
+
     private sealed class FreeHotkeys : IHotkeyPlatform
     {
         public bool Register(int id, Hotkey key) => true;

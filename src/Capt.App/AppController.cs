@@ -23,6 +23,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private readonly RecordingSession _recording;
     private readonly RecordingAnalysis _analysis;
     private readonly Win32Hotkeys _hotkeys = new();
+    private readonly SelectionReader _selection = new();
     private readonly GlobalShortcuts _shortcuts;
     private readonly TickerPresenter _ticker;
     private readonly AnswerLineView _answerLineView;
@@ -263,6 +264,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 if (error is not null) Report(feedback, error, error: true);
                 else Report(feedback, $"Текст добавлен · {_session.BufferLabel}");
                 break;
+            case CaptAction.TakeSelectedText:
+                await TakeSelectionAsync(feedback);
+                break;
             case CaptAction.RemoveLastAttachment:
                 if (_session.DiscardLast()) Report(feedback, $"Вложение убрано · {_session.BufferLabel}");
                 break;
@@ -382,6 +386,20 @@ internal sealed class AppController : ICaptCommands, IDisposable
         {
             return "Буфер обмена занят другой программой. Повторите позже.";
         }
+    }
+
+    private async Task TakeSelectionAsync(bool feedback)
+    {
+        var ticket = _session.RequestSelection();
+        if (await _selection.ReadAsync() is not { } read || _quitting) return;
+        // The program can answer after an emergency hide, a new capture or a change of profile.
+        if (!CanPerform(CaptAction.TakeSelectedText))
+            Report(feedback, Unavailable(CaptAction.TakeSelectedText), error: true);
+        else if (read.Text is not { } text) Report(feedback, read.Problem, error: true);
+        else if (!_session.TakeSelection(ticket, text, PrepareAnalysisAnswer, out var request))
+            Report(feedback, "Профиль сменился во время чтения. Повторите команду.", error: true);
+        else if (request is not null) await Queued(feedback, request, "Выделенный текст отправлен", "Этот текст уже отправляется.");
+        else Report(feedback, $"Выделенный текст добавлен · {_session.BufferLabel}");
     }
 
     private bool CopyAnswer() => CopyableAnswer is { } text && CopyText(text, WindowPrivacy.Current.Enabled);

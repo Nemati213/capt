@@ -65,6 +65,7 @@ internal partial class SettingsWindow
             DeleteProfile.IsEnabled = settings.Profiles.Count > 1;
             NewName.Clear();
             AutoScreenshotsBox.IsChecked = profile.AutoSendScreenshots;
+            AutoSelectionBox.IsChecked = profile.AutoSendSelection;
             ScreenshotLimitPicker.SelectedItem = profile.ScreenshotLimit;
             AnalyzeBox.IsChecked = profile.AfterStop == AfterStopAction.SaveAndAnalyze;
             TextProvider.SelectedItem = profile.TranscriptProvider ?? _session.Provider;
@@ -123,12 +124,13 @@ internal partial class SettingsWindow
         });
     }
 
-    private void OnScreenshotOptionsChanged(object sender, RoutedEventArgs e)
+    private void OnSendOptionsChanged(object sender, RoutedEventArgs e)
     {
         if (_readingProfile || !_recording.CanConfigure || ScreenshotLimitPicker.SelectedItem is not int limit) return;
         _settings.Update(settings =>
         {
             settings.ActiveProfile.AutoSendScreenshots = AutoScreenshotsBox.IsChecked == true;
+            settings.ActiveProfile.AutoSendSelection = AutoSelectionBox.IsChecked == true;
             settings.ActiveProfile.ScreenshotLimit = limit;
         });
         _session.RefreshBufferProfile();

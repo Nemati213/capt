@@ -35,7 +35,8 @@ public enum CaptAction
     FasterTicker,
     PickFollowUp,
     ResetFollowUp,
-    AttachClipboardText
+    AttachClipboardText,
+    TakeSelectedText
 }
 
 public static class CaptActions
@@ -60,6 +61,7 @@ public static class CaptActions
         CaptAction.Quit => "Завершить Capt",
         CaptAction.ToggleLiveTranscript => "Показать или скрыть расшифровку",
         CaptAction.AttachClipboardText => "Добавить текст из буфера обмена",
+        CaptAction.TakeSelectedText => "Взять выделенный текст",
         CaptAction.RemoveLastAttachment => "Убрать последнее вложение",
         CaptAction.ClearBuffer => "Очистить буфер…",
         CaptAction.CancelRequest => "Отменить запрос к ИИ",
@@ -105,6 +107,7 @@ public static class CaptActions
             CaptAction.ToggleStealth => session.CanToggleStealth,
             CaptAction.ToggleLiveTranscript => session.IsStealthEnabled,
             CaptAction.AttachClipboardText => session.CanAttachClipboardText,
+            CaptAction.TakeSelectedText => session.CanTakeSelection,
             CaptAction.RemoveLastAttachment => session.LastAttachment is not null,
             CaptAction.ClearBuffer => session.CanClearBuffer,
             CaptAction.CancelRequest => session.CanCancelAnalysis,
@@ -144,7 +147,9 @@ public static class CaptActions
                 "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
             CaptAction.Send => "Снимок уже отправлен или ключ провайдера не задан.",
             CaptAction.SendTranscript => "Нечего отправлять: буфер пуст и новых фраз нет.",
-            CaptAction.AttachClipboardText => "Дождитесь окончания захвата.",
+            CaptAction.TakeSelectedText when session.CanAttachClipboardText =>
+                "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
+            CaptAction.AttachClipboardText or CaptAction.TakeSelectedText => "Дождитесь окончания захвата.",
             CaptAction.RemoveLastAttachment => "В буфере нет вложений, которые можно убрать.",
             CaptAction.ClearBuffer => "Буфер уже пуст.",
             CaptAction.CancelRequest => "Нет активного запроса к ИИ.",

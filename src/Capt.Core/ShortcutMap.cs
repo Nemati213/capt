@@ -62,7 +62,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
                                      StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
     /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
-    public const int Layout = 6;
+    public const int Layout = 7;
     // Until this layout Stealth Mode released the key of its own switch, so another command could use it there.
     internal const int StealthSwitchInBothModes = 6;
 
@@ -89,6 +89,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Снимки и запись", CaptAction.ToggleRecording, ShortcutKey.B),
         Main("Снимки и запись", CaptAction.SendTranscript, ShortcutKey.G),
         Main("Буфер и ИИ", CaptAction.AttachClipboardText, ShortcutKey.I, since: 5),
+        Main("Буфер и ИИ", CaptAction.TakeSelectedText, ShortcutKey.I, shift: true, since: 7),
         Main("Буфер и ИИ", CaptAction.RemoveLastAttachment, ShortcutKey.Backspace, since: 2),
         Main("Буфер и ИИ", CaptAction.ClearBuffer, ShortcutKey.Backspace, shift: true, since: 2),
         Main("Буфер и ИИ", CaptAction.CancelRequest, ShortcutKey.Q, since: 2),

@@ -161,6 +161,7 @@ public sealed partial class CaptureSession : ObservableObject
         _settings.Update(settings => settings.Provider = provider);
         Raise(nameof(Provider));
         Raise(nameof(ScreenshotHint));
+        Raise(nameof(SelectionHint));
         Raise(nameof(DefaultModel));
         Raise(nameof(FallbackModel));
         Raise(nameof(FallbackHint));

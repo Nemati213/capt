@@ -48,7 +48,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
     {
         var records = saved.OfType<BufferedTranscript>().Select(t => t.Recording).DistinctBy(r => r.Stem).ToList();
         if (entry is not null && records.All(r => r.Stem != entry.Stem)) records.Add(entry);
-        if (!saved.Any(t => t is ClipboardAttachment))
+        if (saved.All(t => t is BufferedTranscript))
         {
             if (records.Count == 0 && images.Length == 1) return new AnalysisSource.Screen(images[0]);
             if (records.Count == 1 && images.Length == 0) return new AnalysisSource.Transcript(records[0]);
@@ -80,7 +80,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
         HasSpeech = parts.Count > _saved.Length || _saved.Any(t => t is BufferedTranscript);
         if (!HasSpeech)
         {
-            // Clipboard context belongs to the screenshot, even if a pending speech marker was silent.
+            // Copied and selected text belongs to the screenshot, even if a pending speech marker was silent.
             Provider = _imageTarget.Provider;
             Model = _imageTarget.Model;
         }
@@ -93,6 +93,13 @@ internal sealed class BufferAnalysis : AnalysisRequest
         string.Join(Environment.NewLine + Environment.NewLine,
             new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s))),
         HasSpeech ? _target.Instruction : _imageInstruction, TextCount);
+
+    /// <summary>The same selected text with the same question and model, sent on its own.</summary>
+    internal bool SameSelection(BufferAnalysis other) =>
+        _images.Length == 0 && other._images.Length == 0 && Pending is null && other.Pending is null &&
+        _saved is [SelectedText mine] && other._saved is [SelectedText theirs] && mine == theirs &&
+        _question == other._question && _imageInstruction == other._imageInstruction &&
+        Provider == other.Provider && Model == other.Model && Length == other.Length;
 
     internal bool MaySplit => _transcript?.MaySplit == true;
 

@@ -122,6 +122,7 @@ public sealed class StealthProfile
     public string Language { get; set; } = "ru";
     public AfterStopAction AfterStop { get; set; } = AfterStopAction.SaveOnly;
     public bool AutoSendScreenshots { get; set; }
+    public bool AutoSendSelection { get; set; }
     public int ScreenshotLimit
     {
         get => _screenshotLimit;

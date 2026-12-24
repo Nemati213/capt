@@ -4,6 +4,9 @@ public readonly record struct SpeechInterval(double Start, double End);
 public sealed record SpeechFragment(string Text, SpeechInterval? Interval = null);
 public abstract record BufferedText(string Text);
 public sealed record ClipboardAttachment(string Text) : BufferedText(Text);
+public sealed record SelectedText(string Text) : BufferedText(Text);
+/// <summary>The profile and the consent to send, as they were when the selection was requested.</summary>
+public readonly record struct SelectionTicket(Guid ProfileId, bool Send);
 public sealed record BufferedTranscript(RecordingEntry Recording, string Text, bool IsFinal = true,
     SpeechInterval? Interval = null) : BufferedText(Text);
 
@@ -101,6 +104,7 @@ public sealed partial class CaptureSession
     }
 
     public bool AutoSendScreenshots => _settings.Current.ActiveProfile.AutoSendScreenshots;
+    public bool AutoSendSelection => _settings.Current.ActiveProfile.AutoSendSelection;
     private bool Available(BufferedText text) =>
         text is not BufferedTranscript { IsFinal: true } final || !HasFinalAnalysis(final.Recording);
 
@@ -147,7 +151,16 @@ public sealed partial class CaptureSession
         : $"{ShortcutOrTitle(CaptAction.Send)} — выбранный снимок в {Provider}. " +
           $"{ShortcutOrTitle(CaptAction.SendTranscript)} — весь буфер и новые фразы.";
 
-    public void RefreshShortcutHints() => Raise(nameof(ScreenshotHint));
+    public string SelectionHint => AutoSendSelection
+        ? $"{ShortcutOrTitle(CaptAction.TakeSelectedText)} — выделенный текст сразу в {Provider}. Буфер не отправляется."
+        : $"{ShortcutOrTitle(CaptAction.TakeSelectedText)} — выделенный текст в буфер Capt. " +
+          $"{ShortcutOrTitle(CaptAction.SendTranscript)} — отправить весь буфер.";
+
+    public void RefreshShortcutHints()
+    {
+        Raise(nameof(ScreenshotHint));
+        Raise(nameof(SelectionHint));
+    }
 
     public string ShortcutOrTitle(CaptAction action) => _settings.Current.Shortcuts.Label(action) ?? $"«{action.Title()}»";
 
@@ -244,6 +257,7 @@ public sealed partial class CaptureSession
         }
         Raise(nameof(AutoSendScreenshots));
         Raise(nameof(ScreenshotHint));
+        Raise(nameof(SelectionHint));
         RaiseBuffer();
     }
 
@@ -266,6 +280,39 @@ public sealed partial class CaptureSession
     {
         if (!CanAttachClipboardText || string.IsNullOrWhiteSpace(text)) return false;
         Buffer.Add(new ClipboardAttachment(text));
+        RaiseBuffer();
+        return true;
+    }
+
+    public bool CanTakeSelection => AutoSendSelection ? CanAttachClipboardText && CanQueueText : CanAttachClipboardText;
+
+    public SelectionTicket RequestSelection() => new(_settings.Current.ActiveProfileId, AutoSendSelection);
+
+    /// <summary>
+    /// Buffers the text, or sends it alone when the profile allows that. Reading a selection takes time, so consent
+    /// must hold both when the command ran and now. Returns false when nothing was kept.
+    /// </summary>
+    /// <param name="request">
+    /// Null when the text went to the buffer. Already completed when the same text is still being sent.
+    /// </param>
+    public bool TakeSelection(SelectionTicket ticket, string text, Action onStarting, out Task? request)
+    {
+        request = null;
+        if (!CanTakeSelection || ticket.ProfileId != _settings.Current.ActiveProfileId || string.IsNullOrWhiteSpace(text))
+            return false;
+        var buffer = Buffer; // Create it even for a send, so a rejected text has somewhere to return.
+        var selection = new SelectedText(text);
+        if (ticket.Send && AutoSendSelection)
+        {
+            // Other attachments wait for an explicit send. A rejected request returns this text to the buffer.
+            var job = new BufferAnalysis(ticket.ProfileId, [], [selection], _ => 0, null, null, false,
+                ManualTarget, ManualTarget, Prompt, ActiveSystemPrompt?.Text);
+            // A repeated press must not pay for the same answer twice.
+            var queued = _waiting.Select(item => item.Job).Append(_active).OfType<BufferAnalysis>().Any(job.SameSelection);
+            request = queued ? Task.CompletedTask : EnqueueAnalysis(job, onStarting);
+            return true;
+        }
+        buffer.Add(selection);
         RaiseBuffer();
         return true;
     }

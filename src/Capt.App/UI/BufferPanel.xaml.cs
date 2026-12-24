@@ -69,7 +69,7 @@ internal partial class BufferPanel : UserControl
             .Concat(buffer.Texts.Select(text => text is BufferedTranscript t
                 ? new Row(t.IsFinal ? "Расшифровка" : "Фрагмент речи",
                     t.Interval is { } range ? Interval(range) : t.Recording.Date.ToString("dd.MM · HH:mm:ss"), Text: t)
-                : new Row("Из буфера обмена", $"Знаков {text.Text.Length:N0}", Text: text)))
+                : new Row(text is SelectedText ? "Выделенный текст" : "Из буфера обмена", $"Знаков {text.Text.Length:N0}", Text: text)))
             .ToList();
         var previous = (Items.SelectedItem as Row)?.Attachment;
         var index = Items.SelectedIndex;
@@ -107,6 +107,7 @@ internal partial class BufferPanel : UserControl
                 : !Remove.IsEnabled ? "Вложение уже назначено запросу."
                 : row.Image is not null ? "Снимок хранится только в памяти. После удаления его нельзя восстановить."
                 : row.Text is ClipboardAttachment ? "Удаление вложения не изменит буфер обмена Windows."
+                : row.Text is SelectedText ? "Текст хранится только в памяти. В исходной программе он не изменится."
                 : "Если убрать текст из буфера, запись и расшифровка останутся в истории.";
         }
         Clear.IsEnabled = !_session.IsCapturing && !_session.IsSelecting &&
@@ -128,7 +129,9 @@ internal partial class BufferPanel : UserControl
         var interval = _recording.CurrentInterval is { } live ? " · " + Interval(live) : "";
         var shortcut = _session.ShortcutOrTitle(CaptAction.SendTranscript);
         EmptyHint.Text = "Сделайте снимок без автоотправки или добавьте текст из буфера обмена Windows " +
-            $"({_session.ShortcutOrTitle(CaptAction.AttachClipboardText)}). Во время записи {shortcut} добавит новые фразы.";
+            $"({_session.ShortcutOrTitle(CaptAction.AttachClipboardText)})" +
+            (_session.AutoSendSelection ? "" : $" либо выделенный в другой программе ({_session.ShortcutOrTitle(CaptAction.TakeSelectedText)})") +
+            $". Во время записи {shortcut} добавит новые фразы.";
         Send.ToolTip = $"{shortcut} · Отправить вложения и новые фразы до нажатия";
         RecordingInfo.Text = _recording.Phase switch
         {

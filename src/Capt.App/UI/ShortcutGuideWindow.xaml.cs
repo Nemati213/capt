@@ -65,6 +65,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
 
         Section("Буфер и запросы", "\uE77F",
                 (Label(CaptAction.AttachClipboardText), "Добавить текст из буфера обмена Windows к вложениям профиля без отправки."),
+                (Label(CaptAction.TakeSelectedText), "Взять текст, выделенный в активной программе. По умолчанию он попадает в буфер Capt, " +
+                 "в профиле можно включить отправку сразу. Буфер обмена Windows не меняется."),
                 (Label(CaptAction.RemoveLastAttachment), "Убрать из буфера последний снимок или текст, ещё не назначенный запросу."),
                 (Label(CaptAction.ClearBuffer), "Очистить буфер активного профиля после подтверждения. WAV, TXT, история и назначенные запросы сохранятся."),
                 (Label(CaptAction.CancelRequest), "Отменить текущий запрос к ИИ. Запись и следующие запросы в очереди продолжатся."),

@@ -103,6 +103,9 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
         finally
         {
             await queue.DisposeAsync().ConfigureAwait(false);
+            // The final pass reads the recording in blocks of up to 19 MB. Capt is idle afterwards, so .NET would keep
+            // tens of megabytes of them until the next recording.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
     }
 }

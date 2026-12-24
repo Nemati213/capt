@@ -15,6 +15,7 @@ Capt — приложение на .NET 8, WPF и Win32 для снимков э
 ### Открытые проверки
 
 - Выделенный текст настоящим нажатием Ctrl+Alt+Shift+I в обычной работе: браузер, Word, «Блокнот», VS Code, Telegram, Windows Terminal. Записать, какие программы его не отдают.
+- `HotkeyTests` и тесты рабочего стола `CaptureTests` для 1.9.0: отложены, прогнать при закрытом Capt.
 - Два монитора с разным DPI: перенос окон, отключение дисплея, смена режима.
 - Экран зрителя во время реальной демонстрации, захват монитора и отдельного окна.
 - Windows 10 версии 2004 или новее и другая сборка Windows 11. Текущий стенд — Windows 11 build 26300, один монитор 2880 × 1800 при 200 % (1440 × 900 в единицах WPF). Записывайте версию ОС, способ захвата и фактический результат.
@@ -136,8 +137,6 @@ dotnet test tests/Capt.App.Tests --filter "FullyQualifiedName~CaptureTests"
 | --- | --- |
 | `publish/Capt-Setup.msi` 1.9.0, коммит `0ad015e` | `6D4489A723CA399FD0784671C38B8A5CCBC58FB9E49823195937C8C9DF3FF168` |
 | `publish/Capt.exe` 1.9.0.0 | `006ACB712CD6F920545063CF3A3746AB969B82886765CC7EDC0B61AE279C9DD3` |
-| `publish/previous/Capt-Setup.msi` 1.8.1, коммит `f0aa9e3` | `6D6473F2E70795693BBB906E167ACE3606AD7DA85F6277FAE4C1C9053B99AABB` |
-| `publish/previous/Capt.exe` 1.8.1.0 | `7B39C40042D8A491F15E2716BAB9E6291BE986A00D3C24C3B79F207955F9C6E1` |
 
 ## Планы
 

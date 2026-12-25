@@ -65,7 +65,7 @@ public sealed class SettingsLayoutTests
                     await Layout(page, Normal);
                     var scroll = Descendants<ScrollViewer>((DependencyObject)tab.Content).First(s => s.TemplatedParent is null);
                     window.CursorEditor.Options.IsExpanded = true;
-                    for (var part = 1; part <= 3; part++)
+                    for (var part = 1; part <= 4; part++)
                     {
                         scroll.ScrollToVerticalOffset(part * 440);
                         await Layout(page, Normal);
@@ -143,6 +143,53 @@ public sealed class SettingsLayoutTests
                 Assert.Contains(send ? "сразу в" : "в буфер Capt", hint.Text);
                 Save(page, Normal, $"settings-selection-{(send ? "send" : "buffer")}.png");
             }
+        }
+        finally
+        {
+            CaptWindow.IsQuitting = true;
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task QuestionFieldIsAlwaysAvailableAndKeepsTheAnswerLayout() => UiThread.Run(async () =>
+    {
+        WindowRenderTests.EnsureAppResources();
+        var (session, settings, _) = WindowRenderTests.CreateSession();
+        var first = settings.Current.ActiveProfile;
+        first.AnswerOutput.Destination = TextDestination.Window;
+        first.Question = new() { Width = 333, OffsetX = -158, OffsetY = 7 };
+        var window = new SettingsWindow(session, settings, new RecordingSession(settings: settings), new GlobalShortcuts(new FreeHotkeys()));
+        var page = Detach(window, session);
+        try
+        {
+            window.ProfilesTab.IsSelected = true;
+            await Layout(page, Normal);
+            window.QuestionEditor.BringIntoView();
+            await Layout(page, Normal);
+            Assert.True(window.QuestionWidth.ActualWidth > 0);
+            // Values that are not in the lists stay as they were saved.
+            Assert.Equal((333, -158, 7), (window.QuestionWidth.SelectedItem, window.QuestionX.SelectedValue, window.QuestionY.SelectedValue));
+            Assert.Contains("158 влево", window.QuestionX.Text);
+            Assert.Contains("7 ниже", window.QuestionY.Text);
+            window.QuestionWidth.SelectedItem = 480;
+            window.QuestionLines.SelectedItem = 6;
+            window.QuestionSize.SelectedItem = 20;
+            window.QuestionX.SelectedValue = -100;
+            window.QuestionY.SelectedValue = -36;
+            var question = first.Question;
+            Assert.Equal((480, 6, 20, -100, -36), (question.Width, question.Lines, question.FontSize, question.OffsetX, question.OffsetY));
+            var answer = first.AnswerOutput;
+            Assert.Equal((316, 4, 28, 36, null), (answer.CursorWidth, answer.CursorLines, answer.CursorOffsetX, answer.CursorOffsetY, answer.CursorFontSize));
+            await Layout(page, Normal);
+            Save(page, Normal, "settings-question-field.png");
+
+            window.NewName.Text = "Лекции";
+            window.AddProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal((316, 28, -10), (window.QuestionWidth.SelectedItem, window.QuestionX.SelectedValue, window.QuestionY.SelectedValue));
+            window.Profiles.SelectedItem = first;
+            Assert.Equal((480, -100, -36), (window.QuestionWidth.SelectedItem, window.QuestionX.SelectedValue, window.QuestionY.SelectedValue));
+            Assert.Same(question, first.Question);
         }
         finally
         {

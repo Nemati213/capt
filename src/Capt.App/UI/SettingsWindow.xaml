@@ -300,6 +300,41 @@
                         </WrapPanel>
                     </StackPanel>
                 </Border>
+                <TextBlock Style="{StaticResource GroupTitle}" Text="Поле вопроса" />
+                <Border x:Name="QuestionEditor" Style="{StaticResource Group}">
+                    <StackPanel>
+                        <UniformGrid Columns="3">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="Ширина" />
+                                <ComboBox x:Name="QuestionWidth" AutomationProperties.Name="Наибольшая ширина поля вопроса"
+                                          SelectionChanged="OnQuestionLayoutChanged" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="Строк" />
+                                <ComboBox x:Name="QuestionLines" AutomationProperties.Name="Строк в поле вопроса"
+                                          SelectionChanged="OnQuestionLayoutChanged" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="Размер текста" />
+                                <ComboBox x:Name="QuestionSize" AutomationProperties.Name="Размер текста вопроса"
+                                          SelectionChanged="OnQuestionLayoutChanged" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <UniformGrid Columns="2" Margin="0,6,0,0">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="По горизонтали от курсора" />
+                                <ComboBox x:Name="QuestionX" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="Сдвиг поля вопроса по горизонтали"
+                                          SelectionChanged="OnQuestionLayoutChanged" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="По вертикали от курсора" />
+                                <ComboBox x:Name="QuestionY" DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="Сдвиг поля вопроса по вертикали"
+                                          SelectionChanged="OnQuestionLayoutChanged" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding QuestionFieldHint}" />
+                    </StackPanel>
+                </Border>
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Вывод текста" />
                 <Border Style="{StaticResource LastGroup}">
                     <StackPanel>

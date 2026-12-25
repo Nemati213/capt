@@ -29,25 +29,41 @@ internal static class CursorPlacement
                    Origin(cursor.Y, Pixels(dy), h, area.Y, area.Bottom), w, h);
     }
 
+    // The closest places that leave the pointer itself visible.
+    private const int NearAbove = 10, NearBelow = 36;
+
     /// <summary>
-    /// Above the pointer, clear of an answer that is already on screen. At the top of the display it goes below
-    /// the pointer, and below the answer when that place is taken.
+    /// The question at its offset from the pointer: above it when <paramref name="dy"/> is negative, otherwise below.
+    /// Near the edge of the display it comes closer to the pointer, then moves to the other side. An answer that is
+    /// already on screen stays uncovered.
     /// </summary>
-    public static PixelRect FitAbove(PixelRect area, (int X, int Y) cursor, double scale, double width, double height,
-                                     int dx, int gap, int below, PixelRect? answer)
+    public static PixelRect FitQuestion(PixelRect area, (int X, int Y) cursor, double scale, double width, double height,
+                                        int dx, int dy, PixelRect? answer)
     {
-        var frame = Fit(area, cursor, scale, width, height, dx, 0);
-        int[] tops = answer is { } taken
-            ? [cursor.Y - (int)Math.Round(gap * scale) - frame.Height, taken.Y - frame.Height,
-               cursor.Y + (int)Math.Round(below * scale), taken.Bottom]
-            : [cursor.Y - (int)Math.Round(gap * scale) - frame.Height, cursor.Y + (int)Math.Round(below * scale)];
-        foreach (var top in tops)
+        int Pixels(double value) => (int)Math.Round(value * scale);
+        var frame = Fit(area, cursor, scale, width, height, Math.Max(dx, 0), 0);
+        // At the edge a shift to the left only stops: the text is above or below the pointer, not beside it.
+        if (dx < 0) frame = frame with { X = Math.Clamp(cursor.X + Pixels(dx), area.X, area.Right - frame.Width) };
+
+        var size = frame.Height;
+        int Above(int distance) => Math.Max(cursor.Y - Pixels(distance) - size,
+            Math.Min(area.Y, cursor.Y - Pixels(Math.Min(distance, NearAbove)) - size));
+        int Below(int distance) => Math.Min(cursor.Y + Pixels(distance),
+            Math.Max(area.Bottom - size, cursor.Y + Pixels(Math.Min(distance, NearBelow))));
+        bool Covers(int top) => answer is { } taken && !CaptureGeometry.Intersect(frame with { Y = top }, taken).IsEmpty;
+
+        var (first, second) = dy < 0 ? (Above(-dy), Below(NearBelow)) : (Below(dy), Above(NearAbove));
+        List<int> tops = [first, second];
+        if (answer is { } shown)
         {
-            var place = frame with { Y = top };
-            if (top >= area.Y && place.Bottom <= area.Bottom &&
-                (answer is not { } other || CaptureGeometry.Intersect(place, other).IsEmpty)) return place;
+            var (near, far) = dy < 0 ? (shown.Y - size, shown.Bottom) : (shown.Bottom, shown.Y - size);
+            // Next to the answer on the chosen side, but only when the answer is what takes the place.
+            tops.Insert(Covers(first) ? 1 : 2, near);
+            tops.Add(far);
         }
-        return frame with { Y = Math.Clamp(tops[0], area.Y, Math.Max(area.Y, area.Bottom - frame.Height)) };
+        foreach (var top in tops)
+            if (top >= area.Y && top + size <= area.Bottom && !Covers(top)) return frame with { Y = top };
+        return frame with { Y = Math.Clamp(first, area.Y, area.Bottom - size) };
     }
 
     public static void Move(Window window, PixelRect frame, bool resize = true)

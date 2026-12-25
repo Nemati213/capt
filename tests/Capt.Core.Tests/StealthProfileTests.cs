@@ -190,6 +190,41 @@ public sealed class StealthProfileTests : IDisposable
     }
 
     [Fact]
+    public void QuestionTakesTheOldLayoutOnceAndThenKeepsItsOwn()
+    {
+        File.WriteAllText(SettingsPath, """
+            {"Profiles":[{"AnswerOutput":{"Destination":2,"FontSize":16,"CursorWidth":480,"CursorLines":6,"CursorOffsetX":12}},
+              {"AnswerOutput":{"FontSize":16,"CursorFontSize":24}}]}
+            """);
+        var store = new JsonSettingsStore(SettingsPath);
+        static (int, int, int, int, int) Layout(StealthProfile profile) => (profile.Question.Width, profile.Question.Lines,
+            profile.Question.FontSize, profile.Question.OffsetX, profile.Question.OffsetY);
+        Assert.Equal((480, 6, 16, 12, -10), Layout(store.Current.Profiles[0]));
+        Assert.Equal((316, 4, 24, 28, -10), Layout(store.Current.Profiles[1]));
+        store.Update(s =>
+        {
+            var output = s.Profiles[0].AnswerOutput;
+            (output.CursorWidth, output.CursorLines, output.CursorFontSize, output.CursorOffsetX) = (200, 1, 28, 100);
+            (s.Profiles[1].Question.OffsetX, s.Profiles[1].Question.OffsetY) = (-150, 40);
+            s.AddProfile("Новый");
+        });
+        var profiles = new JsonSettingsStore(SettingsPath).Current.Profiles;
+        Assert.Equal((480, 6, 16, 12, -10), Layout(profiles[0]));
+        Assert.Equal((316, 4, 24, -150, 40), Layout(profiles[1]));
+        Assert.Equal((316, 4, 13, 28, -10), Layout(profiles[2]));
+    }
+
+    [Theory]
+    [InlineData("null", 316, 4, 13, 28, -10)]
+    [InlineData("""{"Width":-9,"Lines":0,"FontSize":800,"OffsetX":-100000,"OffsetY":100000}""", 180, 1, 13, -640, 400)]
+    public void BrokenQuestionLayoutStaysUsable(string question, int width, int lines, int size, int x, int y)
+    {
+        File.WriteAllText(SettingsPath, $$"""{"Profiles":[{"Question":{{question}}}]}""");
+        var loaded = new JsonSettingsStore(SettingsPath).Current.ActiveProfile.Question;
+        Assert.Equal((width, lines, size, x, y), (loaded.Width, loaded.Lines, loaded.FontSize, loaded.OffsetX, loaded.OffsetY));
+    }
+
+    [Fact]
     public void InvalidCursorLayoutCannotBreakPaginationOrScrolling()
     {
         File.WriteAllText(SettingsPath, """

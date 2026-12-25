@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Capt.Core;
 
 public enum TextDestination { Hidden, Window, Overlay, Taskbar, CursorCard } // Taskbar is reserved for old settings.
@@ -109,6 +111,38 @@ public sealed class TextOutputSettings
     }
 }
 
+/// <summary>
+/// Size and place of the question typed or spoken over other programs. Colour and opacity come from the text at the pointer.
+/// </summary>
+public sealed class QuestionSettings
+{
+    public const int MaxOffsetX = 640, MaxOffsetY = 400;
+
+    public int Width { get; set; } = 316;
+    public int Lines { get; set; } = 4;
+    public int FontSize { get; set; } = 13;
+    /// <summary>Left edge of the text relative to the pointer. Negative moves it to the left.</summary>
+    public int OffsetX { get; set; } = 28;
+    /// <summary>Negative is the distance from the pointer up to the last line, otherwise down to the first one.</summary>
+    public int OffsetY { get; set; } = -10;
+
+    /// <summary>Older profiles showed the question with the layout of the text at the pointer.</summary>
+    internal static QuestionSettings From(TextOutputSettings output) => new()
+    {
+        Width = output.CursorWidth, Lines = output.CursorLines, OffsetX = output.CursorOffsetX,
+        FontSize = output.CursorFontSize ?? output.FontSize ?? 13
+    };
+
+    internal void Normalize()
+    {
+        Width = Math.Clamp(Width, 180, 640);
+        Lines = Math.Clamp(Lines, 1, 8);
+        if (FontSize is < 10 or > 28) FontSize = 13;
+        OffsetX = Math.Clamp(OffsetX, -MaxOffsetX, MaxOffsetX);
+        OffsetY = Math.Clamp(OffsetY, -MaxOffsetY, MaxOffsetY);
+    }
+}
+
 public sealed class StealthProfile
 {
     public const int DefaultScreenshotLimit = 5;
@@ -155,6 +189,10 @@ public sealed class StealthProfile
     public CursorSettings Cursor { get; set; } = new();
     public TextOutputSettings TranscriptOutput { get; set; } = new();
     public TextOutputSettings AnswerOutput { get; set; } = new() { Destination = TextDestination.Overlay };
+    private QuestionSettings? _question;
+    /// <summary>A profile saved without it takes the layout of its text at the pointer once.</summary>
+    [AllowNull]
+    public QuestionSettings Question { get => _question ??= QuestionSettings.From(AnswerOutput); set => _question = value; }
 
     internal void Normalize()
     {
@@ -170,6 +208,7 @@ public sealed class StealthProfile
         AnswerOutput ??= new() { Destination = TextDestination.Overlay };
         TranscriptOutput.Normalize(TextDestination.Hidden);
         AnswerOutput.Normalize(TextDestination.Overlay);
+        Question.Normalize();
         if (TranscriptOutput.Destination == TextDestination.CursorCard) TranscriptOutput.Destination = TextDestination.Hidden;
         if (!Enum.IsDefined(ShowAnswers)) ShowAnswers = AnswerVisibility.Manual;
         AnswerSeconds = Math.Clamp(AnswerSeconds, 1, 120);

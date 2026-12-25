@@ -34,6 +34,8 @@ internal partial class SettingsWindow
             [AnswerVisibility.UntilHidden] = "После готовности до скрытия"
         };
         CursorLines.ItemsSource = Enumerable.Range(1, 8);
+        QuestionLines.ItemsSource = Enumerable.Range(1, 8);
+        QuestionSize.ItemsSource = Enumerable.Range(10, 19);
         CursorSeconds.ItemsSource = Enumerable.Range(1, 15);
         AnswerDuration.ItemsSource = Enumerable.Range(1, 120);
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshProfile(); };
@@ -85,6 +87,7 @@ internal partial class SettingsWindow
             RefreshFollowUps();
             CursorEditor.LoadProfile(_settings);
             HideFullScreenBox.IsChecked = profile.AnswerOutput.HideFullScreen;
+            LoadQuestionLayout(profile.Question);
             LoadStyles(profile);
         }
         finally { _readingProfile = false; }
@@ -158,6 +161,39 @@ internal partial class SettingsWindow
         });
     }
 
+    private static readonly int[] TextWidths = [180, 220, 260, 300, 316, 340, 380, 420, 480, 540, 600, 640];
+
+    // Preserve nonstandard values from a saved profile.
+    private static void SetChoices(ComboBox picker, IEnumerable<int> values, int current)
+    {
+        picker.ItemsSource = values.Append(current).Distinct().Order();
+        picker.SelectedItem = current;
+    }
+
+    private void LoadQuestionLayout(QuestionSettings layout)
+    {
+        static void SetShift(ComboBox picker, int limit, int current, string before, string after)
+        {
+            int[] steps = [4, 8, 10, 12, 16, 20, 28, 36, 48, 64, 80, 100, 130, 160, 200, 240, 300, 360, 400, 480, 560, 640];
+            var shifts = steps.Where(step => step <= limit);
+            picker.ItemsSource = shifts.Select(step => -step).Append(0).Concat(shifts).Append(current).Distinct().Order()
+                .ToDictionary(shift => shift, shift => shift == 0 ? "Без сдвига" : $"{Math.Abs(shift)} {(shift < 0 ? before : after)}");
+            picker.SelectedValue = current;
+        }
+        SetChoices(QuestionWidth, TextWidths, layout.Width);
+        QuestionLines.SelectedItem = layout.Lines;
+        QuestionSize.SelectedItem = layout.FontSize;
+        SetShift(QuestionX, QuestionSettings.MaxOffsetX, layout.OffsetX, "влево", "вправо");
+        SetShift(QuestionY, QuestionSettings.MaxOffsetY, layout.OffsetY, "выше", "ниже");
+    }
+
+    private void OnQuestionLayoutChanged(object sender, RoutedEventArgs e)
+    {
+        if (_readingProfile || QuestionWidth.SelectedItem is not int width || QuestionLines.SelectedItem is not int lines ||
+            QuestionSize.SelectedItem is not int size || QuestionX.SelectedValue is not int x || QuestionY.SelectedValue is not int y) return;
+        _settings.Update(s => s.ActiveProfile.Question = new() { Width = width, Lines = lines, FontSize = size, OffsetX = x, OffsetY = y });
+    }
+
     private void LoadStyles(StealthProfile profile)
     {
         LiveStyle.LoadOutput(_settings, profile.TranscriptOutput, "Речь · Начинаем");
@@ -167,17 +203,10 @@ internal partial class SettingsWindow
         CursorTextOptions.Visibility = cursor ? Visibility.Visible : Visibility.Collapsed;
         if (!cursor) return;
 
-        // Preserve nonstandard values from a saved profile.
-        static void SetChoices(ComboBox picker, IEnumerable<int> values, int current)
-        {
-            picker.ItemsSource = values.Append(current).Distinct().Order();
-            picker.SelectedItem = current;
-        }
-
         _loadingCursorLayout = true;
         try
         {
-            SetChoices(CursorWidth, [180, 220, 260, 300, 316, 340, 380, 420, 480, 540, 600, 640], output.CursorWidth);
+            SetChoices(CursorWidth, TextWidths, output.CursorWidth);
             CursorLines.SelectedItem = output.CursorLines;
             CursorSeconds.SelectedItem = output.CursorPageSeconds;
             var offsets = Enumerable.Range(0, 31).Select(i => i * 4);

@@ -25,7 +25,7 @@ internal sealed class AnswerLineWindow : Window
     private string _line = "";
     private AnswerPalette _palette = AnswerPalette.LightOnDark;
     private double _opacity = 1;
-    private bool _card, _plate;
+    private bool _card, _outline;
     private int _maxLines;
 
     public AnswerLineWindow()
@@ -49,15 +49,15 @@ internal sealed class AnswerLineWindow : Window
     /// <summary>Width of <paramref name="text"/> in device-independent units.</summary>
     public static double Measure(string text, double pixelsPerDip, double size = TextSize) => Format(text, Brushes.Black, pixelsPerDip, size).Width;
 
-    /// <param name="plate">Draws a backdrop behind the text at the pointer, so it is readable on any page.</param>
+    /// <param name="outline">Draws a contrasting edge around the letters, so they are readable on any page.</param>
     public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity, TextOutputSettings? output = null,
-                        bool plate = false)
+                        bool outline = false)
     {
-        _plate = plate;
+        _outline = outline;
         _card = output?.Destination == TextDestination.CursorCard;
         _tint = output?.Color() ?? TextTint.Automatic;
         _maxLines = _card ? output!.CursorLines : 1;
-        Effect = _card && !plate && output!.CursorShadow ? OutputStyle.ShadowFor(_tint) : null;
+        Effect = _card && !outline && output!.CursorShadow ? OutputStyle.ShadowFor(_tint) : null;
         _size = output?.Size(13) ?? TextSize;
         _line = line;
         _palette = _tint == TextTint.Automatic ? palette : AnswerPalette.LightOnDark;
@@ -84,21 +84,22 @@ internal sealed class AnswerLineWindow : Window
         if (!_card && _palette.Background() is var (grey, alpha))
             context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(alpha, grey, grey, grey))), null,
                                          bounds, 3, 3);
-        if (_plate)
-        {
-            var shade = (byte)(_tint == TextTint.Black ? 0xF4 : 0x20);
-            context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(0xD8, shade, shade, shade))), null, bounds, 5, 5);
-        }
         var level = _palette.Foreground();
         var foreground = OutputStyle.BrushFor(_tint,
             _card ? Brushes.White : Frozen(new SolidColorBrush(Color.FromRgb(level, level, level))));
         var text = Format(_line, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip, _size);
         text.MaxTextWidth = Math.Max(1, bounds.Width - 2 * HorizontalPadding);
         text.MaxLineCount = _maxLines;
+        var origin = new Point(HorizontalPadding, _card ? 4 : (bounds.Height - text.Height) / 2);
         context.PushOpacity(_opacity);
-        context.DrawText(text, new Point(HorizontalPadding, _card ? 4 : (bounds.Height - text.Height) / 2));
+        if (_outline) context.DrawGeometry(null, OutlineFor(_tint, _size), text.BuildGeometry(origin));
+        context.DrawText(text, origin);
         context.Pop();
     }
+
+    /// <summary>Half of the pen lies outside the letters, the rest is covered by them.</summary>
+    private static Pen OutlineFor(TextTint tint, double size) => Frozen(new Pen(
+        tint == TextTint.Black ? Brushes.White : Brushes.Black, Math.Max(2.5, size / 6)) { LineJoin = PenLineJoin.Round });
 
     private static FormattedText Format(string text, Brush brush, double pixelsPerDip, double size) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, size, brush, pixelsPerDip);

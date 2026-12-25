@@ -200,8 +200,13 @@ public sealed partial class CaptureSession
     public string RecentHint => $"{ShortcutOrTitle(CaptAction.SendRecent)} — конец идущей записи и весь буфер. " +
         $"Метка {ShortcutOrTitle(CaptAction.SendTranscript)} не сдвигается.";
 
+    public string QuestionFieldHint => "Здесь видны вопрос, набранный поверх программ, и состояние вопроса голосом. Цвет и непрозрачность " +
+        "те же, что у ответа ИИ, но не бледнее 50 %. Чтобы подобрать вид, начните набор " +
+        $"({ShortcutOrTitle(CaptAction.TypeQuestion)}) и меняйте настройки: поле обновится сразу.";
+
     public void RefreshShortcutHints()
     {
+        Raise(nameof(QuestionFieldHint));
         Raise(nameof(RecentHint));
         Raise(nameof(ScreenshotHint));
         Raise(nameof(SelectionHint));

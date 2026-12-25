@@ -183,28 +183,156 @@ public class QuestionTypingTests
     public void LayoutKeepsTheEndOfTheQuestionTheNoticeAndEmptyLines()
     {
         List<string> Wrap(string line) => AnswerLines.Wrap(line, 6, text => text.Length);
-        Assert.Equal(["подск", "азка"], TypedQuestionView.Layout("", null, "подсказка", 1, line => AnswerLines.Wrap(line, 5, t => t.Length)));
-        Assert.Equal(["три", "", "▏"], TypedQuestionView.Layout("один\nдва\nтри\n\n", null, "", 3, Wrap));
-        Assert.Equal(["Пауза", "два▏"], TypedQuestionView.Layout("один\nдва", "Пауза", "", 1, Wrap));
-        Assert.Equal(["Слушаю"], TypedQuestionView.Layout(null, "Слушаю", "подсказка", 4, line => [line]));
-        Assert.Equal(["слово", "▏"], TypedQuestionView.Layout("слово ", null, "", 4, Wrap));
+        Assert.Equal(["подск", "азка"], TypedQuestionView.Arrange("", null, "подсказка", 1, line => AnswerLines.Wrap(line, 5, t => t.Length)));
+        Assert.Equal(["три", "", "▏"], TypedQuestionView.Arrange("один\nдва\nтри\n\n", null, "", 3, Wrap));
+        Assert.Equal(["Пауза", "два▏"], TypedQuestionView.Arrange("один\nдва", "Пауза", "", 1, Wrap));
+        Assert.Equal(["Слушаю"], TypedQuestionView.Arrange(null, "Слушаю", "подсказка", 4, line => [line]));
+        Assert.Equal(["слово", "▏"], TypedQuestionView.Arrange("слово ", null, "", 4, Wrap));
     }
+
+    private static readonly PixelRect Area = new(0, 0, 1000, 800);
+
+    private static PixelRect Place(int x, int y, int dx, int dy, PixelRect? answer = null) =>
+        CursorPlacement.FitQuestion(Area, (x, y), 1, 300, 60, dx, dy, answer);
 
     [Fact]
     public void TextSitsAboveThePointerAndAvoidsTheAnswer()
     {
-        var area = new PixelRect(0, 0, 1000, 800);
-        PixelRect Place(int y, PixelRect? answer) => CursorPlacement.FitAbove(area, (100, y), 1, 300, 60, 28, 10, 36, answer);
-        Assert.Equal(new PixelRect(128, 330, 300, 60), Place(400, null));
-        Assert.Equal(330, Place(400, new(128, 436, 300, 90)).Y);
+        PixelRect Default(int y, PixelRect? answer) => Place(100, y, 28, -10, answer);
+        Assert.Equal(new PixelRect(128, 330, 300, 60), Default(400, null));
+        Assert.Equal(330, Default(400, new(128, 436, 300, 90)).Y);
         // Near the bottom the answer itself moves above the pointer.
-        Assert.Equal(550, Place(790, new(128, 610, 300, 144)).Y);
-        Assert.Equal(66, Place(30, null).Y);
-        Assert.Equal(6, Place(30, new(128, 66, 300, 90)).Y);
-        Assert.Equal(130, Place(4, new(128, 40, 300, 90)).Y);
-        Assert.InRange(Place(30, new(0, 0, 1000, 800)).Y, 0, 740);
-        Assert.InRange(CursorPlacement.FitAbove(area, (990, 400), 2, 300, 60, 28, 10, 36, null).Right, 0, 1000);
+        Assert.Equal(550, Default(790, new(128, 610, 300, 144)).Y);
+        Assert.Equal(66, Default(30, null).Y);
+        Assert.Equal(6, Default(30, new(128, 66, 300, 90)).Y);
+        Assert.Equal(130, Default(4, new(128, 40, 300, 90)).Y);
+        // An answer in the corner is not in the way and must not attract the question.
+        Assert.Equal(66, Default(30, new(700, 760, 260, 24)).Y);
+        Assert.InRange(Default(30, new(0, 0, 1000, 800)).Y, 0, 740);
+        Assert.InRange(CursorPlacement.FitQuestion(Area, (990, 400), 2, 300, 60, 28, -10, null).Right, 0, 1000);
     }
+
+    [Fact]
+    public void TextMovesInAnyDirectionFromThePointer()
+    {
+        Assert.Equal(new PixelRect(350, 320, 300, 60), Place(500, 400, -150, -20));
+        Assert.Equal(new PixelRect(100, 440, 300, 60), Place(500, 400, -400, 40));
+        Assert.Equal(new PixelRect(500, 400, 300, 60), Place(500, 400, 0, 0));
+        // A far text comes closer at the edge before it changes the side.
+        Assert.Equal(140, Place(500, 400, 28, -200).Y);
+        Assert.Equal(0, Place(500, 100, 28, -200).Y);
+        Assert.Equal(96, Place(500, 60, 28, -200).Y);
+        Assert.Equal(740, Place(500, 700, 28, 200).Y);
+        Assert.Equal(660, Place(500, 730, 28, 200).Y);
+        Assert.Equal(0, Place(40, 400, -150, -20).X);
+        // Below the pointer the answer keeps its place and the question goes under it.
+        Assert.Equal(526, Place(100, 400, 28, 36, new(128, 436, 300, 90)).Y);
+        Assert.Equal(630, Place(100, 700, 28, 10, new(128, 736, 300, 60)).Y);
+    }
+
+    [Fact]
+    public void TextNeverLeavesTheDisplayOrCoversTheAnswer()
+    {
+        var area = new PixelRect(-1200, 40, 1200, 700);
+        foreach (var scale in new[] { 1.0, 1.5, 2.0 })
+        foreach (var dx in new[] { -640, -158, 0, 28, 640 })
+        foreach (var dy in new[] { -400, -10, 0, 36, 400 })
+        for (var x = area.X; x < area.Right; x += 57)
+        for (var y = area.Y; y < area.Bottom; y += 23)
+        {
+            var answer = CursorPlacement.Fit(area, (x, y), scale, 316, 88, 28, 36);
+            foreach (var shown in new PixelRect?[] { null, answer })
+            {
+                var frame = CursorPlacement.FitQuestion(area, (x, y), scale, 300, 60, dx, dy, shown);
+                Assert.Equal(frame, CaptureGeometry.Intersect(frame, area));
+                if (shown is { } taken) Assert.True(CaptureGeometry.Intersect(frame, taken).IsEmpty, $"{scale} {dx} {dy} {x},{y}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(TextTint.Automatic)]
+    [InlineData(TextTint.Black)]
+    [InlineData(TextTint.Amber)]
+    public Task OutlineKeepsTheTextReadableWithoutABackdrop(TextTint tint) => UiThread.Run(() =>
+    {
+        var window = new AnswerLineWindow();
+        try
+        {
+            var output = new TextOutputSettings
+            {
+                Destination = TextDestination.CursorCard, CursorTint = tint, CursorShadow = false, CursorFontSize = 13, CursorLines = 2
+            };
+            window.Present(new(-20000, -20000, 300, 60), AnswerPalette.LightOnDark, "", 1, output, outline: true);
+            var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+            window.Present(new(-20000, -20000, (int)(300 * scale), (int)(44 * scale)), AnswerPalette.LightOnDark,
+                "Почему окно не попадает в захват?\nПро▏", 1, output, outline: true);
+            window.UpdateLayout();
+            Assert.Null(window.Effect);
+            foreach (var (name, brush) in new (string, Brush)[] { ("white", Brushes.White), ("black", Brushes.Black),
+                         ("grey", Brushes.Gray), ("page", Page()) })
+            {
+                var pixels = Draw(window, brush, $"question-outline-{tint}-{name}.png", out var width, out var height);
+                if (name == "page") continue;
+                int Level(int x, int y) => pixels[(y * width + x) * 4 + 1];
+                var back = Level(width - 1, height - 1);
+                // Nothing but the letters: the free part of the second line is the page itself.
+                for (var x = width / 2; x < width; x++) Assert.Equal(back, Level(x, height * 3 / 4));
+                var contrast = Enumerable.Range(0, width * height).Count(i => Math.Abs(pixels[i * 4 + 1] - back) > 110);
+                Assert.True(contrast > 300 * scale * scale, $"{tint} on {name}: {contrast}");
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Alternating dark and light lines, like a page of text.</summary>
+    private static Brush Page() => new LinearGradientBrush(new GradientStopCollection
+    {
+        new(Colors.White, 0), new(Colors.White, 0.5), new(Colors.DimGray, 0.5), new(Colors.DimGray, 1)
+    }, new System.Windows.Point(0, 0), new System.Windows.Point(9, 9))
+    { MappingMode = BrushMappingMode.Absolute, SpreadMethod = GradientSpreadMethod.Repeat };
+
+    [Fact]
+    public Task FieldUsesItsOwnLayoutAndFollowsChangedSettings() => UiThread.Run(() =>
+    {
+        var privacy = WindowPrivacy.Current;
+        var wasEnabled = privacy.Enabled;
+        var settings = new MemorySettingsStore();
+        var profile = settings.Current.ActiveProfile;
+        profile.AnswerOutput.CursorOpacity = 1;
+        using var view = new TypedQuestionView(settings, () => null);
+        try
+        {
+            privacy.SetProtection(true);
+            var question = string.Join(" ", Enumerable.Repeat("вопрос", 40));
+            Assert.Null(view.Show(question, null));
+            var window = view.Window!;
+            string Text() => System.Windows.Automation.AutomationProperties.GetName(window);
+            Assert.Equal(4, Text().Split('\n').Length);
+            var before = (window.ActualWidth, window.ActualHeight);
+
+            // The answer has its own size.
+            (profile.AnswerOutput.CursorLines, profile.AnswerOutput.CursorWidth, profile.AnswerOutput.CursorFontSize) = (8, 640, 28);
+            Assert.True(view.Follow());
+            window.UpdateLayout();
+            Assert.Equal(before, (window.ActualWidth, window.ActualHeight));
+
+            (profile.Question.Lines, profile.Question.Width, profile.Question.FontSize) = (2, 500, 20);
+            Assert.True(view.Follow());
+            window.UpdateLayout();
+            Assert.Equal(2, Text().Split('\n').Length);
+            Assert.InRange(window.ActualWidth, before.ActualWidth + 50, 501);
+
+            // The state of a spoken question appears in the same field.
+            Assert.Null(view.Show(null, "Слушаю"));
+            Assert.Equal("Слушаю", Text());
+            view.Hide();
+            Assert.False(view.Follow());
+        }
+        finally { privacy.SetProtection(wasEnabled); }
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [InlineData(false)]
@@ -244,15 +372,17 @@ public class QuestionTypingTests
         return Task.CompletedTask;
     });
 
-    private static void Save(AnswerLineWindow window, string name)
+    private static void Save(AnswerLineWindow window, string name) => Draw(window, Brushes.White, name, out _, out _);
+
+    private static byte[] Draw(AnswerLineWindow window, Brush page, string name, out int width, out int height)
     {
         window.UpdateLayout();
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
-        var bitmap = new RenderTargetBitmap((int)(window.ActualWidth * scale), (int)(window.ActualHeight * scale),
-                                            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        (width, height) = ((int)(window.ActualWidth * scale), (int)(window.ActualHeight * scale));
+        var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var backdrop = new DrawingVisual();
         using (var context = backdrop.RenderOpen())
-            context.DrawRectangle(Brushes.White, null, new System.Windows.Rect(0, 0, window.ActualWidth, window.ActualHeight));
+            context.DrawRectangle(page, null, new System.Windows.Rect(0, 0, window.ActualWidth, window.ActualHeight));
         bitmap.Render(backdrop);
         bitmap.Render(window);
         var folder = Path.Combine(Path.GetTempPath(), "capt-window-renders");
@@ -261,5 +391,8 @@ public class QuestionTypingTests
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(folder, name));
         encoder.Save(file);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        return pixels;
     }
 }

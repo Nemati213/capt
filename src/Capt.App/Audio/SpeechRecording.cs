@@ -12,6 +12,10 @@ internal interface ISpeechRecording
     bool LiveCompleted { get; }
     double LastBoundary { get; }
     Task<TranscriptSlice> MarkAsync();
+    Task<TranscriptSlice> RecentAsync(double seconds);
+    /// <summary>Recognizes other speech with the loaded model. The recording does not change.</summary>
+    Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples16k, string language,
+        IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation);
     IReadOnlyList<TranscriptLine> Lines { get; }
     Task<bool> StopAsync(IProgress<string> progress, CancellationToken skipFinal);
 }
@@ -29,10 +33,16 @@ internal sealed class SpeechRecording(ProcessAudioRecorder recorder, LiveTranscr
     public bool LiveCompleted { get; private set; }
     public double LastBoundary => live.LastBoundary;
     public Task<TranscriptSlice> MarkAsync() => live.MarkAsync();
+    public Task<TranscriptSlice> RecentAsync(double seconds) => live.RecentAsync(seconds);
+    public Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples16k, string language,
+        IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation) =>
+        queue.TranscribeFileAsync(samples16k, language, speech, cancellation);
     private IReadOnlyList<TranscriptLine>? _final;
     public IReadOnlyList<TranscriptLine> Lines => _final ?? live.Lines;
 
-    private static RemotePhraseRecognizer CreateWorker(SpeechModels models, TimeSpan? loadTimeout = null) =>
+    internal static SpeechModels LoadModels() => SpeechModels.LoadPaths(Path.GetDirectoryName(Executable)!);
+
+    internal static RemotePhraseRecognizer CreateWorker(SpeechModels models, TimeSpan? loadTimeout = null) =>
         new(Executable, ["--speech-worker", "--turbo", models.Whisper.TurboPath, "--small", models.Whisper.SmallPath],
             loadTimeout);
 

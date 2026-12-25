@@ -121,9 +121,26 @@ internal sealed class RecordingSession
     public async Task<SpeechFragment> MarkTranscriptAsync()
     {
         if (Phase != RecordingPhase.Recording || _recording is null || _closing) return new("");
-        var slice = await _recording.MarkAsync();
-        return new(string.Concat(slice.Lines.Select(line => line + Environment.NewLine)), new(slice.Start, slice.End));
+        return Fragment(await _recording.MarkAsync());
     }
+
+    private static SpeechFragment Fragment(TranscriptSlice slice) =>
+        new(string.Concat(slice.Lines.Select(line => line + Environment.NewLine)), new(slice.Start, slice.End));
+
+    /// <summary>Phrases of the last seconds. The mark does not move, so the next manual send still includes them.</summary>
+    public async Task<SpeechFragment> RecentTranscriptAsync(int seconds) =>
+        Phase != RecordingPhase.Recording || _recording is null || _closing ? new("") : Fragment(await _recording.RecentAsync(seconds));
+
+    public Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples16k, string language,
+        IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation) =>
+        (_recording ?? throw new InvalidOperationException("Запись уже остановлена."))
+            .TranscribeAsync(samples16k, language, speech, cancellation);
+
+    /// <summary>A spoken question needs a model that is neither being loaded nor busy with a final pass.</summary>
+    public bool CanRecognizeVoice => !_closing && Phase is RecordingPhase.Idle or RecordingPhase.Recording;
+
+    public bool CanSendRecent(CaptureSession session) => !_closing && Phase == RecordingPhase.Recording &&
+        _recording?.Error is null && _recordingProfile == _settings.Current.ActiveProfileId && session.CanQueueText;
 
     public bool CanSend(CaptureSession session) => !_closing && session.CanQueueText &&
         (session.HasAttachments || CanSendRecording(session));

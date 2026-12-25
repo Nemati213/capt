@@ -147,6 +147,7 @@ public sealed partial class CaptureSession : ObservableObject
         if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
         if (Provider == provider || !CanChangeProvider) return;
         ResetFollowUp();
+        ForgetDialog();
         // A profile request keeps its own provider even when the user edits screenshot settings.
         if (_retry is not TranscriptAnalysis { FromProfile: true })
         {
@@ -328,7 +329,8 @@ public sealed partial class CaptureSession : ObservableObject
     public string? RetryLabel => _retry switch
     {
         ScreenshotAnalysis image => $"Повторить анализ снимка · {image.Provider}",
-        BufferAnalysis buffer => $"Повторить запрос · снимки {buffer.Images.Count} · тексты " +
+        BufferAnalysis { Asked: true, Source: AnalysisSource.Question } question => $"Повторить вопрос · {question.Provider}",
+        BufferAnalysis buffer => $"Повторить {(buffer.Asked ? "вопрос" : "запрос")} · снимки {buffer.Images.Count} · тексты " +
             $"{buffer.TextCount} · {buffer.Provider}",
         TranscriptAnalysis text => $"Повторить анализ текста · {text.Provider}",
         FollowUpAnalysis turn => $"Повторить уточнение · {turn.Provider}",
@@ -420,8 +422,18 @@ public sealed partial class CaptureSession : ObservableObject
         }
     }
 
+    /// <summary>The area of the last screenshot of a region. Kept until Capt quits.</summary>
+    public CaptureRegion? LastRegion { get; private set; }
+    public bool CanRepeatRegion => LastRegion is not null && CanCapture;
+
+    /// <summary>Captures the last region again without a selection.</summary>
+    public Task<bool> RepeatRegionAsync() =>
+        CanRepeatRegion ? CaptureAsync(selectRegion: false, LastRegion) : Task.FromResult(false);
+
     /// <summary>Captures the screen or a region. Returns whether to present the workspace afterwards.</summary>
-    public async Task<bool> CaptureAsync(bool selectRegion)
+    public Task<bool> CaptureAsync(bool selectRegion) => CaptureAsync(selectRegion, null);
+
+    private async Task<bool> CaptureAsync(bool selectRegion, CaptureRegion? region)
     {
         if (!CanCapture) return false;
         var stealth = IsStealthEnabled;
@@ -439,7 +451,6 @@ public sealed partial class CaptureSession : ObservableObject
         Task? send = null;
         try
         {
-            CaptureRegion? region = null;
             if (selectRegion)
             {
                 region = await _regionPicker.SelectAsync(stealth, dragging =>
@@ -459,6 +470,7 @@ public sealed partial class CaptureSession : ObservableObject
             if (stealth && !concurrent && autoSend) StealthStatus = Core.StealthStatus.Sending;
             var image = await _screenCapture.TakeScreenshotAsync(region);
             if (_stopping) return false;
+            if (region is not null) LastRegion = region;
             if (profile != _settings.Current.ActiveProfile)
             {
                 QueueNotice = "Профиль сменился во время захвата. Сделайте снимок ещё раз.";
@@ -578,6 +590,8 @@ public sealed partial class CaptureSession : ObservableObject
     public void RecordingRemoved(RecordingEntry recording)
     {
         if (UsesRecording(_context?.Source, recording)) ResetFollowUp();
+        if (_memory.Any(IsAbout) || UsesRecording(_retry?.Source, recording)) ForgetTurns(IsAbout);
+        bool IsAbout(Remembered item) => item.Recordings.Any(r => string.Equals(r.Stem, recording.Stem, StringComparison.OrdinalIgnoreCase));
         RemoveBufferedTranscript(recording);
         if (string.Equals(_lastFinalStem, recording.Stem, StringComparison.OrdinalIgnoreCase)) _lastFinalStem = null;
         RemoveWaiting(recording);
@@ -657,6 +671,8 @@ public sealed partial class CaptureSession : ObservableObject
         var model = fallbackModel ?? job.Model;
         var connection = ConnectionFor(provider);
         AnswerStream? stream = null;
+        // The previous question may have been answered only now, while this one waited.
+        job.History ??= job.Memory is { } memory && memory == CurrentMemory ? MemoryFor(provider) : [];
         _analysisCancellation = cancellation;
         _analysisProgress = fallbackModel is null ? $"Ожидаем ответ {provider}…" : $"Запасная модель · {provider}…";
         if (IsStealthEnabled)
@@ -741,7 +757,11 @@ public sealed partial class CaptureSession : ObservableObject
                                    string? reason = null)
     {
         text = text.Trim();
-        if (end is AnswerEnd.Complete or AnswerEnd.Truncated) RememberAnswer(job, model, text);
+        if (end is AnswerEnd.Complete or AnswerEnd.Truncated)
+        {
+            RememberAnswer(job, model, text);
+            RememberTurn(job, text);
+        }
         if (end != AnswerEnd.Complete) text += "\n\n" + AnalysisResult.Marker(end, reason);
         Result = new AnalysisResult(job.Source, job.Provider, model, text) { End = end, FirstChunk = firstChunk };
         // A refinement is a separate answer. Leave the saved summary and the live buffer untouched.

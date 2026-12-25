@@ -123,6 +123,12 @@ public sealed class StealthProfile
     public AfterStopAction AfterStop { get; set; } = AfterStopAction.SaveOnly;
     public bool AutoSendScreenshots { get; set; }
     public bool AutoSendSelection { get; set; }
+    /// <summary>How much of a running recording the command for the last minutes sends.</summary>
+    public int RecentSeconds { get; set; } = 120;
+    public static readonly IReadOnlyList<int> RecentChoices = [30, 120, 300];
+    /// <summary>How many earlier questions with their answers go along with a new one. 0 keeps every request on its own.</summary>
+    public int MemoryTurns { get; set; }
+    public static readonly IReadOnlyList<int> MemoryChoices = [0, 3, 5, 10];
     public int ScreenshotLimit
     {
         get => _screenshotLimit;
@@ -139,6 +145,8 @@ public sealed class StealthProfile
     [
         new() { Name = "Короче", Text = "Сократи предыдущий ответ до главной мысли. Сохрани важные детали." },
         new() { Name = "Подробнее", Text = "Разбери предыдущий ответ подробнее. Объясни основные шаги и почему они нужны." },
+        new() { Name = "Другой вариант", Text = "Предложи другой вариант предыдущего ответа. Используй другой подход, а не другие слова." },
+        new() { Name = "Переведи", Text = "Переведи предыдущий ответ на английский. Если он уже на английском, переведи на русский. Верни только перевод." },
         new() { Name = "Объясни проще", Text = "Объясни предыдущий ответ простыми словами для начинающего." },
         new() { Name = "Продолжи", Text = "Продолжи предыдущий ответ с места остановки. Не повторяй уже сказанное." },
         new() { Name = "Приведи пример", Text = "Покажи на конкретном примере, как применить предыдущий ответ." },
@@ -152,6 +160,8 @@ public sealed class StealthProfile
     {
         if (Language is not ("ru" or "en" or "auto")) Language = "ru";
         if (string.IsNullOrWhiteSpace(ProcessName)) ProcessName = null;
+        if (!RecentChoices.Contains(RecentSeconds)) RecentSeconds = 120;
+        if (!MemoryChoices.Contains(MemoryTurns)) MemoryTurns = 0;
         if (TranscriptProvider is { } provider && !Enum.IsDefined(provider)) TranscriptProvider = null;
         if (!TranscriptTemplate.All.Any(template => template.Id == TemplateId)) TemplateId = null;
         if (TranscriptProvider is null || TemplateId is null || !Enum.IsDefined(AfterStop))

@@ -28,7 +28,7 @@ public class FollowUpTests
     public async Task ChainUsesOnlyLastAnswerAndNeverConsumesNewAttachments(bool stealth)
     {
         var (rig, session, menu) = await Ready(stealth);
-        Assert.Equal(["Короче", "Подробнее", "Объясни проще", "Продолжи", "Приведи пример", "Проверь ответ"],
+        Assert.Equal(["Короче", "Подробнее", "Другой вариант", "Переведи", "Объясни проще", "Продолжи", "Приведи пример", "Проверь ответ"],
             menu.Commands.Select(c => c.Name));
         var shot = Assert.IsType<AnalysisSource.Screen>(session.Result!.Source).Image;
         session.Prompt = "later question";
@@ -221,7 +221,7 @@ public class FollowUpTests
             var store = new JsonSettingsStore(path);
             Assert.Equal("Ctrl+Alt+W", store.Current.Shortcuts.Label(CaptAction.ToggleRecording));
             Assert.Null(store.Current.Shortcuts.Label(CaptAction.PickFollowUp));
-            Assert.Equal(6, store.Current.ActiveProfile.FollowUps.Count);
+            Assert.Equal(8, store.Current.ActiveProfile.FollowUps.Count);
             store.Update(s =>
             {
                 s.ActiveProfile.FollowUps = [new SystemPrompt { Name = "Explain", Text = "Example" }];

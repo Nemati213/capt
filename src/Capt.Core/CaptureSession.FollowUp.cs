@@ -9,6 +9,7 @@ internal sealed class FollowUpAnalysis(AnalysisSource source, ApiProvider provid
 {
     public override AnswerLength Length => length;
     public override FollowUpInput Input => input;
+    internal override string MemoryQuestion => turn.Instruction;
 
     public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
         AnswerStream? stream, CancellationToken cancellation)
@@ -74,6 +75,14 @@ public sealed partial class CaptureSession
             new(context.Answer, command.Text), AnswerLength);
         return EnqueueAnalysis(job, starting);
     }
+
+    /// <summary>The follow-up with this number in the profile's list, as in the picker. Counts from 1.</summary>
+    public SystemPrompt? QuickFollowUp(int number) => _settings.Current.ActiveProfile.FollowUps.ElementAtOrDefault(number - 1);
+
+    /// <summary>Asks for a follow-up of the last answer without opening the list.</summary>
+    public Task FollowUpAsync(int number, Action? starting = null) =>
+        _context is { } context && QuickFollowUp(number) is { } command
+            ? FollowUpAsync(context.Id, command.Copy(), starting) : Task.CompletedTask;
 
     public void SetFollowUps(IEnumerable<SystemPrompt> commands)
     {

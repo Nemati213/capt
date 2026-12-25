@@ -108,7 +108,7 @@ public class ChatCompletionClientTests
         Assert.Null(handler.Uri);
     }
 
-    private sealed class StubHandler(string body) : HttpMessageHandler
+    internal sealed class StubHandler(string body) : HttpMessageHandler
     {
         public Uri? Uri { get; private set; }
         public string? RequestBody { get; private set; }

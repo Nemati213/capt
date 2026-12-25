@@ -29,6 +29,27 @@ internal static class CursorPlacement
                    Origin(cursor.Y, Pixels(dy), h, area.Y, area.Bottom), w, h);
     }
 
+    /// <summary>
+    /// Above the pointer, clear of an answer that is already on screen. At the top of the display it goes below
+    /// the pointer, and below the answer when that place is taken.
+    /// </summary>
+    public static PixelRect FitAbove(PixelRect area, (int X, int Y) cursor, double scale, double width, double height,
+                                     int dx, int gap, int below, PixelRect? answer)
+    {
+        var frame = Fit(area, cursor, scale, width, height, dx, 0);
+        int[] tops = answer is { } taken
+            ? [cursor.Y - (int)Math.Round(gap * scale) - frame.Height, taken.Y - frame.Height,
+               cursor.Y + (int)Math.Round(below * scale), taken.Bottom]
+            : [cursor.Y - (int)Math.Round(gap * scale) - frame.Height, cursor.Y + (int)Math.Round(below * scale)];
+        foreach (var top in tops)
+        {
+            var place = frame with { Y = top };
+            if (top >= area.Y && place.Bottom <= area.Bottom &&
+                (answer is not { } other || CaptureGeometry.Intersect(place, other).IsEmpty)) return place;
+        }
+        return frame with { Y = Math.Clamp(tops[0], area.Y, Math.Max(area.Y, area.Bottom - frame.Height)) };
+    }
+
     public static void Move(Window window, PixelRect frame, bool resize = true)
     {
         var handle = new WindowInteropHelper(window).Handle;

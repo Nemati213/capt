@@ -251,6 +251,23 @@
                                       Click="OnSendOptionsChanged" />
                             <TextBlock Margin="0,4,0,10" Style="{StaticResource Caption}" Foreground="{DynamicResource WarningBrush}"
                                        Text="{Binding SelectionHint}" />
+                            <DockPanel Margin="0,0,0,4">
+                                <ComboBox x:Name="RecentPicker" DockPanel.Dock="Right" Width="112"
+                                          DisplayMemberPath="Value" SelectedValuePath="Key"
+                                          AutomationProperties.Name="Сколько последних минут записи отправлять"
+                                          SelectionChanged="OnSendOptionsChanged" />
+                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Последние минуты записи" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10" Text="{Binding RecentHint}" />
+                            <DockPanel Margin="0,0,0,4">
+                                <ComboBox x:Name="MemoryPicker" DockPanel.Dock="Right" Width="112"
+                                          DisplayMemberPath="Value" SelectedValuePath="Key"
+                                          AutomationProperties.Name="Сколько прошлых вопросов помнить"
+                                          SelectionChanged="OnSendOptionsChanged" />
+                                <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Память диалога" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10"
+                                       Text="С каждым запросом уходят прошлые вопросы и ответы этого профиля, без снимков. Запросы становятся длиннее и дороже. Память не сохраняется после выхода." />
                             <CheckBox Style="{StaticResource SettingSwitch}" x:Name="AnalyzeBox" Content="Отправлять итоговый текст в ИИ после сохранения"
                                       Click="OnProfileChanged" />
                             <UniformGrid Columns="2" Margin="0,8,0,0">
@@ -279,7 +296,7 @@
                             <Button Content="Удалить…" Padding="5,2" MinHeight="24" Click="OnRemoveFollowUp" Margin="0,0,6,4"
                                     IsEnabled="{Binding HasItems, ElementName=FollowUpList}" />
                             <Button Content="Восстановить…" Padding="5,2" MinHeight="24" Click="OnRestoreFollowUps" Margin="0,0,0,4"
-                                    ToolTip="Вернуть шесть стандартных команд" />
+                                    ToolTip="Вернуть восемь стандартных команд" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>

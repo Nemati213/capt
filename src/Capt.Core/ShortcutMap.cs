@@ -62,7 +62,7 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
                                      StealthKey? Stealth = null, Hotkey? Fallback = null, int Since = 1)
 {
     /// <summary>Saved with the settings, so a later version knows which defaults the user has never seen.</summary>
-    public const int Layout = 7;
+    public const int Layout = 8;
     // Until this layout Stealth Mode released the key of its own switch, so another command could use it there.
     internal const int StealthSwitchInBothModes = 6;
 
@@ -77,6 +77,8 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
     public bool InStealthMode => !NormalOnly;
     public bool SharesModeWith(ShortcutCommand other) =>
         (InNormalMode && other.InNormalMode) || (InStealthMode && other.InStealthMode);
+    /// <summary>Runs when the keys go down and lasts until they are released.</summary>
+    public bool IsHeld => Action == CaptAction.VoiceQuestion;
     public bool IsChord => Stealth is StealthKey.Answer or StealthKey.Corner or StealthKey.Nudge;
 
     public static readonly IReadOnlyList<ShortcutCommand> All =
@@ -85,9 +87,13 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Приватность", CaptAction.ToggleStealth, ShortcutKey.T),
         Main("Снимки и запись", CaptAction.CaptureRegion, ShortcutKey.R, ShortcutKey.E),
         Main("Снимки и запись", CaptAction.CaptureScreen, ShortcutKey.S, ShortcutKey.D),
+        Main("Снимки и запись", CaptAction.RepeatRegion, ShortcutKey.R, shift: true, since: 8),
         Main("Снимки и запись", CaptAction.Send, ShortcutKey.Enter),
         Main("Снимки и запись", CaptAction.ToggleRecording, ShortcutKey.B),
         Main("Снимки и запись", CaptAction.SendTranscript, ShortcutKey.G),
+        Main("Буфер и ИИ", CaptAction.TypeQuestion, ShortcutKey.Slash, since: 8),
+        Main("Буфер и ИИ", CaptAction.SendRecent, ShortcutKey.Slash, shift: true, since: 8),
+        Main("Буфер и ИИ", CaptAction.VoiceQuestion, ShortcutKey.Period, since: 8),
         Main("Буфер и ИИ", CaptAction.AttachClipboardText, ShortcutKey.I, since: 5),
         Main("Буфер и ИИ", CaptAction.TakeSelectedText, ShortcutKey.I, shift: true, since: 7),
         Main("Буфер и ИИ", CaptAction.RemoveLastAttachment, ShortcutKey.Backspace, since: 2),
@@ -95,7 +101,12 @@ public sealed record ShortcutCommand(string Group, string Title, Hotkey Default,
         Main("Буфер и ИИ", CaptAction.CancelRequest, ShortcutKey.Q, since: 2),
         Main("Буфер и ИИ", CaptAction.RetryRequest, ShortcutKey.G, shift: true, since: 2),
         Main("Буфер и ИИ", CaptAction.PickFollowUp, ShortcutKey.W, since: 4),
+        Main("Буфер и ИИ", CaptAction.FollowUp1, ShortcutKey.Digit1, since: 8),
+        Main("Буфер и ИИ", CaptAction.FollowUp2, ShortcutKey.Digit2, since: 8),
+        Main("Буфер и ИИ", CaptAction.FollowUp3, ShortcutKey.Digit3, since: 8),
+        Main("Буфер и ИИ", CaptAction.FollowUp4, ShortcutKey.Digit4, since: 8),
         Main("Буфер и ИИ", CaptAction.ResetFollowUp, ShortcutKey.W, shift: true, since: 4),
+        Main("Буфер и ИИ", CaptAction.ForgetDialog, ShortcutKey.M, shift: true, since: 8),
         Main("Буфер и ИИ", CaptAction.CopyAnswer, ShortcutKey.C, since: 2),
         Main("Быстрый выбор", CaptAction.PickProfile, ShortcutKey.F, since: 2),
         Main("Быстрый выбор", CaptAction.PickSource, ShortcutKey.B, shift: true, since: 2),

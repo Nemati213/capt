@@ -174,6 +174,35 @@ public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task RecentWaitsForThePhraseInProgressAndLeavesTheMark()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var queue = new TranscriptionQueue(new FakeRecognizer { Gate = gate.Task });
+        await using var live = new LiveTranscriber(queue, new LoudnessVad(), 16000, 1, "ru");
+        void Speak() => live.OnSamples(Enumerable.Repeat(.3f, 16000).ToArray());
+        Speak();
+        var first = live.MarkAsync();
+        Speak();
+        var all = live.RecentAsync(120);
+        Speak();
+        var last = live.RecentAsync(0.5);
+        var second = live.MarkAsync();
+        Assert.False(all.IsCompleted);
+        gate.SetResult();
+        Assert.Equal("phrase 1", Assert.Single((await first).Lines).Text);
+        Assert.Equal(["phrase 1", "phrase 2"], (await all).Lines.Select(l => l.Text));
+        Assert.Equal((0, 2), ((await all).Start, (await all).End));
+        Assert.Equal("phrase 3", Assert.Single((await last).Lines).Text);
+        // The mark still starts right after the previous one.
+        Assert.Equal(["phrase 2", "phrase 3"], (await second).Lines.Select(l => l.Text));
+        Assert.Equal(1, (await second).Start);
+        Assert.Empty((await live.RecentAsync(0)).Lines);
+        Assert.Equal(3, live.LastBoundary);
+        await live.CompleteAsync();
+        await Assert.ThrowsAsync<IOException>(() => live.RecentAsync(30));
+    }
+
+    [Fact]
     public async Task DetectorFailureReleasesPendingMarkers()
     {
         await using var queue = new TranscriptionQueue(new FakeRecognizer());

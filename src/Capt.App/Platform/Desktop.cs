@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using Capt.Core;
 
@@ -27,6 +28,38 @@ internal static class Desktop
         if (window == IntPtr.Zero) return 0;
         Native.GetWindowThreadProcessId(window, out var processId);
         return processId;
+    }
+
+    /// <summary>
+    /// Whether the program runs with higher rights than Capt, for example as administrator. Windows then hides its keys
+    /// from Capt. A program that refuses to answer counts as such.
+    /// </summary>
+    public static bool HasHigherRights(uint processId) =>
+        processId != 0 && processId != (uint)Environment.ProcessId && !(IntegrityOf(processId) <= OwnIntegrity.Value);
+
+    private static readonly Lazy<int?> OwnIntegrity = new(() => IntegrityOf((uint)Environment.ProcessId));
+
+    private static int? IntegrityOf(uint processId)
+    {
+        var process = Native.OpenProcess(Native.ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        var token = IntPtr.Zero;
+        var label = Marshal.AllocHGlobal(256);
+        try
+        {
+            if (!Native.OpenProcessToken(process, Native.TokenQuery, out token) ||
+                !Native.GetTokenInformation(token, Native.TokenIntegrityLevel, label, 256, out _)) return null;
+            // TOKEN_MANDATORY_LABEL starts with a pointer to the SID. Its last part is the level.
+            var sid = Marshal.ReadIntPtr(label);
+            var parts = Marshal.ReadByte(Native.GetSidSubAuthorityCount(sid));
+            return Marshal.ReadInt32(Native.GetSidSubAuthority(sid, (uint)parts - 1));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(label);
+            if (token != IntPtr.Zero) Native.CloseHandle(token);
+            Native.CloseHandle(process);
+        }
     }
 
     private static string AppIdOf(IntPtr window)
@@ -83,7 +116,7 @@ internal static class Desktop
     {
         // The extended frame leaves out the invisible resize borders.
         if (Native.DwmGetWindowAttribute(window, Native.DwmExtendedFrameBounds, out Native.Rect rect,
-                                         System.Runtime.InteropServices.Marshal.SizeOf<Native.Rect>()) != 0 &&
+                                         Marshal.SizeOf<Native.Rect>()) != 0 &&
             !Native.GetWindowRect(window, out rect))
             return default;
         return new PixelRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);

@@ -24,6 +24,7 @@ internal sealed record DisplayAnswer(string Label, string Text, string? Recordin
         AnalysisSource.Transcript => "ИИ по записи",
         AnalysisSource.Attachments => "ИИ по вложениям",
         AnalysisSource.Screen => "ИИ по снимку",
+        AnalysisSource.Question => "ИИ на вопрос",
         _ => "ИИ"
     };
 }

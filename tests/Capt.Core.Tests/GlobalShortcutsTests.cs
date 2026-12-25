@@ -152,7 +152,7 @@ public class GlobalShortcutsTests
 
     private static readonly ShortcutKey[] StatusKeys =
     [
-        ShortcutKey.M, ShortcutKey.Period, ShortcutKey.Minus, ShortcutKey.Equal, ShortcutKey.Digit9, ShortcutKey.Digit0
+        ShortcutKey.M, ShortcutKey.Minus, ShortcutKey.Equal, ShortcutKey.Digit9, ShortcutKey.Digit0
     ];
 
     [Fact]
@@ -334,6 +334,24 @@ public class GlobalShortcutsTests
             new StealthEvent.BeginPositioning(),
             new StealthEvent.Nudge(ShortcutDirection.Left)
         ], rig.Events);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SpokenQuestionStartsOnThePressAndOnlyOnce(bool stealth)
+    {
+        var rig = new Rig();
+        rig.Start(stealth);
+        rig.Press(ShortcutKey.Period);
+        Assert.Equal([CaptAction.VoiceQuestion], rig.Actions);
+        rig.Release(ShortcutKey.Period);
+        Assert.Equal([CaptAction.VoiceQuestion], rig.Actions);
+        rig.Press(ShortcutKey.Slash);
+        Assert.Single(rig.Actions);
+        rig.Release(ShortcutKey.Slash);
+        Assert.Equal(CaptAction.TypeQuestion, rig.Actions[^1]);
+        rig.Shortcuts.Stop();
     }
 
     [Fact]
@@ -534,10 +552,17 @@ public class GlobalShortcutsTests
             Tap(new(ShortcutKey.W, shift));
             Tap(new(ShortcutKey.I));
             Tap(new(ShortcutKey.I, shift));
+            Tap(new(ShortcutKey.Slash));
+            Tap(new(ShortcutKey.Slash, shift));
+            Tap(new(ShortcutKey.R, shift));
+            Tap(new(ShortcutKey.M, shift));
+            Tap(new(ShortcutKey.Digit1));
+            Tap(new(ShortcutKey.Digit4));
             Assert.Equal([CaptAction.RetryRequest, CaptAction.RemoveLastAttachment, CaptAction.ClearBuffer,
                 CaptAction.PickSource, CaptAction.PickProfile, CaptAction.PickInstruction, CaptAction.CancelRequest,
                 CaptAction.CopyAnswer, CaptAction.PickFollowUp, CaptAction.ResetFollowUp, CaptAction.AttachClipboardText,
-                CaptAction.TakeSelectedText], rig.Actions);
+                CaptAction.TakeSelectedText, CaptAction.TypeQuestion, CaptAction.SendRecent,
+                CaptAction.RepeatRegion, CaptAction.ForgetDialog, CaptAction.FollowUp1, CaptAction.FollowUp4], rig.Actions);
         }
         Assert.Equal("Ctrl+Alt+N", rig.Shortcuts.ShortcutFor(CaptAction.ToggleLiveTranscript));
         rig.Actions.Clear();

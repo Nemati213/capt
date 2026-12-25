@@ -55,6 +55,7 @@ public sealed partial class CaptureSession
     {
         AnalysisSource.Screen => "Снимок",
         AnalysisSource.Attachments => "Вложения",
+        AnalysisSource.Question => "Вопрос",
         _ => "Расшифровка"
     };
 
@@ -127,6 +128,8 @@ public sealed partial class CaptureSession
             if (job is not BufferAnalysis { Pending: not null }) ReleaseRetry(keep: job);
         }
         var profile = _settings.Current.ActiveProfile;
+        // A saved recording is analyzed on its own. A retry stays in the dialog it was created for.
+        if (job.ContextScope is null && job is not TranscriptAnalysis) job.Memory = CurrentMemory;
         job.ContextScope ??= _contextScope;
         var item = new PendingAnalysis(job, starting, IsStealthEnabled && profile.CopyAnswers ? profile.Id : null, fallbackModel);
         _waiting.Enqueue(item);
@@ -158,6 +161,7 @@ public sealed partial class CaptureSession
     {
         _stopping = true;
         ResetFollowUp();
+        ForgetDialog();
         CancelWaiting();
         CancelAnalysis();
     }
@@ -173,7 +177,7 @@ public sealed partial class CaptureSession
     {
         using var cancellation = new CancellationTokenSource();
         _analysisCancellation = cancellation;
-        _analysisProgress = "Распознаю речь до метки…";
+        _analysisProgress = job.Recent ? "Распознаю последнюю фразу…" : "Распознаю речь до метки…";
         RaiseActivity();
         try
         {
@@ -184,7 +188,7 @@ public sealed partial class CaptureSession
                 if (_batch.Count == 0) ReleaseRetry(keep: job);
                 return true;
             }
-            QueueNotice = "До метки нет новых фраз.";
+            QueueNotice = job.Recent ? "В последних минутах записи нет речи." : "До метки нет новых фраз.";
         }
         catch (OperationCanceledException)
         {

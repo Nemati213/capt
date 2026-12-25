@@ -47,7 +47,7 @@ internal sealed class RecordingAnalysis : IDisposable
         if (_disposed || !_recording.CanSend(_capture))
             return Task.CompletedTask;
         var profile = _capture.IsStealthEnabled ? _recording.ProfileTarget : null;
-        var target = profile ?? _capture.ManualTarget;
+        var target = CurrentTarget;
         if (!_recording.CanSendRecording(_capture) || _recording.CurrentRecording is not { } entry)
             return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer);
         if (_recording.IsFinishing)
@@ -66,6 +66,25 @@ internal sealed class RecordingAnalysis : IDisposable
                 Task.FromResult(_recording.RemainingFragment), final: true);
         }
         return CurrentRequest = _capture.FlushAsync(target, _prepareAnswer, entry, _recording.MarkTranscriptAsync());
+    }
+
+    /// <summary>Sends a typed question with the buffer. A running recording and its mark are left alone.</summary>
+    public Task AskAsync(string question, Action prepareAnswer)
+    {
+        if (_disposed) return Task.CompletedTask;
+        return CurrentRequest = _capture.AskAsync(question, CurrentTarget, prepareAnswer);
+    }
+
+    private TranscriptTarget CurrentTarget =>
+        (_capture.IsStealthEnabled ? _recording.ProfileTarget : null) ?? _capture.ManualTarget;
+
+    /// <summary>Sends the last minutes of the running recording with the buffer and, if typed, a question.</summary>
+    public Task SendRecentAsync(string? question, Action prepareAnswer)
+    {
+        if (_disposed || !_recording.CanSendRecent(_capture) || _recording.CurrentRecording is not { } entry ||
+            (question is null && _capture.IsSendingRecent)) return Task.CompletedTask;
+        return CurrentRequest = _capture.SendRecentAsync(CurrentTarget, entry,
+            _recording.RecentTranscriptAsync(_capture.RecentSeconds), question, prepareAnswer);
     }
 
     private void Enqueue(RecordingTranscript transcript)

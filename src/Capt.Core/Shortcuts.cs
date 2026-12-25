@@ -261,7 +261,7 @@ public sealed class GlobalShortcuts
 
         if (command.Action is { } action)
         {
-            if (!pressed) _onAction?.Invoke(action);
+            if (pressed == command.IsHeld) _onAction?.Invoke(action);
             return;
         }
 

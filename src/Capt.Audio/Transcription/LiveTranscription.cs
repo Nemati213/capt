@@ -315,7 +315,8 @@ public sealed class LiveTranscriber : IAsyncDisposable
 {
     private readonly TranscriptionQueue _queue;
     private readonly StreamSegmenter _segmenter;
-    private readonly record struct Input(float[]? Audio, TaskCompletionSource<TranscriptSlice>? Mark);
+    // With Recent the request only reads the end of the recording and does not move the mark.
+    private readonly record struct Input(float[]? Audio, TaskCompletionSource<TranscriptSlice>? Mark, double? Recent = null);
     private readonly Channel<Input> _audio = Channel.CreateUnbounded<Input>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Task _segmenting;
     private Exception? _segmentationFailure;
@@ -356,10 +357,15 @@ public sealed class LiveTranscriber : IAsyncDisposable
     }
 
     /// <summary>The channel write orders the cut with actual captured PCM, including silence, before any await.</summary>
-    public Task<TranscriptSlice> MarkAsync()
+    public Task<TranscriptSlice> MarkAsync() => SliceAsync(null);
+
+    /// <summary>The last seconds before now, once the phrase in progress is recognized. The next mark still includes them.</summary>
+    public Task<TranscriptSlice> RecentAsync(double seconds) => SliceAsync(seconds);
+
+    private Task<TranscriptSlice> SliceAsync(double? recent)
     {
         var done = new TaskCompletionSource<TranscriptSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_audio.Writer.TryWrite(new(null, done)))
+        if (!_audio.Writer.TryWrite(new(null, done, recent)))
             done.TrySetException(new IOException("Поток распознавания уже закрыт.", _segmentationFailure));
         return done.Task;
     }
@@ -397,7 +403,8 @@ public sealed class LiveTranscriber : IAsyncDisposable
                 {
                     if (_recognitionFailure is { } failure)
                         current.TrySetException(new IOException("Не удалось распознать речь до метки.", failure));
-                    else current.TrySetResult(_timeline.Through(_segmenter.Position));
+                    else current.TrySetResult(block.Recent is { } length
+                        ? _timeline.Recent(_segmenter.Position, length) : _timeline.Through(_segmenter.Position));
                 }
                 current = null;
             }

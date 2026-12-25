@@ -35,6 +35,7 @@ public sealed record AnswerOptions(AnswerLength Length = AnswerLength.Normal, An
 {
     public static readonly AnswerOptions Notes = new();
     internal FollowUpTurn? FollowUp { get; init; }
+    internal IReadOnlyList<DialogTurn> History { get; init; } = [];
 }
 
 /// <summary>

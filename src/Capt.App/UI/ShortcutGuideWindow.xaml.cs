@@ -39,6 +39,7 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     : "Включить Stealth Mode или проверить профиль перед входом."));
         Section("Съёмка", "\uE722",
                 (Label(CaptAction.CaptureRegion), "Выделить область мышью."),
+                (Label(CaptAction.RepeatRegion), "Снять ту же область ещё раз без выделения."),
                 (Label(CaptAction.CaptureScreen), "Снять основной экран."),
                 (Label(CaptAction.Send), "Отправить выбранный снимок с вопросом. В Stealth Mode доступно для снимков из буфера."),
                 ("Esc", "Отменить выделение. Также работает правая кнопка мыши."));
@@ -64,6 +65,9 @@ internal partial class ShortcutGuideWindow : CaptWindow
                     ($"{Label(CaptAction.SlowerTicker)} / {Label(CaptAction.FasterTicker)}", "Замедлить / ускорить бегущую строку."));
 
         Section("Буфер и запросы", "\uE77F",
+                (Label(CaptAction.TypeQuestion), "Набрать вопрос поверх активной программы. Повторное нажатие отправляет его вместе с буфером, Esc отменяет."),
+                (Label(CaptAction.VoiceQuestion), "Спросить голосом. Удерживайте, пока говорите. Речь распознаётся на компьютере, отправляется только текст."),
+                (Label(CaptAction.SendRecent), "Отправить последние минуты записи вместе с буфером и набранным вопросом. Метка отправки не сдвигается."),
                 (Label(CaptAction.AttachClipboardText), "Добавить текст из буфера обмена Windows к вложениям профиля без отправки."),
                 (Label(CaptAction.TakeSelectedText), "Взять текст, выделенный в активной программе. По умолчанию он попадает в буфер Capt, " +
                  "в профиле можно включить отправку сразу. Буфер обмена Windows не меняется."),
@@ -72,6 +76,8 @@ internal partial class ShortcutGuideWindow : CaptWindow
                 (Label(CaptAction.CancelRequest), "Отменить текущий запрос к ИИ. Запись и следующие запросы в очереди продолжатся."),
                 (Label(CaptAction.RetryRequest), "Повторить неудачный или отменённый запрос с прежними вложениями, моделью и инструкцией."),
                 (Label(CaptAction.PickFollowUp), "Выбрать уточнение последнего ответа. Вопрос, вложения и ответ снова отправятся в ИИ."),
+                ($"{Label(CaptAction.FollowUp1)} … {Label(CaptAction.FollowUp4)}", "Первые четыре уточнения из списка профиля без открытия списка."),
+                (Label(CaptAction.ForgetDialog), "Забыть прошлые вопросы и ответы, если в профиле включена память диалога."),
                 (Label(CaptAction.ResetFollowUp), "Сбросить контекст уточнений, сохранив ответ и новые вложения."),
                 (Label(CaptAction.CopyAnswer), stealth ? "Скопировать показанный ответ ИИ." : "Скопировать последний ответ ИИ."));
 

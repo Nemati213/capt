@@ -49,7 +49,7 @@ internal partial class SettingsWindow
     {
         var profile = _settings.Current.ActiveProfile;
         if (!PrivateDialog.Confirm(this, "Команды уточнения",
-            "Заменить команды этого профиля шестью стандартными командами? Ваши изменения будут потеряны.",
+            "Заменить команды этого профиля восемью стандартными командами? Ваши изменения будут потеряны.",
             "Восстановить") || profile != _settings.Current.ActiveProfile) return;
         _session.SetFollowUps(StealthProfile.DefaultFollowUps());
         RefreshFollowUps();

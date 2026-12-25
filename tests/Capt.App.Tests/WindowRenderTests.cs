@@ -1140,7 +1140,7 @@ public class WindowRenderTests
             });
             window.Load(CaptAction.PickFollowUp, Build);
             Render(window, "follow-up-picker.png");
-            Assert.Equal(6, window.Choices.Count);
+            Assert.Equal(8, window.Choices.Count);
             Assert.Contains("платным", window.Hint.Text);
             Assert.DoesNotContain("private", window.Hint.Text);
             Press(window, System.Windows.Input.Key.Escape);
@@ -1151,7 +1151,7 @@ public class WindowRenderTests
             client.Response = Task.FromResult("simplified");
             Press(window, System.Windows.Input.Key.D3);
             await sending!;
-            Assert.Equal(["Объясни проще"], selected);
+            Assert.Equal(["Другой вариант"], selected);
             Assert.Equal("simplified", session.Answer);
             window.Load(CaptAction.PickFollowUp, Build);
             Assert.True(window.IsBlocked);
@@ -1165,7 +1165,7 @@ public class WindowRenderTests
             Render(settingsWindow, "follow-up-settings.png");
             settingsWindow.FollowUpEditor.BringIntoView();
             Render(settingsWindow, "follow-up-settings.png");
-            Assert.Equal(6, settingsWindow.FollowUpList.Items.Count);
+            Assert.Equal(8, settingsWindow.FollowUpList.Items.Count);
             Assert.True(settingsWindow.FollowUpList.IsVisible);
         }
         finally

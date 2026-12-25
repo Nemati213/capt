@@ -127,6 +127,7 @@ internal sealed class TrayIcon : IDisposable
             }
             if (action == CaptAction.SendTranscript)
             {
+                _menu.Items.Add(Command(CaptAction.SendRecent, perform));
                 _menu.Items.Add(_analysisStatus);
                 _menu.Items.Add(_queueNotice);
                 _menu.Items.Add(_cancelItem);
@@ -134,9 +135,11 @@ internal sealed class TrayIcon : IDisposable
                 _menu.Items.Add(_fallbackItem);
                 _menu.Items.Add(Command(CaptAction.PickFollowUp, perform));
                 _menu.Items.Add(Command(CaptAction.ResetFollowUp, perform));
+                _menu.Items.Add(Command(CaptAction.ForgetDialog, perform));
                 _menu.Items.Add(_cancelWaiting);
             }
             if (action == CaptAction.ToggleWindow) _menu.Items.Add(_answerItem);
+            if (action == CaptAction.CaptureRegion) _menu.Items.Add(Command(CaptAction.RepeatRegion, perform));
         }
         _menu.Items.Add(_unavailableItem);
         foreach (var menu in new[] { _menu, _outputItem.DropDown, _liveTarget.DropDown, _answerTarget.DropDown, _pickItem.DropDown })
@@ -313,6 +316,7 @@ internal sealed class TrayIcon : IDisposable
         _commandItems[CaptAction.CopyAnswer].Visible = !hidden;
         _commandItems[CaptAction.PickFollowUp].Visible = !hidden;
         _commandItems[CaptAction.ResetFollowUp].Visible = !hidden && state.IsEnabled(CaptAction.ResetFollowUp);
+        _commandItems[CaptAction.ForgetDialog].Visible = !hidden && state.IsEnabled(CaptAction.ForgetDialog);
         _pickItem.Visible = !hidden;
         foreach (var (item, action) in _shortcutItems) ShowShortcut(item, state.ShortcutFor(action));
         _unavailableItem.Visible = state.Unavailable.Count > 0;

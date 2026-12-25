@@ -67,7 +67,7 @@ public sealed class RequestBuffer
             BufferedTranscript speech => speech.Recording.Stem != removed?.Stem,
             _ => true
         }).ToList();
-        if (request.Fragment is { } fragment && fragment.Recording.Stem != removed?.Stem)
+        if (!request.Recent && request.Fragment is { } fragment && fragment.Recording.Stem != removed?.Stem)
             restored.Add(fragment);
         _images.InsertRange(0, restored.OfType<Screenshot>());
         _texts.InsertRange(0, restored.OfType<BufferedText>());
@@ -123,6 +123,47 @@ public sealed partial class CaptureSession
             return Task.CompletedTask;
         var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, buffer.OrderOf, entry, pending, final,
             target, ManualTarget, Prompt, ActiveSystemPrompt?.Text);
+        return Submit(job, buffer, images, texts, onStarting);
+    }
+
+    /// <summary>
+    /// Sends a typed question with everything in the buffer, or alone when the buffer is empty. New phrases of a
+    /// recording are not included. Speech in the buffer still goes to the provider in <paramref name="target"/>.
+    /// </summary>
+    public Task AskAsync(string question, TranscriptTarget target, Action onStarting)
+    {
+        if (!CanQueueText || string.IsNullOrWhiteSpace(question)) return Task.CompletedTask;
+        return SubmitBuffer(target, question, null, null, onStarting);
+    }
+
+    public int RecentSeconds => _settings.Current.ActiveProfile.RecentSeconds;
+
+    /// <summary>The same last minutes are already on their way, so a repeated press must not pay for them again.</summary>
+    public bool IsSendingRecent => !HasAttachments && _waiting.Select(item => item.Job).Append(_active)
+        .Any(job => job is BufferAnalysis { Recent: true, Asked: false, Images.Count: 0, SavedCount: 0 });
+
+    /// <summary>
+    /// Sends the end of a running recording with everything in the buffer. A typed <paramref name="question"/>
+    /// replaces the instruction for speech and is sent even when nobody spoke.
+    /// </summary>
+    public Task SendRecentAsync(TranscriptTarget target, RecordingEntry entry, Task<SpeechFragment> recent,
+                                string? question, Action onStarting) =>
+        CanQueueText ? SubmitBuffer(target, question, entry, recent, onStarting) : Task.CompletedTask;
+
+    private Task SubmitBuffer(TranscriptTarget target, string? question, RecordingEntry? entry, Task<SpeechFragment>? recent,
+                              Action onStarting)
+    {
+        var buffer = Buffer;
+        var images = buffer.Screenshots.Where(s => !ImageSubmitted(s)).ToArray();
+        var texts = buffer.Texts.Where(Available).ToArray();
+        var job = new BufferAnalysis(_settings.Current.ActiveProfileId, images, texts, buffer.OrderOf, entry, recent, false,
+            target, ManualTarget, question?.Trim() ?? Prompt, ActiveSystemPrompt?.Text, asked: question is not null,
+            recent: recent is not null);
+        return Submit(job, buffer, images, texts, onStarting);
+    }
+
+    private Task Submit(BufferAnalysis job, RequestBuffer buffer, Screenshot[] images, BufferedText[] texts, Action onStarting)
+    {
         // Transfer ownership synchronously, before any provider or UI callback can start a new capture.
         foreach (var image in images) buffer.Remove(image);
         foreach (var text in texts) buffer.Remove(text);
@@ -156,8 +197,12 @@ public sealed partial class CaptureSession
         : $"{ShortcutOrTitle(CaptAction.TakeSelectedText)} — выделенный текст в буфер Capt. " +
           $"{ShortcutOrTitle(CaptAction.SendTranscript)} — отправить весь буфер.";
 
+    public string RecentHint => $"{ShortcutOrTitle(CaptAction.SendRecent)} — конец идущей записи и весь буфер. " +
+        $"Метка {ShortcutOrTitle(CaptAction.SendTranscript)} не сдвигается.";
+
     public void RefreshShortcutHints()
     {
+        Raise(nameof(RecentHint));
         Raise(nameof(ScreenshotHint));
         Raise(nameof(SelectionHint));
     }
@@ -245,7 +290,13 @@ public sealed partial class CaptureSession
 
     public void RefreshBufferProfile()
     {
-        if (_previewProfile != _settings.Current.ActiveProfileId) ResetFollowUp();
+        if (_previewProfile != _settings.Current.ActiveProfileId)
+        {
+            ResetFollowUp();
+            ForgetDialog();
+        }
+        else if (CurrentMemory is null) ForgetDialog();
+        else RaiseMemory();
         foreach (var id in _buffers.Keys.Where(id => !_settings.Current.Profiles.Any(p => p.Id == id)).ToArray())
             _buffers.Remove(id);
         if (_previewProfile != _settings.Current.ActiveProfileId ||
@@ -266,6 +317,7 @@ public sealed partial class CaptureSession
         Raise(nameof(HasAttachments));
         Raise(nameof(Buffer));
         Raise(nameof(BufferLabel));
+        Raise(nameof(ContextLabel));
         Raise(nameof(ScreenshotBufferFull));
         Raise(nameof(CanCapture));
         Raise(nameof(CanSend));

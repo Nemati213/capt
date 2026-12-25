@@ -29,6 +29,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     private readonly AnswerLineView _answerLineView;
     private readonly StealthAnswerLine _answerLine;
     private readonly CursorIndicator _indicator;
+    private readonly QuestionTyping _typing;
+    private readonly VoiceQuestion _voice = null!;
     private bool _wasReading;
     private TrayIcon? _tray;
     private WorkspaceWindow? _workspace;
@@ -63,6 +65,23 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _answerLine.PinChanged += pinned => _shortcuts.SetAnswerPinned(pinned);
         _feedback = new CommandFeedbackPresenter(_settings);
         _indicator = new CursorIndicator(_session, _recording, _settings);
+        _typing = new QuestionTyping(new KeyboardTyping(_hotkeys.Owns),
+                                     new TypedQuestionView(_settings, () => _answerLineView.Shown, () => _session.MemoryLabel));
+        _typing.Ended += (reason, error) =>
+        {
+            // Speech meant for this question must not be sent as another one.
+            _voice.Cancel();
+            Report(feedback: true, reason, error);
+        };
+        _voice = new VoiceQuestion(Microphone.OpenAsync, new VoiceRecognizer(_recording),
+            new VoiceStatus(_typing, new TypedQuestionView(_settings, () => _answerLineView.Shown)),
+            () => _settings.Current.Shortcuts.Active(ShortcutCommand.For(CaptAction.VoiceQuestion)) is { } key && _hotkeys.IsHeld(key));
+        _voice.Failed += problem => Report(feedback: true, problem, error: true);
+        _voice.Recognized += AskByVoice;
+        _session.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CaptureSession.IsSelecting)) _typing.Suspended = _session.IsSelecting;
+        };
         _outputs = new OutputRouter(_session, _recording, _settings);
         _outputs.CopyRequested += text =>
         {
@@ -111,6 +130,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (hidden)
         {
             CancelStealthChord();
+            _voice.Cancel();
+            _typing.Cancel();
             _ticker.Window?.Close();
         }
         _outputs.SetHidden(hidden);
@@ -141,7 +162,16 @@ internal sealed class AppController : ICaptCommands, IDisposable
             if (!_quitting && privacy.Enabled && !privacy.Hidden) privacy.SetProtection(true);
         });
 
-    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e) => OnSystemChanged(sender, e);
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        // Typing must not go on after Windows was locked and unlocked.
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            _voice.Cancel();
+            _typing.Cancel();
+        });
+        OnSystemChanged(sender, e);
+    }
 
     private void CancelStealthChord()
     {
@@ -154,6 +184,12 @@ internal sealed class AppController : ICaptCommands, IDisposable
         if (!_session.IsStealthEnabled) ShowAnswerWindow();
     }
 
+    /// <summary>The answer to a typed question. The user stays in the program where the question was typed.</summary>
+    private void PrepareQuietAnswer()
+    {
+        if (!_session.IsStealthEnabled) PresentAnswer(activate: false);
+    }
+
     private bool CanPerform(CaptAction action) => !_quitting && action switch
     {
         // Hiding must not reveal anything. Stopping the recording and cancelling a request stay available.
@@ -161,6 +197,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
             (action == CaptAction.ToggleRecording && _recording.Phase == RecordingPhase.Recording) ||
             (action == CaptAction.CancelRequest && _session.CanCancelAnalysis),
         CaptAction.SendTranscript => _recording.CanSend(_session),
+        CaptAction.TypeQuestion => !_voice.IsActive && action.IsEnabled(_session),
+        CaptAction.SendRecent => !_voice.IsActive && _recording.CanSendRecent(_session),
+        CaptAction.VoiceQuestion => _recording.CanRecognizeVoice && !_voice.IsActive && action.IsEnabled(_session),
+        CaptAction.CancelRequest => _voice.IsActive || action.IsEnabled(_session),
         CaptAction.ToggleRecording => _recording.CanToggle && action.IsEnabled(_session),
         CaptAction.ToggleLiveTranscript => _outputs.CanShowLive && action.IsEnabled(_session),
         CaptAction.ClearBuffer => action.IsEnabled(_session) ||
@@ -220,6 +260,9 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 if (await _session.CaptureAsync(selectRegion: action == CaptAction.CaptureRegion)) ShowWorkspace();
                 else if (_session.Buffer.Screenshots.Count > count) _indicator.Snapshot();
                 break;
+            case CaptAction.RepeatRegion:
+                await RepeatRegionAsync(feedback);
+                break;
             case CaptAction.Send:
                 ShowWorkspace();
                 await Queued(feedback, _session.SendAsync(), "Снимок отправлен");
@@ -267,11 +310,26 @@ internal sealed class AppController : ICaptCommands, IDisposable
             case CaptAction.TakeSelectedText:
                 await TakeSelectionAsync(feedback);
                 break;
+            case CaptAction.TypeQuestion:
+                await TypeQuestionAsync(feedback);
+                break;
+            case CaptAction.VoiceQuestion:
+                await _voice.StartAsync();
+                break;
+            case CaptAction.SendRecent:
+                // While a question is being typed, this command sends it together with the recording.
+                await Queued(feedback, _analysis.SendRecentAsync(_typing.Finish(), PrepareQuietAnswer),
+                    "Запрос в очереди. Жду распознавания последней фразы", "Последние минуты уже отправляются.");
+                break;
             case CaptAction.RemoveLastAttachment:
                 if (_session.DiscardLast()) Report(feedback, $"Вложение убрано · {_session.BufferLabel}");
                 break;
             case CaptAction.ClearBuffer:
                 if (ConfirmClearBuffer()) Report(feedback, "Буфер очищен");
+                break;
+            case CaptAction.CancelRequest when _voice.IsActive:
+                _voice.Cancel();
+                Report(feedback, "Вопрос голосом отменён");
                 break;
             case CaptAction.CancelRequest:
                 _analysis.CancelCurrent();
@@ -288,6 +346,15 @@ internal sealed class AppController : ICaptCommands, IDisposable
                 _session.ResetFollowUp();
                 if (_picker?.Kind is CaptAction.PickFollowUp) _picker.Hide();
                 Report(feedback, "Контекст уточнений сброшен");
+                break;
+            case CaptAction.FollowUp1 or CaptAction.FollowUp2 or CaptAction.FollowUp3 or CaptAction.FollowUp4:
+                var number = action.FollowUpNumber()!.Value;
+                var name = _session.QuickFollowUp(number)?.Name;
+                await Queued(feedback, _session.FollowUpAsync(number, PrepareQuietAnswer), $"Уточнение «{name}» в очереди");
+                break;
+            case CaptAction.ForgetDialog:
+                _session.ForgetDialog();
+                Report(feedback, "Диалог забыт. Следующий вопрос начнёт новый");
                 break;
             case CaptAction.PickFollowUp:
             case CaptAction.PickProfile or CaptAction.PickSource or CaptAction.PickInstruction or CaptAction.PickOutput:
@@ -330,7 +397,10 @@ internal sealed class AppController : ICaptCommands, IDisposable
         CaptAction.ToggleRecording when _recording.Phase == RecordingPhase.Starting => "Запись запускается. Подождите.",
         CaptAction.ToggleRecording when _recording.IsFinishing =>
             "Запись завершается. Отменить уточнение можно командой «Оставить исходную» в трее.",
-        CaptAction.SendTranscript when _recording.Phase == RecordingPhase.Starting => "Запись запускается. Подождите.",
+        CaptAction.SendTranscript or CaptAction.VoiceQuestion when _recording.Phase == RecordingPhase.Starting => "Запись запускается. Подождите.",
+        CaptAction.VoiceQuestion or CaptAction.TypeQuestion or CaptAction.SendRecent when _voice.IsActive =>
+            "Вопрос голосом ещё распознаётся. Подождите.",
+        CaptAction.VoiceQuestion when !_recording.CanRecognizeVoice => "Модель занята уточнением записи. Подождите.",
         CaptAction.ToggleLiveTranscript when _session.IsStealthEnabled =>
             "Расшифровка появится после начала записи.",
         CaptAction.PreviousAnswer when _outputs.AnswerCount > 0 => "Это самый ранний сохранённый ответ.",
@@ -400,6 +470,43 @@ internal sealed class AppController : ICaptCommands, IDisposable
             Report(feedback, "Профиль сменился во время чтения. Повторите команду.", error: true);
         else if (request is not null) await Queued(feedback, request, "Выделенный текст отправлен", "Этот текст уже отправляется.");
         else Report(feedback, $"Выделенный текст добавлен · {_session.BufferLabel}");
+    }
+
+    /// <summary>Speech goes into the question being typed. Otherwise it is the whole question.</summary>
+    private async void AskByVoice(string question)
+    {
+        if (_quitting || WindowPrivacy.Current.Hidden) return;
+        if (_typing.IsActive) _typing.Insert(question);
+        else if (!_session.CanQueueText) Report(feedback: true, Unavailable(CaptAction.VoiceQuestion), error: true);
+        else await Queued(feedback: true, _analysis.AskAsync(question, PrepareQuietAnswer), "Вопрос отправлен");
+    }
+
+    /// <summary>A shortcut leaves the user in the current program. The tray opens the workspace like other captures.</summary>
+    private async Task RepeatRegionAsync(bool feedback)
+    {
+        _shortcuts.CancelChord();
+        var send = _session.AutoSendScreenshots;
+        var count = _session.Buffer.Screenshots.Count;
+        var normal = await _session.RepeatRegionAsync();
+        var added = _session.Buffer.Screenshots.Count > count;
+        if (added) _indicator.Snapshot();
+        if (normal && !feedback) ShowWorkspace();
+        else if (added) Report(feedback, $"Снимок добавлен · {_session.BufferLabel}");
+        else if (normal && send) PrepareQuietAnswer();
+        else if (!send) Report(feedback, _session.ErrorMessage ?? _session.QueueNotice, error: true);
+    }
+
+    /// <summary>The first press starts the typing, the second one sends the question.</summary>
+    private async Task TypeQuestionAsync(bool feedback)
+    {
+        if (!_typing.IsActive)
+        {
+            // The text above the pointer is the confirmation, so only a failure needs a word.
+            if (_typing.Start() is { } problem) Report(feedback, problem, error: true);
+        }
+        else if (_typing.Finish() is { } question)
+            await Queued(feedback, _analysis.AskAsync(question, PrepareQuietAnswer), "Вопрос отправлен");
+        else Report(feedback, "Вопрос пуст. Ничего не отправлено");
     }
 
     private bool CopyAnswer() => CopyableAnswer is { } text && CopyText(text, WindowPrivacy.Current.Enabled);
@@ -637,11 +744,13 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private bool CanShowShortcutGuide => !WindowPrivacy.Current.Hidden && !_session.IsStealthEnabled && !_session.IsSelecting;
 
-    public void ShowAnswerWindow()
+    public void ShowAnswerWindow() => PresentAnswer(activate: true);
+
+    private void PresentAnswer(bool activate)
     {
         if (!CanShowAnswerWindow) return;
         _answerWindow ??= new AnswerWindow(_session, _settings, _ticker, this);
-        _answerWindow.Present();
+        _answerWindow.Present(activate);
     }
 
     private bool CanShowAnswerWindow => !WindowPrivacy.Current.Hidden && !_session.IsStealthEnabled && !_session.IsSelecting;
@@ -721,7 +830,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         RetryLabel: !_quitting && _session.CanRetryAnalysis ? _session.RetryLabel : null,
         AnalysisProgress: _session.AnalysisProgress,
         QueueNotice: _session.QueueNotice,
-        BufferLabel: _session.BufferLabel,
+        BufferLabel: _session.ContextLabel,
         IsStreaming: _session.StreamingAnswer is not null);
 
     private bool _quitting;
@@ -730,6 +839,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
     {
         if (_quitting) return;
         _quitting = true;
+        _voice.Cancel();
+        _typing.Cancel();
         _sourceWindow?.Hide();
         _analysis.Dispose();
         _session.StopAnalysis();
@@ -748,6 +859,8 @@ internal sealed class AppController : ICaptCommands, IDisposable
         WindowPrivacy.Current.Changed -= OnPrivacyChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _voice.Dispose();
+        _typing.Dispose();
         _answerLine.Dismiss();
         _display.Dispose();
         _liveLine.Dispose();

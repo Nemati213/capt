@@ -86,12 +86,27 @@ internal class CaptWindow : Window
     }
 
     /// <summary>Shows the window in front, restoring it from the taskbar if minimised.</summary>
-    public void Present()
+    /// <param name="activate">False leaves the keyboard focus in the program the user works in.</param>
+    public void Present(bool activate = true)
     {
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        if (!Platform.WindowPrivacy.Current.TryShow(this)) return;
+        if (WindowState == WindowState.Minimized)
+        {
+            // Restoring a visible window would activate it.
+            if (!activate) Hide();
+            WindowState = WindowState.Normal;
+        }
+        var activated = ShowActivated;
+        ShowActivated = activate;
+        try { if (!Platform.WindowPrivacy.Current.TryShow(this)) return; }
+        finally { ShowActivated = activated; }
         if (ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
             WindowPlacement.FitToWorkArea(this);
-        Activate();
+        if (activate) Activate();
+        else if (!Topmost)
+        {
+            // Raises the window over other programs without taking the focus from them.
+            Topmost = true;
+            Topmost = false;
+        }
     }
 }

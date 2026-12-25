@@ -176,6 +176,40 @@ public sealed class RecordingAnalysisTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LastMinutesGoWithTheQuestionAndLeaveTheMarkInPlace(bool stealth) => UiThread.Run(async () =>
+    {
+        await using var rig = new Rig(stealth, false);
+        var client = stealth ? rig.Text : rig.Screens;
+        rig.Settings.Current.ActiveProfile.RecentSeconds = 30;
+        Assert.False(rig.Recording.CanSendRecent(rig.Capture));
+        await rig.StartAsync();
+        rig.Fake.Publish!(FakeRecording.Phrase);
+        Assert.True(rig.Recording.CanSendRecent(rig.Capture));
+        await rig.Analysis.SendRecentAsync("Что он сказал?", () => { });
+        Assert.Equal([30], rig.Fake.RecentRequests);
+        Assert.StartsWith("Что он сказал?", client.Calls[^1].Text);
+        Assert.Contains(FakeRecording.Phrase.Text, client.Calls[^1].Text);
+        await rig.Analysis.SendRecentAsync(null, () => { });
+        Assert.DoesNotContain("Что он сказал?", client.Calls[^1].Text);
+        Assert.Contains(FakeRecording.Phrase.Text, client.Calls[^1].Text);
+        Assert.Equal(0, rig.Fake.LastBoundary);
+        // The mark has not moved, so the usual command still sends the same phrase.
+        await rig.Analysis.SendCurrentAsync();
+        Assert.Equal(3, client.Calls.Count);
+        Assert.Contains(FakeRecording.Phrase.Text, client.Calls[^1].Text);
+        // A question alone never takes speech that was not asked for.
+        await rig.Analysis.AskAsync("Просто вопрос", () => { });
+        Assert.Equal("Просто вопрос", rig.Screens.Calls[^1].Text);
+        await rig.Recording.ToggleAsync();
+        Assert.False(rig.Recording.CanSendRecent(rig.Capture));
+        var calls = client.Calls.Count;
+        await rig.Analysis.SendRecentAsync("поздно", () => { });
+        Assert.Equal(calls, client.Calls.Count);
+    });
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, false, true)]
     [InlineData(false, true, false)]

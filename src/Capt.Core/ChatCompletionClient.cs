@@ -228,11 +228,16 @@ public sealed class ChatCompletionClient : IAnalysisClient
             ? string.IsNullOrWhiteSpace(systemPrompt) ? hint : systemPrompt + "\n\n" + hint
             : systemPrompt;
         if (system is not null) messages.Add(new SystemMessage(system));
-        messages.Add(new UserMessage(parts));
-        if (options.FollowUp is { } turn)
+        foreach (var turn in options.History)
         {
+            messages.Add(new UserMessage([new Part("text", turn.Question, null)]));
             messages.Add(new AssistantMessage(turn.Answer));
-            messages.Add(new UserMessage([new Part("text", turn.Instruction, null)]));
+        }
+        messages.Add(new UserMessage(parts));
+        if (options.FollowUp is { } last)
+        {
+            messages.Add(new AssistantMessage(last.Answer));
+            messages.Add(new UserMessage([new Part("text", last.Instruction, null)]));
         }
 
         var payload = JsonSerializer.SerializeToUtf8Bytes(new CompletionRequest(model, messages,

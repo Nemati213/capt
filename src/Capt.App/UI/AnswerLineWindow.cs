@@ -25,7 +25,7 @@ internal sealed class AnswerLineWindow : Window
     private string _line = "";
     private AnswerPalette _palette = AnswerPalette.LightOnDark;
     private double _opacity = 1;
-    private bool _card;
+    private bool _card, _plate;
     private int _maxLines;
 
     public AnswerLineWindow()
@@ -49,12 +49,15 @@ internal sealed class AnswerLineWindow : Window
     /// <summary>Width of <paramref name="text"/> in device-independent units.</summary>
     public static double Measure(string text, double pixelsPerDip, double size = TextSize) => Format(text, Brushes.Black, pixelsPerDip, size).Width;
 
-    public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity, TextOutputSettings? output = null)
+    /// <param name="plate">Draws a backdrop behind the text at the pointer, so it is readable on any page.</param>
+    public void Present(PixelRect frame, AnswerPalette palette, string line, double opacity, TextOutputSettings? output = null,
+                        bool plate = false)
     {
+        _plate = plate;
         _card = output?.Destination == TextDestination.CursorCard;
         _tint = output?.Color() ?? TextTint.Automatic;
         _maxLines = _card ? output!.CursorLines : 1;
-        Effect = _card && output!.CursorShadow ? OutputStyle.ShadowFor(_tint) : null;
+        Effect = _card && !plate && output!.CursorShadow ? OutputStyle.ShadowFor(_tint) : null;
         _size = output?.Size(13) ?? TextSize;
         _line = line;
         _palette = _tint == TextTint.Automatic ? palette : AnswerPalette.LightOnDark;
@@ -62,6 +65,14 @@ internal sealed class AnswerLineWindow : Window
         AutomationProperties.SetName(this, line);
         if (!IsVisible && !WindowPrivacy.Current.TryShow(this)) return;
         CursorPlacement.Move(this, frame);
+        InvalidateVisual();
+    }
+
+    /// <summary>Forgets the text, including the name that screen readers get.</summary>
+    public void Clear()
+    {
+        _line = "";
+        AutomationProperties.SetName(this, "");
         InvalidateVisual();
     }
 
@@ -73,6 +84,11 @@ internal sealed class AnswerLineWindow : Window
         if (!_card && _palette.Background() is var (grey, alpha))
             context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(alpha, grey, grey, grey))), null,
                                          bounds, 3, 3);
+        if (_plate)
+        {
+            var shade = (byte)(_tint == TextTint.Black ? 0xF4 : 0x20);
+            context.DrawRoundedRectangle(Frozen(new SolidColorBrush(Color.FromArgb(0xD8, shade, shade, shade))), null, bounds, 5, 5);
+        }
         var level = _palette.Foreground();
         var foreground = OutputStyle.BrushFor(_tint,
             _card ? Brushes.White : Frozen(new SolidColorBrush(Color.FromRgb(level, level, level))));
@@ -191,6 +207,9 @@ internal sealed class AnswerLineView(ISettingsStore settings, bool live = false)
     }
 
     internal AnswerLineWindow? Window => _window;
+
+    /// <summary>Where the text is now, or null while nothing is shown.</summary>
+    internal PixelRect? Shown => _window is { IsVisible: true } ? _frame : null;
 
     public void Dispose()
     {

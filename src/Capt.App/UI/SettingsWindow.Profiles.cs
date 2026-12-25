@@ -20,6 +20,10 @@ internal partial class SettingsWindow
         TextProvider.ItemsSource = Enum.GetValues<ApiProvider>();
         TextTemplate.ItemsSource = _session.TranscriptTemplates;
         ScreenshotLimitPicker.ItemsSource = Enumerable.Range(1, StealthProfile.MaxScreenshotLimit);
+        RecentPicker.ItemsSource = StealthProfile.RecentChoices.ToDictionary(s => s,
+            s => s < 60 ? $"{s} секунд" : $"{s / 60} {(s == 300 ? "минут" : "минуты")}");
+        MemoryPicker.ItemsSource = StealthProfile.MemoryChoices.ToDictionary(n => n,
+            n => n switch { 0 => "Выключена", 3 => "3 вопроса", _ => $"{n} вопросов" });
         LiveTarget.ItemsSource = OutputRouter.Targets(true).ToDictionary(d => d, AppController.DestinationTitle);
         AnswerTarget.ItemsSource = OutputRouter.Targets(false).ToDictionary(d => d, AppController.DestinationTitle);
         AnswerMode.ItemsSource = new Dictionary<AnswerVisibility, string>
@@ -67,6 +71,8 @@ internal partial class SettingsWindow
             AutoScreenshotsBox.IsChecked = profile.AutoSendScreenshots;
             AutoSelectionBox.IsChecked = profile.AutoSendSelection;
             ScreenshotLimitPicker.SelectedItem = profile.ScreenshotLimit;
+            RecentPicker.SelectedValue = profile.RecentSeconds;
+            MemoryPicker.SelectedValue = profile.MemoryTurns;
             AnalyzeBox.IsChecked = profile.AfterStop == AfterStopAction.SaveAndAnalyze;
             TextProvider.SelectedItem = profile.TranscriptProvider ?? _session.Provider;
             TextTemplate.SelectedValue = profile.TemplateId ?? _session.SelectedTemplate.Id;
@@ -126,12 +132,15 @@ internal partial class SettingsWindow
 
     private void OnSendOptionsChanged(object sender, RoutedEventArgs e)
     {
-        if (_readingProfile || !_recording.CanConfigure || ScreenshotLimitPicker.SelectedItem is not int limit) return;
+        if (_readingProfile || !_recording.CanConfigure || ScreenshotLimitPicker.SelectedItem is not int limit ||
+            RecentPicker.SelectedValue is not int recent || MemoryPicker.SelectedValue is not int memory) return;
         _settings.Update(settings =>
         {
             settings.ActiveProfile.AutoSendScreenshots = AutoScreenshotsBox.IsChecked == true;
             settings.ActiveProfile.AutoSendSelection = AutoSelectionBox.IsChecked == true;
             settings.ActiveProfile.ScreenshotLimit = limit;
+            settings.ActiveProfile.RecentSeconds = recent;
+            settings.ActiveProfile.MemoryTurns = memory;
         });
         _session.RefreshBufferProfile();
     }

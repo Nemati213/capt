@@ -10,6 +10,10 @@ internal sealed class BufferAnalysis : AnalysisRequest
     private readonly TranscriptTarget _imageTarget;
     private readonly string _question;
     private readonly string? _imageInstruction;
+    /// <summary>The user typed the question for this request, so it replaces the instruction for speech.</summary>
+    internal bool Asked { get; }
+    /// <summary>The speech is a copy: it stays in the recording for the next mark and never returns to the buffer.</summary>
+    internal bool Recent { get; }
     private string _text = "";
     private TranscriptAnalysis? _transcript;
     internal Task<SpeechFragment>? Pending { get; private set; }
@@ -17,14 +21,15 @@ internal sealed class BufferAnalysis : AnalysisRequest
     internal Guid ProfileId { get; }
     internal IReadOnlyList<Screenshot> Images => _images;
     internal IReadOnlyList<object> ArrivalOrder { get; }
+    internal int SavedCount => _saved.Length;
     internal int TextCount => _saved.Length + (Fragment is null ? 0 : 1);
     private bool HasSpeech { get; set; }
     internal BufferedTranscript? Fragment { get; private set; }
 
     internal BufferAnalysis(Guid profileId, Screenshot[] images, BufferedText[] saved, Func<object, long> orderOf,
         RecordingEntry? recording, Task<SpeechFragment>? pending, bool isFinal, TranscriptTarget target,
-        TranscriptTarget imageTarget, string question, string? imageInstruction)
-        : base(Describe(images, saved, recording), target.Provider, target.Model)
+        TranscriptTarget imageTarget, string question, string? imageInstruction, bool asked = false, bool recent = false)
+        : base(Describe(images, saved, recording, asked), target.Provider, target.Model)
     {
         ProfileId = profileId;
         _images = images;
@@ -35,6 +40,8 @@ internal sealed class BufferAnalysis : AnalysisRequest
         _imageTarget = imageTarget;
         _question = question;
         _imageInstruction = imageInstruction;
+        Asked = asked;
+        Recent = recent;
         IsFinal = isFinal;
         Pending = pending;
         if (pending is null) Prepare(new(""));
@@ -44,8 +51,9 @@ internal sealed class BufferAnalysis : AnalysisRequest
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private static AnalysisSource Describe(Screenshot[] images, BufferedText[] saved, RecordingEntry? entry)
+    private static AnalysisSource Describe(Screenshot[] images, BufferedText[] saved, RecordingEntry? entry, bool asked)
     {
+        if (asked && images.Length + saved.Length == 0 && entry is null) return new AnalysisSource.Question();
         var records = saved.OfType<BufferedTranscript>().Select(t => t.Recording).DistinctBy(r => r.Stem).ToList();
         if (entry is not null && records.All(r => r.Stem != entry.Stem)) records.Add(entry);
         if (saved.All(t => t is BufferedTranscript))
@@ -75,7 +83,7 @@ internal sealed class BufferAnalysis : AnalysisRequest
             parts.Add(fragment.Text);
             if (_recording is not null) Fragment = new(_recording, fragment.Text, IsFinal, fragment.Interval);
         }
-        else if (_recording is not null) Source = Describe(_images, _saved, null);
+        else if (_recording is not null) Source = Describe(_images, _saved, null, Asked);
         _text = string.Join(Environment.NewLine + Environment.NewLine, parts);
         HasSpeech = parts.Count > _saved.Length || _saved.Any(t => t is BufferedTranscript);
         if (!HasSpeech)
@@ -84,15 +92,15 @@ internal sealed class BufferAnalysis : AnalysisRequest
             Provider = _imageTarget.Provider;
             Model = _imageTarget.Model;
         }
-        if (_images.Length == 0 && HasSpeech)
+        if (_images.Length == 0 && HasSpeech && !Asked)
             _transcript = new TranscriptAnalysis(_text, _target, (Source as AnalysisSource.Transcript)?.Recording, fromProfile: false);
-        return _images.Length > 0 || parts.Count > 0;
+        return _images.Length > 0 || parts.Count > 0 || Asked;
     }
 
     public override FollowUpInput Input => _transcript is not null ? _transcript.Input with { Texts = TextCount } : new(_images,
         string.Join(Environment.NewLine + Environment.NewLine,
             new[] { _question, _text }.Where(s => !string.IsNullOrWhiteSpace(s))),
-        HasSpeech ? _target.Instruction : _imageInstruction, TextCount);
+        HasSpeech && !Asked ? _target.Instruction : _imageInstruction, TextCount);
 
     /// <summary>The same selected text with the same question and model, sent on its own.</summary>
     internal bool SameSelection(BufferAnalysis other) =>
@@ -108,11 +116,15 @@ internal sealed class BufferAnalysis : AnalysisRequest
     public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                           AnswerStream? stream, CancellationToken cancellation)
     {
-        if (_transcript is not null) return _transcript.RunAsync(client, key, model, report, stream, cancellation);
+        if (_transcript is not null)
+        {
+            _transcript.History = History;
+            return _transcript.RunAsync(client, key, model, report, stream, cancellation);
+        }
         var input = Input;
         if (_images.Length == 0)
-            return client.AnalyzeTextAsync(input.Question, input.SystemPrompt, model, key, cancellation, new(Length, stream));
+            return client.AnalyzeTextAsync(input.Question, input.SystemPrompt, model, key, cancellation, Options(stream));
         return client.AnalyzeImagesAsync(_images, input.Question, input.SystemPrompt,
-            model, key, cancellation, new(Length, stream));
+            model, key, cancellation, Options(stream));
     }
 }

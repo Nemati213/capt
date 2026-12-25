@@ -18,6 +18,13 @@ internal sealed class TranscriptTimeline
     public void Add(TranscriptLine line) => _lines.Add(line);
     public IReadOnlyList<TranscriptLine> Snapshot() => _lines.ToArray();
 
+    /// <summary>Lines heard in the last <paramref name="length"/> seconds, whole. The mark stays where it is.</summary>
+    public TranscriptSlice Recent(double seconds, double length)
+    {
+        var start = Math.Max(0, seconds - length);
+        return new(start, seconds, _lines.Where(line => line.End > start && line.End <= seconds).ToArray());
+    }
+
     public TranscriptSlice Through(double seconds)
     {
         if (!double.IsFinite(seconds) || seconds < Boundary) throw new ArgumentOutOfRangeException(nameof(seconds));

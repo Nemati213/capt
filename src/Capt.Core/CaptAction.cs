@@ -36,7 +36,16 @@ public enum CaptAction
     PickFollowUp,
     ResetFollowUp,
     AttachClipboardText,
-    TakeSelectedText
+    TakeSelectedText,
+    TypeQuestion,
+    SendRecent,
+    RepeatRegion,
+    ForgetDialog,
+    FollowUp1,
+    FollowUp2,
+    FollowUp3,
+    FollowUp4,
+    VoiceQuestion
 }
 
 public static class CaptActions
@@ -46,12 +55,17 @@ public static class CaptActions
     /// <summary>Commands with their own row in the main tray menu. The rest sit next to related items.</summary>
     public static readonly IReadOnlyList<CaptAction> Menu = All.Where(a => a <= CaptAction.Quit).ToArray();
 
+    /// <summary>Position of a quick follow-up in the profile's list, or null for other commands.</summary>
+    public static int? FollowUpNumber(this CaptAction action) =>
+        action is >= CaptAction.FollowUp1 and <= CaptAction.FollowUp4 ? action - CaptAction.FollowUp1 + 1 : null;
+
     public static string Title(this CaptAction action) => action switch
     {
         CaptAction.HideContent => "Скрыть приватный текст",
         CaptAction.ToggleWindow => "Показать окно Capt",
         CaptAction.CaptureRegion => "Снять область",
         CaptAction.CaptureScreen => "Снять экран",
+        CaptAction.RepeatRegion => "Снять ту же область",
         CaptAction.Send => "Отправить снимок",
         CaptAction.ToggleRecording => "Начать или остановить запись",
         CaptAction.SendTranscript => "Отправить буфер и новые фразы в ИИ",
@@ -62,6 +76,9 @@ public static class CaptActions
         CaptAction.ToggleLiveTranscript => "Показать или скрыть расшифровку",
         CaptAction.AttachClipboardText => "Добавить текст из буфера обмена",
         CaptAction.TakeSelectedText => "Взять выделенный текст",
+        CaptAction.TypeQuestion => "Набрать вопрос для ИИ",
+        CaptAction.SendRecent => "Отправить последние минуты записи",
+        CaptAction.VoiceQuestion => "Спросить голосом, удерживая сочетание",
         CaptAction.RemoveLastAttachment => "Убрать последнее вложение",
         CaptAction.ClearBuffer => "Очистить буфер…",
         CaptAction.CancelRequest => "Отменить запрос к ИИ",
@@ -69,6 +86,7 @@ public static class CaptActions
         CaptAction.CopyAnswer => "Копировать ответ ИИ",
         CaptAction.PickFollowUp => "Уточнить последний ответ…",
         CaptAction.ResetFollowUp => "Сбросить контекст уточнений",
+        CaptAction.ForgetDialog => "Забыть диалог",
         CaptAction.PickProfile => "Выбрать профиль…",
         CaptAction.PickSource => "Выбрать источник записи…",
         CaptAction.PickInstruction => "Выбрать инструкцию для текста…",
@@ -79,6 +97,7 @@ public static class CaptActions
         CaptAction.ToggleTicker => "Бегущая строка: пуск или пауза",
         CaptAction.SlowerTicker => "Замедлить бегущую строку",
         CaptAction.FasterTicker => "Ускорить бегущую строку",
+        _ when action.FollowUpNumber() is { } number => $"Уточнение {number} из списка профиля",
         _ => action.ToString()
     };
 
@@ -101,8 +120,10 @@ public static class CaptActions
         return action switch
         {
             CaptAction.CaptureRegion or CaptAction.CaptureScreen => session.CanCapture,
+            CaptAction.RepeatRegion => session.CanRepeatRegion,
             CaptAction.Send => session.CanSend,
-            CaptAction.SendTranscript => session.CanQueueText,
+            CaptAction.SendTranscript or CaptAction.TypeQuestion or CaptAction.SendRecent
+                or CaptAction.VoiceQuestion => session.CanQueueText,
             CaptAction.SaveKey => session.CanSaveKey,
             CaptAction.ToggleStealth => session.CanToggleStealth,
             CaptAction.ToggleLiveTranscript => session.IsStealthEnabled,
@@ -115,6 +136,8 @@ public static class CaptActions
             CaptAction.CopyAnswer => session.Answer is not null,
             CaptAction.PickFollowUp => session.CanFollowUp,
             CaptAction.ResetFollowUp => session.HasFollowUpContext,
+            CaptAction.ForgetDialog => session.HasMemory,
+            _ when action.FollowUpNumber() is { } number => session.CanFollowUp && session.QuickFollowUp(number) is not null,
             CaptAction.PickInstruction => session.IsStealthEnabled || session.IsIdle,
             CaptAction.ToggleAnswer => session.Answer is not null,
             CaptAction.PreviousAnswer or CaptAction.NextAnswer or CaptAction.PickOutput => session.IsStealthEnabled,
@@ -130,6 +153,10 @@ public static class CaptActions
     /// </summary>
     public static string UnavailableReason(this CaptAction action, CaptureSession session)
     {
+        // The four quick follow-ups stop for the same reasons as the list they come from.
+        if (action.FollowUpNumber() is { } number)
+            return session.CanFollowUp && session.QuickFollowUp(number) is null
+                ? $"В профиле нет уточнения с номером {number}." : CaptAction.PickFollowUp.UnavailableReason(session);
         if (session.Activity == CaptureActivity.Selecting) return "Сначала завершите выделение области или нажмите Esc.";
         if (session.IsStealthEnabled && action is CaptAction.ToggleWindow or CaptAction.Settings or CaptAction.SaveKey
                 or CaptAction.ToggleTicker or CaptAction.SlowerTicker or CaptAction.FasterTicker)
@@ -139,14 +166,18 @@ public static class CaptActions
             return "Работает в Stealth Mode. В обычном режиме текст виден в окне Capt.";
         return action switch
         {
-            CaptAction.CaptureRegion or CaptAction.CaptureScreen when session.ScreenshotBufferFull && !session.AutoSendScreenshots =>
+            CaptAction.RepeatRegion when session.LastRegion is null => "Сначала снимите область экрана.",
+            CaptAction.CaptureRegion or CaptAction.CaptureScreen or CaptAction.RepeatRegion
+                    when session.ScreenshotBufferFull && !session.AutoSendScreenshots =>
                 "Лимит снимков исчерпан. Отправьте буфер или уберите снимок.",
-            CaptAction.CaptureRegion or CaptAction.CaptureScreen => "Снимок сейчас недоступен. Дождитесь окончания захвата.",
+            CaptAction.CaptureRegion or CaptAction.CaptureScreen or CaptAction.RepeatRegion => "Снимок сейчас недоступен. Дождитесь окончания захвата.",
             CaptAction.Send when session.Screenshot is null => "Нет выбранного снимка. Сначала сделайте снимок.",
-            CaptAction.Send or CaptAction.SendTranscript when !session.CanQueueText =>
+            CaptAction.Send or CaptAction.SendTranscript or CaptAction.TypeQuestion or CaptAction.SendRecent
+                    or CaptAction.VoiceQuestion when !session.CanQueueText =>
                 "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
             CaptAction.Send => "Снимок уже отправлен или ключ провайдера не задан.",
             CaptAction.SendTranscript => "Нечего отправлять: буфер пуст и новых фраз нет.",
+            CaptAction.SendRecent => "Последние минуты можно отправить только во время записи.",
             CaptAction.TakeSelectedText when session.CanAttachClipboardText =>
                 "Очередь запросов заполнена. Дождитесь ответа или отмените ожидающие запросы.",
             CaptAction.AttachClipboardText or CaptAction.TakeSelectedText => "Дождитесь окончания захвата.",
@@ -166,6 +197,8 @@ public static class CaptActions
                 "Сначала повторите неудачный запрос.",
             CaptAction.PickFollowUp when session.HasFollowUpContext => "Проверьте команды уточнения в профиле.",
             CaptAction.PickFollowUp or CaptAction.ResetFollowUp => "Нет готового ответа для уточнения.",
+            CaptAction.ForgetDialog when !session.KeepsDialog => "Память диалога выключена в профиле.",
+            CaptAction.ForgetDialog => "В памяти диалога пока ничего нет.",
             CaptAction.ToggleStealth => "Дождитесь завершения запросов к ИИ.",
             CaptAction.SaveKey => "Ключ не изменился.",
             _ => "Команда сейчас недоступна."

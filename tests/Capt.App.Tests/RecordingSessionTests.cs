@@ -26,6 +26,16 @@ internal sealed class FakeRecording : ISpeechRecording
         if (slice.Lines.Count > 0) LastBoundary = slice.End;
         return slice;
     }
+    public List<double> RecentRequests { get; } = [];
+    public Task<TranscriptSlice> RecentAsync(double seconds)
+    {
+        RecentRequests.Add(seconds);
+        return Task.FromResult(new TranscriptSlice(0, 2, _heard.ToArray()));
+    }
+    private readonly List<TranscriptLine> _heard = [];
+    public Task<IReadOnlyList<TimedText>> TranscribeAsync(float[] samples16k, string language,
+        IReadOnlyList<(double Start, double End)> speech, CancellationToken cancellation) =>
+        Task.FromResult<IReadOnlyList<TimedText>>([new(0, 1, $"{language}:{samples16k.Length}")]);
     public IReadOnlyList<TranscriptLine> Lines { get; set; } = [Phrase];
     public int Stops { get; private set; }
     public bool WaitForSkip { get; init; }
@@ -40,9 +50,14 @@ internal sealed class FakeRecording : ISpeechRecording
         Started.Add(source);
         LastBoundary = 0;
         _pending.Clear();
+        _heard.Clear();
         Publish = phrase =>
         {
-            if (!string.IsNullOrWhiteSpace(phrase.Text)) _pending.Add(phrase);
+            if (!string.IsNullOrWhiteSpace(phrase.Text))
+            {
+                _pending.Add(phrase);
+                _heard.Add(phrase);
+            }
             line(phrase);
         };
         return Task.FromResult<ISpeechRecording>(this);

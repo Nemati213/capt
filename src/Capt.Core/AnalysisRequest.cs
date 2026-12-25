@@ -7,6 +7,8 @@ public abstract record AnalysisSource
     public sealed record Screen(Screenshot Image) : AnalysisSource;
     public sealed record Transcript(RecordingEntry? Recording) : AnalysisSource;
     public sealed record Attachments(int ImageCount, IReadOnlyList<RecordingEntry> Recordings) : AnalysisSource;
+    /// <summary>A typed question without attachments.</summary>
+    public sealed record Question : AnalysisSource;
 }
 
 /// <summary>Text includes the marker of an incomplete answer, so every output and the summary show it.</summary>
@@ -37,6 +39,12 @@ internal abstract class AnalysisRequest(AnalysisSource source, ApiProvider provi
     public abstract AnswerLength Length { get; }
     public abstract FollowUpInput Input { get; }
     internal long? ContextScope { get; set; }
+    /// <summary>The dialog this request belongs to, or null when the profile keeps none.</summary>
+    internal DialogScope? Memory { get; set; }
+    /// <summary>Earlier turns sent along. Chosen when the request first runs, a retry keeps them.</summary>
+    internal IReadOnlyList<DialogTurn>? History { get; set; }
+    internal virtual string MemoryQuestion => Input.Question;
+    protected AnswerOptions Options(AnswerStream? stream) => new(Length, stream) { History = History ?? [] };
 
     /// <summary>Only the final answer goes to <paramref name="stream"/>. Intermediate notes are not shown.</summary>
     public abstract Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
@@ -61,5 +69,5 @@ internal sealed class ScreenshotAnalysis(Screenshot image, ApiProvider provider,
 
     public override Task<string> RunAsync(IAnalysisClient client, string key, string model, Action<string> report,
                                            AnswerStream? stream, CancellationToken cancellation) =>
-        client.AnalyzeAsync(image.Jpeg, question, instruction, model, key, cancellation, new(length, stream));
+        client.AnalyzeAsync(image.Jpeg, question, instruction, model, key, cancellation, Options(stream));
 }

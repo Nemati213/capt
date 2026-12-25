@@ -1,0 +1,5 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Rectangle Fill="#15171C" Stroke="#3A3E48" StrokeThickness="6" Width="256" Height="256" RadiusX="60" RadiusY="60"/>
+    <Path Stroke="#FFFFFF" StrokeThickness="30" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 181,67 A 80,80 0 1 0 181,189"/>
+    <Ellipse Fill="#35F0A1" Canvas.Left="98" Canvas.Top="98" Width="60" Height="60"/>
+</Canvas>

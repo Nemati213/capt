@@ -1,0 +1,12 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Canvas.Clip>
+        <RectangleGeometry Rect="0,0,256,256" RadiusX="60" RadiusY="60"/>
+    </Canvas.Clip>
+    <Rectangle Fill="#B79BFF" Width="256" Height="256"/>
+    <Path Fill="#17141F" Data="M 28,256 V 164 C 28,130 34,96 40,62 Q 44,46 58,56 L 104,94 Q 128,88 152,94 L 198,56 Q 212,46 216,62 C 222,96 228,130 228,164 V 256 Z"/>
+    <Ellipse Fill="#FFE34D" Canvas.Left="52" Canvas.Top="138" Width="60" Height="60"/>
+    <Ellipse Fill="#FFE34D" Canvas.Left="144" Canvas.Top="138" Width="60" Height="60"/>
+    <Ellipse Fill="#17141F" Canvas.Left="75" Canvas.Top="142" Width="22" Height="44"/>
+    <Ellipse Fill="#17141F" Canvas.Left="167" Canvas.Top="142" Width="22" Height="44"/>
+    <Path Fill="#FF8FA8" Data="M 116,204 H 140 Q 142,212 128,220 Q 114,212 116,204 Z"/>
+</Canvas>

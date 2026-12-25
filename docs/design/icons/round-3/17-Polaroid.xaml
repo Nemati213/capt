@@ -1,0 +1,12 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Rectangle Fill="#22B8E6" Width="256" Height="256" RadiusX="60" RadiusY="60"/>
+    <Canvas Width="256" Height="256">
+        <Canvas.RenderTransform>
+            <RotateTransform Angle="-9" CenterX="128" CenterY="128"/>
+        </Canvas.RenderTransform>
+        <Rectangle Fill="#FFFFFF" Canvas.Left="56" Canvas.Top="40" Width="144" Height="176" RadiusX="14" RadiusY="14"/>
+        <Rectangle Fill="#FF7352" Canvas.Left="74" Canvas.Top="58" Width="108" Height="108"/>
+        <Ellipse Fill="#FFDD55" Canvas.Left="128" Canvas.Top="72" Width="38" Height="38"/>
+        <Path Fill="#3A1C71" Data="M 74,166 V 138 L 104,108 L 134,140 L 150,126 L 182,152 V 166 Z"/>
+    </Canvas>
+</Canvas>

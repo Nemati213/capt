@@ -1,0 +1,6 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Path Fill="#0FA97A" Data="M 64,16 H 192 A 56,56 0 0 1 248,72 V 144 A 56,56 0 0 1 192,200 H 120 L 74,240 Q 60,250 60,232 V 200 A 56,56 0 0 1 8,144 V 72 A 56,56 0 0 1 64,16 Z"/>
+    <Rectangle Fill="#FFFFFF" Canvas.Left="64" Canvas.Top="84" Width="32" Height="48" RadiusX="16" RadiusY="16"/>
+    <Rectangle Fill="#FFFFFF" Canvas.Left="112" Canvas.Top="52" Width="32" Height="112" RadiusX="16" RadiusY="16"/>
+    <Rectangle Fill="#FFFFFF" Canvas.Left="160" Canvas.Top="72" Width="32" Height="72" RadiusX="16" RadiusY="16"/>
+</Canvas>

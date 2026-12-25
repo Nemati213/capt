@@ -1,0 +1,6 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Rectangle Fill="#FFCF24" Width="256" Height="256" RadiusX="60" RadiusY="60"/>
+    <Path Fill="#1B1B1F" Data="M 68,48 H 128 V 80 H 80 V 128 H 48 V 68 A 20,20 0 0 1 68,48 Z"/>
+    <Path Fill="#1B1B1F" Data="M 188,208 H 128 V 176 H 176 V 128 H 208 V 188 A 20,20 0 0 1 188,208 Z"/>
+    <Ellipse Fill="#1B1B1F" Canvas.Left="106" Canvas.Top="106" Width="44" Height="44"/>
+</Canvas>

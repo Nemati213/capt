@@ -1,0 +1,16 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+    <Rectangle Fill="#FF7A59" Canvas.Left="16" Canvas.Top="16" Width="152" Height="152" RadiusX="40" RadiusY="40"/>
+    <Ellipse Fill="#5B7CFF" Canvas.Left="80" Canvas.Top="80" Width="160" Height="160"/>
+    <Path Fill="#32188A">
+        <Path.Data>
+            <CombinedGeometry GeometryCombineMode="Intersect">
+                <CombinedGeometry.Geometry1>
+                    <RectangleGeometry Rect="16,16,152,152" RadiusX="40" RadiusY="40"/>
+                </CombinedGeometry.Geometry1>
+                <CombinedGeometry.Geometry2>
+                    <EllipseGeometry Center="160,160" RadiusX="80" RadiusY="80"/>
+                </CombinedGeometry.Geometry2>
+            </CombinedGeometry>
+        </Path.Data>
+    </Path>
+</Canvas>

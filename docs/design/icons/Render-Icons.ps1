@@ -1,5 +1,6 @@
-# Offline previews only. No replacement of src/Capt.App/Assets/Capt.ico.
-param([string]$OutputDirectory = $PSScriptRoot)
+﻿# Without -Source: offline previews of the first round, src/Capt.App/Assets/Capt.ico stays as is.
+# With -Source and -Icon: one ICO from one drawing. Sizes up to 24 use <name>-Small.xaml when it exists.
+param([string]$OutputDirectory = $PSScriptRoot, [string]$Source, [string]$Icon)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName WindowsBase, PresentationCore, PresentationFramework
 $output = [System.IO.Directory]::CreateDirectory($OutputDirectory).FullName
@@ -19,11 +20,21 @@ function ConvertTo-PngBytes($visual, $width, $height) {
     try { $encoder.Save($stream); return ,$stream.ToArray() } finally { $stream.Dispose() }
 }
 
-function Write-Icon($file, $path) {
+function Read-Drawing($file) {
     $view = [Windows.Controls.Viewbox]::new()
-    $view.Child = [Windows.Markup.XamlReader]::Parse((Get-Content $file -Raw))
+    $view.Child = [Windows.Markup.XamlReader]::Parse((Get-Content -LiteralPath $file -Raw))
+    return $view
+}
+
+function Write-Icon($file, $path) {
+    $view = Read-Drawing $file
+    $smallFile = $file -replace '\.xaml$', '-Small.xaml'
+    $smallView = if (Test-Path -LiteralPath $smallFile) { Read-Drawing $smallFile } else { $view }
     $images = @{}
-    foreach ($s in $sizes) { $images[$s] = ConvertTo-PngBytes $view $s $s }
+    foreach ($s in $sizes) {
+        $drawing = if ($s -le 24) { $smallView } else { $view }
+        $images[$s] = ConvertTo-PngBytes $drawing $s $s
+    }
     $writer = [IO.BinaryWriter]::new([IO.File]::Create($path))
     try {
         $writer.Write([uint16]0)
@@ -43,6 +54,14 @@ function Write-Icon($file, $path) {
         }
         foreach ($s in $sizes) { $writer.Write([byte[]]$images[$s]) }
     } finally { $writer.Dispose() }
+}
+
+if ($Source) {
+    if (!$Icon) { throw 'Set -Icon to the ICO file to write' }
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Icon)
+    Write-Icon (Resolve-Path -LiteralPath $Source).ProviderPath $target
+    "$target  $($sizes.Count) frames"
+    return
 }
 
 function Add-Element($item, $x, $y) {

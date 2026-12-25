@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      # The speech models are not in Git, so the app is built without them.
+      - name: Build
+        run: dotnet build Capt.sln -c Release -p:SkipSpeechModels=true
+
+      # Every suite runs even if an earlier one fails, so one run shows all the failures.
+      - name: Core tests
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Capt.Core.Tests -c Release --no-build --logger trx --results-directory TestResults/Core
+
+      - name: Audio tests
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Capt.Audio.Tests -c Release --no-build --logger trx --results-directory TestResults/Audio
+
+      # Left out:
+      # - *CaptureTests need a free real desktop and compare colours on the screen.
+      # - RecognitionWorkerTests and the tests marked Needs=Models load the speech models.
+      # The live OpenRouter tests do nothing here: they need CAPT_LIVE_* and a saved key. Never add keys to CI.
+      - name: App tests
+        if: ${{ !cancelled() }}
+        run: >-
+          dotnet test tests/Capt.App.Tests -c Release --no-build --logger trx --results-directory TestResults/App
+          --blame-hang-timeout 5m --blame-hang-dump-type none
+          --filter "FullyQualifiedName!~CaptureTests&FullyQualifiedName!~RecognitionWorkerTests&Needs!=Models"
+
+      - name: Upload test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 7

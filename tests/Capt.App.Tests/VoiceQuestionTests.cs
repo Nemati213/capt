@@ -154,6 +154,7 @@ public class VoiceQuestionTests
     });
 
     [Fact]
+    [Trait("Needs", "Models")]
     public Task RunningRecordingLendsItsModelAndOtherStagesRefuse() => UiThread.Run(async () =>
     {
         var fake = new FakeRecording();

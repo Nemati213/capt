@@ -36,7 +36,8 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 
-  <ItemGroup>
+  <!-- CI builds without the models: they are not in Git. Never set this for a release. -->
+  <ItemGroup Condition="'$(SkipSpeechModels)' != 'true'">
     <Content Include="..\..\models\vad\silero_vad.onnx" Link="models\vad\%(Filename)%(Extension)" />
     <Content Include="..\..\models\whisper\ggml-small.bin;..\..\models\whisper\ggml-large-v3-turbo-q5_0.bin"
              Link="models\whisper\%(Filename)%(Extension)" />

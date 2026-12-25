@@ -1304,6 +1304,7 @@ public class WindowRenderTests
     });
 
     [Fact]
+    [Trait("Needs", "Models")]
     public Task CheckButtonProbesSyntheticImageShortcutsAndLocalWorker() => UiThread.Run(async () =>
     {
         EnsureAppResources();

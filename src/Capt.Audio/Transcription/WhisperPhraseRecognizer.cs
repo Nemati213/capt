@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text;
 using Whisper.net;
 using Whisper.net.LibraryLoader;
 
@@ -69,10 +68,18 @@ public sealed class WhisperPhraseRecognizer : IPhraseRecognizer
     private readonly int _threads;
 
     /// <summary>
-    /// Shrink Whisper's 30 s window to the phrase length: 2–3× faster on short phrases, but measured on the test set
-    /// it made WER 1.5–2× worse (ru 9.3 → 18.6 %, en 13.8 → 22.5 %), so it is off by default.
+    /// Whisper always works on a 30 s window, so a phrase of 3 s takes as long as half a minute of speech. Live phrases
+    /// get about 20 s of it (1024 of 1500 positions): a third faster, 4 wrong words instead of 3 in 330 on synthetic speech.
+    /// Do not go lower. 768 garbles Russian, and a window as long as the phrase made WER 1.5–2× worse
+    /// (ru 9.3 → 18.6 %, en 13.8 → 22.5 %).
     /// </summary>
-    public bool UseAudioContext { get; set; }
+    private const int ShortWindow = 1024;
+
+    /// <summary>The short window is measured on phrases up to 14 s. Live phrases are cut at 10 s plus the padding.</summary>
+    private const double ShortWindowSeconds = 15;
+
+    /// <summary>Encoder positions for a live phrase, 0 is the full window. The small model on the CPU is not measured.</summary>
+    internal static int LiveWindow(double seconds, bool onGpu) => onGpu && seconds <= ShortWindowSeconds ? ShortWindow : 0;
 
     /// <summary>Segments Whisper itself rates as probably not speech are dropped.</summary>
     public float NoSpeechThreshold { get; set; } = 0.8f;
@@ -124,42 +131,47 @@ public sealed class WhisperPhraseRecognizer : IPhraseRecognizer
         processor.Process(new float[16000]); // synchronous; the (empty) result is not needed
     }
 
-    // One processor per language, reused for every phrase. Each processor owns a whisper.cpp state with its own GPU
-    // buffers; building one per phrase made the Vulkan backend fail an allocation (GGML_ASSERT d_Qx != nullptr) after
-    // a few dozen phrases, which aborts the whole process.
-    private readonly Dictionary<string, WhisperProcessor> _processors = new();
+    // One processor per language and window, reused for every phrase. Building one per phrase made the Vulkan backend
+    // fail an allocation (GGML_ASSERT d_Qx != nullptr) after a few dozen phrases, which aborts the whole process.
+    // An idle processor takes no noticeable memory: the GPU buffers live only during a call.
+    private readonly Dictionary<(string Language, int Window), WhisperProcessor> _processors = new();
+
+    private WhisperProcessor Build(string language, int window, string? prompt = null)
+    {
+        var builder = _factory.CreateBuilder().WithLanguage(language).WithThreads(_threads);
+        if (window > 0) builder = builder.WithAudioContextSize(window);
+        if (prompt is not null) builder = builder.WithPrompt(prompt);
+        return builder.Build();
+    }
+
+    private WhisperProcessor Shared(string language, int window)
+    {
+        if (!_processors.TryGetValue((language, window), out var processor))
+            _processors[(language, window)] = processor = Build(language, window);
+        return processor;
+    }
 
     public async Task<RecognizedText> RecognizeAsync(float[] samples, string language, string? prompt,
                                                      CancellationToken cancellation = default)
     {
         language = string.IsNullOrEmpty(language) ? "auto" : language;
         var seconds = samples.Length / (double)PhraseSegmenter.SampleRate;
-        var perCall = !string.IsNullOrWhiteSpace(prompt) || (UseAudioContext && seconds < 29);
-
-        WhisperProcessor processor;
-        if (perCall)
-        {
-            // Opt-in experiments that change per phrase need their own processor (and their own GPU state).
-            var builder = _factory.CreateBuilder().WithLanguage(language).WithThreads(_threads);
-            if (!string.IsNullOrWhiteSpace(prompt)) builder = builder.WithPrompt(prompt);
-            if (UseAudioContext && seconds < 29)
-                builder = builder.WithAudioContextSize(Math.Min(1500, (int)Math.Ceiling((seconds + 1) / 30 * 1500)));
-            processor = builder.Build();
-        }
-        else if (!_processors.TryGetValue(language, out processor!))
-            _processors[language] = processor = _factory.CreateBuilder().WithLanguage(language).WithThreads(_threads).Build();
+        var window = LiveWindow(seconds, OnGpu);
+        // A prompt changes with every phrase, so it needs its own processor.
+        var perCall = !string.IsNullOrWhiteSpace(prompt);
+        var processor = perCall ? Build(language, window, prompt) : Shared(language, window);
 
         try
         {
-            var text = new StringBuilder();
+            var segments = new List<string>();
             var detected = language;
             await foreach (var segment in processor.ProcessAsync(samples, cancellation))
             {
                 if (segment.NoSpeechProbability >= NoSpeechThreshold) continue;
-                text.Append(segment.Text);
+                segments.Add(segment.Text);
                 if (!string.IsNullOrEmpty(segment.Language)) detected = segment.Language;
             }
-            return new RecognizedText(TranscriptFilter.Clean(text.ToString(), seconds), detected);
+            return new RecognizedText(TranscriptFilter.CleanSegments(segments, seconds), detected);
         }
         finally
         {
@@ -171,8 +183,7 @@ public sealed class WhisperPhraseRecognizer : IPhraseRecognizer
                                                                 CancellationToken cancellation = default)
     {
         language = string.IsNullOrEmpty(language) ? "auto" : language;
-        if (!_processors.TryGetValue(language, out var processor))
-            _processors[language] = processor = _factory.CreateBuilder().WithLanguage(language).WithThreads(_threads).Build();
+        var processor = Shared(language, window: 0);
         var result = new List<TimedText>();
         await foreach (var segment in processor.ProcessAsync(samples, cancellation))
         {
@@ -214,6 +225,13 @@ public static class TranscriptFilter
 
     /// <summary>Nobody speaks faster than this; more words than that in a phrase means Whisper is looping.</summary>
     public const double MaxWordsPerSecond = 6.0;
+
+    /// <summary>
+    /// Text of one phrase. After the last word Whisper may add a made-up segment ("Продолжение следует..."),
+    /// which only shows while the segments are still apart.
+    /// </summary>
+    public static string CleanSegments(IEnumerable<string> segments, double seconds = 0) =>
+        Clean(string.Concat(segments.Where(segment => Clean(segment).Length > 0)), seconds);
 
     /// <param name="seconds">Length of the audio the text came from; 0 skips the length check.</param>
     public static string Clean(string text, double seconds = 0)

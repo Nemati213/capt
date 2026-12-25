@@ -106,6 +106,45 @@ public class TranscriptFilterTests
         Assert.Equal(15, TranscriptFilter.Clean(words, seconds: 2).Split(' ').Length);
         Assert.Equal(100, TranscriptFilter.Clean(words).Split(' ').Length);
     }
+
+    [Fact]
+    public void MadeUpSegmentAfterThePhraseIsDropped()
+    {
+        Assert.Equal("Решите задачи из методички.",
+                     TranscriptFilter.CleanSegments([" Решите задачи из методички.", " Продолжение следует..."], seconds: 11.8));
+        Assert.Equal("", TranscriptFilter.CleanSegments([" Продолжение следует...", " [Music]"]));
+        Assert.Equal("", TranscriptFilter.CleanSegments([]));
+    }
+
+    [Fact]
+    public void SegmentsOfOnePhraseAreJoinedAndCleanedTogether()
+    {
+        Assert.Equal("Продолжение следует обсуждать на следующей неделе, когда вернётся директор.",
+                     TranscriptFilter.CleanSegments([" Продолжение следует обсуждать на следующей неделе,", " когда вернётся директор."]));
+        // The loop and the length limit are only visible across the segments.
+        Assert.Equal("да", TranscriptFilter.CleanSegments([" да да", " да да"]));
+        var words = Enumerable.Range(0, 100).Select(i => " w" + i);
+        Assert.Equal(15, TranscriptFilter.CleanSegments(words, seconds: 2).Split(' ').Length);
+    }
+}
+
+public class LiveWindowTests
+{
+    [Fact]
+    public void LongestLivePhraseGetsTheShortWindow()
+    {
+        var options = new SegmenterOptions();
+        var longest = options.PrePad + options.MaxPhrase + options.PostPad;
+        Assert.Equal(1024, WhisperPhraseRecognizer.LiveWindow(longest, onGpu: true));
+        Assert.Equal(1024, WhisperPhraseRecognizer.LiveWindow(options.MinPhrase, onGpu: true));
+    }
+
+    [Fact]
+    public void LongAudioAndTheSmallModelKeepTheFullWindow()
+    {
+        Assert.Equal(0, WhisperPhraseRecognizer.LiveWindow(28, onGpu: true));
+        Assert.Equal(0, WhisperPhraseRecognizer.LiveWindow(3, onGpu: false));
+    }
 }
 
 public class LiveTranscriptionTests(Xunit.Abstractions.ITestOutputHelper output)

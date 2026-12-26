@@ -22,6 +22,9 @@ internal class CaptWindow : Window
     /// <summary>Set while Capt quits, so windows really close.</summary>
     public static bool IsQuitting { get; set; }
 
+    /// <summary>A window is about to appear, or it is already hidden. <see cref="UIElement.IsVisible"/> has the new value.</summary>
+    public static event Action? VisibilityChanged;
+
     public static readonly DependencyProperty UseMicaProperty = DependencyProperty.Register(
         nameof(UseMica), typeof(bool), typeof(CaptWindow),
         new PropertyMetadata(false, (window, _) => ((CaptWindow)window).UpdateBackdrop()));
@@ -38,12 +41,38 @@ internal class CaptWindow : Window
     {
         SetResourceReference(StyleProperty, "CaptWindow");
         WindowPlacement.AddCloseShortcut(this);
+        IsVisibleChanged += (_, _) =>
+        {
+            // This runs before Windows shows the window.
+            _appearing = IsVisible;
+            VisibilityChanged?.Invoke();
+        };
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         UpdateBackdrop();
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(FillBeforeFirstFrame);
+    }
+
+    private bool _appearing;
+
+    /// <summary>
+    /// Windows shows a new surface white until WPF draws its first frame, and a large window can take long enough to see
+    /// a flash. So the window gets its background as soon as Windows asks for it. WPF itself ignores that request.
+    /// </summary>
+    private IntPtr FillBeforeFirstFrame(IntPtr window, int message, IntPtr hdc, IntPtr lParam, ref bool handled)
+    {
+        // Later requests, such as those during resizing, must not paint over the content.
+        if (message != Native.WmEraseBackground || !_appearing) return 0;
+        _appearing = false;
+        // GDI leaves the alpha of black at zero, so the Mica material shows through it.
+        var color = MicaActive ? Colors.Black : (Background as SolidColorBrush)?.Color ?? Colors.White;
+        Native.SetDCBrushColor(hdc, color.R | color.G << 8 | color.B << 16);
+        Native.FillRect(hdc, new Native.Rect { Right = short.MaxValue, Bottom = short.MaxValue }, Native.GetStockObject(Native.DcBrush));
+        handled = true;
+        return 1;
     }
 
     private void UpdateBackdrop()

@@ -64,6 +64,7 @@ internal static partial class Native
     public const uint SwpNoActivate = 0x0010;
     public static readonly IntPtr HwndTopmost = new(-1);
     public const int WmHotKey = 0x0312;
+    public const uint WmShowWindow = 0x0018;
     public const uint VkEscape = 0x1B;
 
     public delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, ref Rect rect, IntPtr data);
@@ -182,6 +183,9 @@ internal static partial class Native
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);

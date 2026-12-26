@@ -19,6 +19,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
 
     private readonly ISettingsStore _settings;
     private readonly ThemeManager _themes;
+    private readonly WindowGraphics _graphics = new(delay: TimeSpan.FromSeconds(2));
     private readonly CaptureSession _session;
     private readonly RecordingSession _recording;
     private readonly RecordingAnalysis _analysis;
@@ -856,6 +857,7 @@ internal sealed class AppController : ICaptCommands, IDisposable
         _analysis.Dispose();
         WindowPrivacy.Current.Warning -= OnPrivacyWarning;
         _themes.Dispose();
+        _graphics.Dispose();
         WindowPrivacy.Current.Changed -= OnPrivacyChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;

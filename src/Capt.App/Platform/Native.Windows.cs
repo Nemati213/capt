@@ -19,6 +19,7 @@ internal static partial class Native
     public const int CursorCross = 32515;
     public const int WhiteBrush = 0;
     public const int BlackBrush = 4;
+    public const int DcBrush = 18;
     public const int RegionDifference = 4;
     public const int TransparentBackground = 1;
     public const uint DrawCentered = 0x0001 | 0x0004 | 0x0020; // Horizontally and vertically, on a single line.
@@ -99,6 +100,10 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern bool InvalidateRect(IntPtr window, in Rect area, bool erase);
 
+    /// <summary>A zero <paramref name="area"/> means the whole window.</summary>
+    [DllImport("user32.dll")]
+    public static extern bool InvalidateRect(IntPtr window, IntPtr area, bool erase);
+
     [DllImport("user32.dll")]
     public static extern int FillRect(IntPtr hdc, in Rect area, IntPtr brush);
 
@@ -107,6 +112,9 @@ internal static partial class Native
 
     [DllImport("gdi32.dll")]
     public static extern IntPtr GetStockObject(int index);
+
+    [DllImport("gdi32.dll")]
+    public static extern int SetDCBrushColor(IntPtr hdc, int color);
 
     [DllImport("gdi32.dll")]
     public static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);

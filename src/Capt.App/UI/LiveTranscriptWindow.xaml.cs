@@ -47,9 +47,8 @@ internal partial class LiveTranscriptWindow : CaptWindow
     public void Display(DisplayAnswer? answer, TextOutputSettings style)
     {
         SetContent(answer, style);
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        if (!WindowPrivacy.Current.TryShow(this)) return;
-        WindowPlacement.FitToWorkArea(this);
+        Present(activate: false);
+        if (!IsVisible || WindowState == WindowState.Maximized) return;
         if (Monitors.UnderCursor() is { } monitor)
         {
             var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;

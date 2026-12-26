@@ -118,16 +118,25 @@ internal class CaptWindow : Window
     /// <param name="activate">False leaves the keyboard focus in the program the user works in.</param>
     public void Present(bool activate = true)
     {
+        // WPF throws for a maximized window without the focus, even if it is already open and nothing would change.
+        var activated = ShowActivated;
+        ShowActivated = activate || IsVisible;
+        // Windows keeps a hidden window maximized whatever WPF calls it, so the window comes back in the same state.
+        var maximized = !ShowActivated && WindowState == WindowState.Maximized;
+        if (maximized) WindowState = WindowState.Normal;
+        try { if (!Platform.WindowPrivacy.Current.TryShow(this)) return; }
+        finally
+        {
+            ShowActivated = activated;
+            if (maximized) WindowState = WindowState.Maximized;
+        }
+        // WPF does not restore a hidden window, so this comes after the window is shown.
         if (WindowState == WindowState.Minimized)
         {
-            // Restoring a visible window would activate it.
-            if (!activate) Hide();
-            WindowState = WindowState.Normal;
+            if (activate) WindowState = WindowState.Normal;
+            // WPF would give the focus to a window that was maximized before it was minimized. Windows itself does not.
+            else Native.ShowWindow(new WindowInteropHelper(this).Handle, Native.SwShowNoActivate);
         }
-        var activated = ShowActivated;
-        ShowActivated = activate;
-        try { if (!Platform.WindowPrivacy.Current.TryShow(this)) return; }
-        finally { ShowActivated = activated; }
         if (ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip)
             WindowPlacement.FitToWorkArea(this);
         if (activate) Activate();

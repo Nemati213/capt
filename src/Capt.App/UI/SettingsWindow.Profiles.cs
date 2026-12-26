@@ -36,6 +36,8 @@ internal partial class SettingsWindow
         CursorLines.ItemsSource = Enumerable.Range(1, 8);
         QuestionLines.ItemsSource = Enumerable.Range(1, 8);
         QuestionSize.ItemsSource = Enumerable.Range(10, 19);
+        QuestionOpacity.ItemsSource = Enumerable.Range(QuestionSettings.MinOpacity, 11 - QuestionSettings.MinOpacity)
+            .Select(step => KeyValuePair.Create(step, $"{step * 10} %")).Prepend(KeyValuePair.Create(0, "Как у ответа")).ToArray();
         CursorSeconds.ItemsSource = Enumerable.Range(1, 15);
         AnswerDuration.ItemsSource = Enumerable.Range(1, 120);
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshProfile(); };
@@ -180,6 +182,8 @@ internal partial class SettingsWindow
                 .ToDictionary(shift => shift, shift => shift == 0 ? "Без сдвига" : $"{Math.Abs(shift)} {(shift < 0 ? before : after)}");
             picker.SelectedValue = current;
         }
+        QuestionTextBox.IsChecked = layout.ShowText;
+        QuestionOpacity.SelectedValue = layout.Opacity ?? 0;
         SetChoices(QuestionWidth, TextWidths, layout.Width);
         QuestionLines.SelectedItem = layout.Lines;
         QuestionSize.SelectedItem = layout.FontSize;
@@ -190,8 +194,13 @@ internal partial class SettingsWindow
     private void OnQuestionLayoutChanged(object sender, RoutedEventArgs e)
     {
         if (_readingProfile || QuestionWidth.SelectedItem is not int width || QuestionLines.SelectedItem is not int lines ||
-            QuestionSize.SelectedItem is not int size || QuestionX.SelectedValue is not int x || QuestionY.SelectedValue is not int y) return;
-        _settings.Update(s => s.ActiveProfile.Question = new() { Width = width, Lines = lines, FontSize = size, OffsetX = x, OffsetY = y });
+            QuestionSize.SelectedItem is not int size || QuestionX.SelectedValue is not int x || QuestionY.SelectedValue is not int y ||
+            QuestionOpacity.SelectedValue is not int opacity) return;
+        _settings.Update(s => s.ActiveProfile.Question = new()
+        {
+            ShowText = QuestionTextBox.IsChecked == true, Opacity = opacity == 0 ? null : opacity,
+            Width = width, Lines = lines, FontSize = size, OffsetX = x, OffsetY = y
+        });
     }
 
     private void LoadStyles(StealthProfile profile)

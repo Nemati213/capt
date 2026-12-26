@@ -225,6 +225,23 @@ public sealed class StealthProfileTests : IDisposable
     }
 
     [Fact]
+    public void QuestionTextIsHiddenUntilTheUserShowsIt()
+    {
+        File.WriteAllText(SettingsPath, """{"Profiles":[{"Question":{"Width":480}},{"Question":{"Opacity":1}},{"Question":{"Opacity":11}}]}""");
+        var store = new JsonSettingsStore(SettingsPath);
+        Assert.All(store.Current.Profiles, profile => Assert.Equal((false, null), (profile.Question.ShowText, profile.Question.Opacity)));
+        // The field follows the answer until it gets its own opacity, but never becomes paler than half.
+        var answer = new TextOutputSettings { TextOpacity = 1 };
+        Assert.Equal(5, new QuestionSettings().OpacityStep(answer));
+        answer.TextOpacity = 8;
+        Assert.Equal(8, new QuestionSettings().OpacityStep(answer));
+        Assert.Equal(6, new QuestionSettings { Opacity = 6 }.OpacityStep(answer));
+        store.Update(s => (s.Profiles[0].Question.ShowText, s.Profiles[0].Question.Opacity) = (true, 7));
+        var question = new JsonSettingsStore(SettingsPath).Current.Profiles[0].Question;
+        Assert.Equal((true, 7, 480), (question.ShowText, question.Opacity, question.Width));
+    }
+
+    [Fact]
     public void InvalidCursorLayoutCannotBreakPaginationOrScrolling()
     {
         File.WriteAllText(SettingsPath, """

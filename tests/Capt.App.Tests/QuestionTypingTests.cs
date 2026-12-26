@@ -32,6 +32,7 @@ public class QuestionTypingTests
     {
         public string? Problem, Text, Notice;
         public bool Visible;
+        public bool ShowsText { get; set; } = true;
         public string? Show(string? text, string? notice)
         {
             if (Problem is not null) return Problem;
@@ -301,6 +302,7 @@ public class QuestionTypingTests
         var settings = new MemorySettingsStore();
         var profile = settings.Current.ActiveProfile;
         profile.AnswerOutput.CursorOpacity = 1;
+        profile.Question.ShowText = true;
         using var view = new TypedQuestionView(settings, () => null);
         try
         {
@@ -343,6 +345,7 @@ public class QuestionTypingTests
         var wasEnabled = privacy.Enabled;
         var settings = new MemorySettingsStore();
         settings.Current.StealthMode = stealth;
+        settings.Current.ActiveProfile.Question.ShowText = true;
         using var view = new TypedQuestionView(settings, () => null);
         try
         {
@@ -369,6 +372,68 @@ public class QuestionTypingTests
             privacy.Resume();
             privacy.SetProtection(wasEnabled);
         }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task HiddenQuestionLeavesOnlyTheMarkUntilTheTextIsSwitchedOn() => UiThread.Run(() =>
+    {
+        var privacy = WindowPrivacy.Current;
+        var wasEnabled = privacy.Enabled;
+        var settings = new MemorySettingsStore();
+        var profile = settings.Current.ActiveProfile;
+        using var view = new TypedQuestionView(settings, () => null, () => "Память диалога: 3");
+        try
+        {
+            privacy.SetProtection(true);
+            string Text() => System.Windows.Automation.AutomationProperties.GetName(view.Window!);
+            // The words and their number stay out of the window, so neither the screen nor a screen reader gives them away.
+            foreach (var text in new[] { "", "секрет", "секрет\nна трёх\nстроках" })
+            {
+                Assert.Null(view.Show(text, null));
+                Assert.True(view.Window!.IsVisible);
+                Assert.Equal(TypedQuestionView.Mark, Text());
+            }
+            Save(view.Window!, "typed-question-mark.png");
+            // Who gets the keys and whether the microphone is on must stay readable.
+            Assert.Null(view.Show("секрет", QuestionTyping.HigherRightsNotice));
+            Assert.StartsWith("Пауза", Text());
+            Assert.EndsWith("\n" + TypedQuestionView.Mark, Text());
+            Assert.DoesNotContain("секрет", Text());
+            Assert.Null(view.Show(null, "Слушаю"));
+            Assert.Equal("Слушаю", Text());
+
+            Assert.Null(view.Show("секрет", null));
+            var size = view.Window!.ActualHeight;
+            profile.Question.FontSize = 28;
+            Assert.True(view.Follow());
+            view.Window.UpdateLayout();
+            Assert.True(view.Window.ActualHeight > size);
+            Assert.Equal(TypedQuestionView.Mark, Text());
+            profile.Question.ShowText = true;
+            Assert.True(view.Follow());
+            Assert.StartsWith("секрет", Text());
+            profile.Question.ShowText = false;
+            Assert.True(view.Follow());
+            Assert.Equal(TypedQuestionView.Mark, Text());
+        }
+        finally { privacy.SetProtection(wasEnabled); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task RecognizedQuestionIsShownOnlyWithTheText(bool shown) => UiThread.Run(() =>
+    {
+        var view = new FakeView { ShowsText = shown };
+        var status = new VoiceStatus(new Rig().Typing, view);
+        Assert.True(status.Show("Слушаю"));
+        Assert.Equal("Слушаю", view.Notice);
+        status.Hide();
+        Assert.Equal(shown, status.ShowResult("секрет"));
+        Assert.Equal(shown, view.Visible);
+        Assert.Equal(shown ? "секрет" : "Слушаю", view.Notice);
         return Task.CompletedTask;
     });
 

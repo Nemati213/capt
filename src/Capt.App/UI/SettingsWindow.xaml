@@ -303,6 +303,10 @@
                 <TextBlock Style="{StaticResource GroupTitle}" Text="Поле вопроса" />
                 <Border x:Name="QuestionEditor" Style="{StaticResource Group}">
                     <StackPanel>
+                        <CheckBox Style="{StaticResource SettingSwitch}" x:Name="QuestionTextBox" Content="Показывать текст вопроса"
+                                  Click="OnQuestionLayoutChanged" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                   Text="Если выключено, у курсора видна только метка ●. Пока она на экране, нажатия получает Capt." />
                         <UniformGrid Columns="3">
                             <StackPanel Margin="0,0,6,0">
                                 <TextBlock Text="Ширина" />
@@ -332,6 +336,11 @@
                                           SelectionChanged="OnQuestionLayoutChanged" />
                             </StackPanel>
                         </UniformGrid>
+                        <DockPanel Margin="0,8,0,0">
+                            <ComboBox x:Name="QuestionOpacity" DockPanel.Dock="Right" Width="150" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                      AutomationProperties.Name="Непрозрачность поля вопроса" SelectionChanged="OnQuestionLayoutChanged" />
+                            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="Непрозрачность" />
+                        </DockPanel>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding QuestionFieldHint}" />
                     </StackPanel>
                 </Border>

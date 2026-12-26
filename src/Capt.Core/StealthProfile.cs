@@ -112,12 +112,18 @@ public sealed class TextOutputSettings
 }
 
 /// <summary>
-/// Size and place of the question typed or spoken over other programs. Colour and opacity come from the text at the pointer.
+/// Look of the question typed or spoken over other programs. The colour comes from the text at the pointer.
 /// </summary>
 public sealed class QuestionSettings
 {
     public const int MaxOffsetX = 640, MaxOffsetY = 400;
+    /// <summary>The user must always see that the keyboard belongs to Capt, so the field is never paler than this.</summary>
+    public const int MinOpacity = 5;
 
+    /// <summary>Shows the words themselves. Otherwise only a mark tells that Capt takes the keys.</summary>
+    public bool ShowText { get; set; }
+    /// <summary>In steps of 10 %. Null follows the answer.</summary>
+    public int? Opacity { get; set; }
     public int Width { get; set; } = 316;
     public int Lines { get; set; } = 4;
     public int FontSize { get; set; } = 13;
@@ -140,7 +146,10 @@ public sealed class QuestionSettings
         if (FontSize is < 10 or > 28) FontSize = 13;
         OffsetX = Math.Clamp(OffsetX, -MaxOffsetX, MaxOffsetX);
         OffsetY = Math.Clamp(OffsetY, -MaxOffsetY, MaxOffsetY);
+        if (Opacity is < MinOpacity or > 10) Opacity = null;
     }
+
+    public int OpacityStep(TextOutputSettings answer) => Math.Max(MinOpacity, Opacity ?? answer.OpacityStep());
 }
 
 public sealed class StealthProfile

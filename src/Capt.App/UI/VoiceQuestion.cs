@@ -22,7 +22,7 @@ internal sealed class Microphone(MicrophoneRecorder recorder) : IMicrophone
 internal interface IVoiceStatus
 {
     bool Show(string text);
-    /// <summary>Shows what was heard. Returns false when it is already visible in the typed question.</summary>
+    /// <summary>Shows what was heard. Returns false when it is already in the typed question or the profile hides it.</summary>
     bool ShowResult(string text);
     bool Follow();
     void Hide();
@@ -164,7 +164,7 @@ internal sealed class VoiceStatus(QuestionTyping typing, ITypedQuestionView view
         return typing.IsActive;
     }
 
-    public bool ShowResult(string text) => !typing.IsActive && view.Show(null, text) is null;
+    public bool ShowResult(string text) => !typing.IsActive && view.ShowsText && view.Show(null, text) is null;
 
     public bool Follow() => typing.IsActive || view.Follow();
 

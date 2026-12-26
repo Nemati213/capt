@@ -5,6 +5,8 @@ namespace Capt.App.UI;
 
 internal interface ITypedQuestionView : IDisposable
 {
+    /// <summary>False when the profile hides the words of the question and leaves only the mark.</summary>
+    bool ShowsText { get; }
     /// <summary>
     /// Shows the text, a hint while it is empty, or only the notice when it is null. Returns the reason when it
     /// cannot be on screen.
@@ -16,8 +18,8 @@ internal interface ITypedQuestionView : IDisposable
 }
 
 /// <summary>
-/// The typed question next to the pointer in both modes. The profile keeps its size and place apart from the answer,
-/// the colour is the one of the text at the pointer. The letters have an outline instead of a backdrop:
+/// The typed question next to the pointer in both modes, or only a mark in its place. The profile keeps its look apart
+/// from the answer, the colour is the one of the text at the pointer. The letters have an outline instead of a backdrop:
 /// the user must see on any page that the keyboard belongs to Capt.
 /// </summary>
 /// <param name="answer">Where the answer line is now, if it is on screen.</param>
@@ -27,8 +29,7 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
     internal const string Unprotected = "Ввод не включён: набранный текст нельзя показать с защитой от захвата.";
     internal const string FullScreen = "Ввод не включён: в профиле выбрано скрывать строки поверх полноэкранных окон.";
     private const string Caret = "▏";
-    // An answer may be almost invisible, but the text that takes the keys may not.
-    private const double MinOpacity = 0.5;
+    internal const string Mark = "●";
 
     private readonly CursorTracker _tracker = new();
     private AnswerLineWindow? _window;
@@ -36,7 +37,7 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
     private double _scale = 1;
     private int _lines;
     private double _width;
-    private (string? Text, string? Notice, (int, int, int) Size) _shown;
+    private (string? Text, string? Notice, (int, int, int, bool, int) Look) _shown;
 
     internal AnswerLineWindow? Window => _window;
 
@@ -45,7 +46,9 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
         (privacy.Enabled || !settings.Current.StealthMode);
 
     private QuestionSettings Layout => settings.Current.ActiveProfile.Question;
-    private (int, int, int) Size => (Layout.Width, Layout.Lines, Layout.FontSize);
+    private int Opacity => Layout.OpacityStep(settings.Current.AnswerOutput);
+    private (int, int, int, bool, int) Look => (Layout.Width, Layout.Lines, Layout.FontSize, Layout.ShowText, Opacity);
+    public bool ShowsText => Layout.ShowText;
 
     private TextOutputSettings Style(int lines)
     {
@@ -53,7 +56,7 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
         return new()
         {
             Destination = TextDestination.CursorCard, CursorFontSize = Layout.FontSize, CursorLines = lines,
-            Tint = answer.Tint, CursorTint = answer.CursorTint, TextOpacity = answer.TextOpacity, CursorOpacity = answer.CursorOpacity
+            Tint = answer.Tint, CursorTint = answer.CursorTint, CursorOpacity = Opacity
         };
     }
 
@@ -72,15 +75,17 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
         var layout = Layout;
         double Measure(string line) => AnswerLineWindow.Measure(line, _scale, layout.FontSize);
         const double Padding = 2 * AnswerLineWindow.HorizontalPadding + 3;
-        var lines = Arrange(text, notice, Hint, layout.Lines, line => AnswerLines.Wrap(line, layout.Width - Padding, Measure));
+        // The hidden words must not get into the window at all: screen readers read its name.
+        var lines = Arrange(text is null || layout.ShowText ? text : "", notice, layout.ShowText ? Hint : Mark, layout.Lines,
+                            line => AnswerLines.Wrap(line, layout.Width - Padding, Measure));
         _lines = lines.Count;
         // No wider than the text, so that a short question stays next to the pointer at the edge of the display.
         _width = Math.Min(layout.Width, lines.Max(Measure) + Padding);
-        _shown = (text, notice, Size);
+        _shown = (text, notice, Look);
         _frame = Frame(monitor, point);
         _window ??= new AnswerLineWindow();
         var style = Style(_lines);
-        _window.Present(_frame, AnswerPalette.LightOnDark, string.Join("\n", lines), Math.Max(MinOpacity, style.Alpha()), style,
+        _window.Present(_frame, AnswerPalette.LightOnDark, string.Join("\n", lines), style.Alpha(), style,
                         outline: true);
         return _window.IsVisible ? null : Unprotected;
     }
@@ -101,8 +106,8 @@ internal sealed class TypedQuestionView(ISettingsStore settings, Func<PixelRect?
     public bool Follow()
     {
         if (_window is not { IsVisible: true } || !Allowed) return false;
-        // The size was changed in the settings while the text is on screen.
-        if (_shown.Size != Size) return Show(_shown.Text, _shown.Notice) is null;
+        // The look was changed in the settings while the text is on screen.
+        if (_shown.Look != Look) return Show(_shown.Text, _shown.Notice) is null;
         var point = Monitors.CursorPosition();
         if (_tracker.Locate(point) is not { } monitor) return false;
         var frame = Frame(monitor, point);

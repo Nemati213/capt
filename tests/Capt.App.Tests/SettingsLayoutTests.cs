@@ -177,6 +177,12 @@ public sealed class SettingsLayoutTests
             window.QuestionSize.SelectedItem = 20;
             window.QuestionX.SelectedValue = -100;
             window.QuestionY.SelectedValue = -36;
+            Assert.False(window.QuestionTextBox.IsChecked);
+            Assert.Equal((false, null), (first.Question.ShowText, first.Question.Opacity));
+            window.QuestionTextBox.IsChecked = true;
+            window.QuestionTextBox.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.QuestionOpacity.SelectedValue = 6;
+            Assert.Equal((true, 6), (first.Question.ShowText, first.Question.Opacity));
             var question = first.Question;
             Assert.Equal((480, 6, 20, -100, -36), (question.Width, question.Lines, question.FontSize, question.OffsetX, question.OffsetY));
             var answer = first.AnswerOutput;
@@ -187,8 +193,10 @@ public sealed class SettingsLayoutTests
             window.NewName.Text = "Лекции";
             window.AddProfile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal((316, 28, -10), (window.QuestionWidth.SelectedItem, window.QuestionX.SelectedValue, window.QuestionY.SelectedValue));
+            Assert.Equal((false, 0), (window.QuestionTextBox.IsChecked, window.QuestionOpacity.SelectedValue));
             window.Profiles.SelectedItem = first;
             Assert.Equal((480, -100, -36), (window.QuestionWidth.SelectedItem, window.QuestionX.SelectedValue, window.QuestionY.SelectedValue));
+            Assert.Equal((true, 6), (window.QuestionTextBox.IsChecked, window.QuestionOpacity.SelectedValue));
             Assert.Same(question, first.Question);
         }
         finally

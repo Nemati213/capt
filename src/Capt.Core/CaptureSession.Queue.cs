@@ -28,7 +28,7 @@ public sealed partial class CaptureSession
     {
         if (IsStealthEnabled || (_batch.Count == 0 && !HasWaiting)) return;
         var source = SourceTitle(job.Source);
-        var text = ErrorMessage ?? Answer ?? "Запрос отменён";
+        var text = ErrorMessage ?? (Answer is { } answer ? PlainAnswer.From(answer) : "Запрос отменён");
         if (_batch.Count == MaxWaiting + 1) _batch.RemoveAt(0);
         _batch.Add(new(Recordings(job.Source).Select(r => r.Stem).ToArray(), $"{source} · {job.Provider}\n{text}"));
     }

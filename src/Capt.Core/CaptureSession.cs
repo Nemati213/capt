@@ -275,7 +275,9 @@ public sealed partial class CaptureSession : ObservableObject
     public bool IsAnswerComplete => IsIdle && !_analysisCancelled && ErrorMessage is null &&
         (IsStealthEnabled || _batch.Count <= 1) && Result is { End: AnswerEnd.Complete };
 
-    public string ResultText => !IsIdle ? _streamText ?? "" : BatchText ?? ErrorMessage ?? Answer ?? "";
+    /// <summary>What the answer views show. <see cref="Answer"/> keeps the original with its Markdown and LaTeX.</summary>
+    public string ResultText => !IsIdle ? PlainAnswer.From(_streamText ?? "", growing: true)
+        : BatchText ?? ErrorMessage ?? PlainAnswer.From(Answer ?? "");
 
     /// <summary>Text the provider has sent so far for the active request, or null before the first part.</summary>
     public string? StreamingAnswer => _streamText;

@@ -251,6 +251,57 @@ public class OutputRouterTests
         finally { line.Dismiss(); }
     });
 
+    [Theory]
+    [InlineData(TextDestination.Overlay)]
+    [InlineData(TextDestination.CursorCard)]
+    public Task AnswerIsShownWithoutMarkupAndCopiedWithIt(TextDestination target) => UiThread.Run(async () =>
+    {
+        const string original = "**Ответ:** $\\frac{x^2}{2}$";
+        var (session, settings, client) = WindowRenderTests.CreateSession(stealth: true);
+        var profile = settings.Current.ActiveProfile;
+        profile.AutoSendScreenshots = profile.CopyAnswers = true;
+        profile.ShowAnswers = AnswerVisibility.Streaming;
+        var recording = new RecordingSession(new FakeRecording().Start, settings: settings);
+        using var router = new OutputRouter(session, recording, settings);
+        router.SetDestination(false, target);
+        var copies = new List<string>();
+        router.CopyRequested += copies.Add;
+        var answer = new Line();
+        var line = new StealthAnswerLine(answer, settings, scrollStep: TimeSpan.FromMinutes(1));
+        using var display = new ProfileDisplay(router, recording, settings, line, new Line());
+        var release = new TaskCompletionSource<string>();
+        client.Stream = async (stream, token) =>
+        {
+            stream!.Append(original[..^4]);
+            return await release.Task.WaitAsync(token);
+        };
+        try
+        {
+            var capture = session.CaptureAsync(false);
+            await Until(() => router.Streaming);
+            Assert.Equal("ИИ по снимку · Ответ:", answer.Text);
+            release.SetResult(original);
+            await capture;
+            Assert.Equal("ИИ по снимку · Ответ: x²/2", answer.Text);
+            Assert.Equal([original], copies);
+            Assert.Equal(original, router.Selected!.Text);
+        }
+        finally { line.Dismiss(); }
+    });
+
+    [Fact]
+    public Task TickerShowsTheAnswerWithoutMarkup() => UiThread.Run(async () =>
+    {
+        var (session, _, client) = WindowRenderTests.CreateSession();
+        client.Response = Task.FromResult("## Итог\n\n- **x** = $\\sqrt{2}$");
+        await session.LoadApiKeyIfNeededAsync();
+        await session.CaptureAsync(false);
+        await session.SendAsync();
+        using var ticker = new TickerPresenter(session);
+        ticker.Open();
+        Assert.Equal("Итог • x = √2", ticker.Window!.TickerText.Text);
+    });
+
     [Fact]
     public Task ManualModeCopiesOnlyCompletedAnswersAndKeepsTheOpenAnswer() => UiThread.Run(async () =>
     {

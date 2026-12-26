@@ -41,14 +41,14 @@ public class WindowRenderTests
             Assert.Equal(recording.CurrentTranscript, window.Transcript.Text);
             Assert.Contains("Следующая фраза", window.Transcript.Text);
             Assert.Equal(0, fake.Stops);
-            window.SetContent(new DisplayAnswer("ИИ по снимку", "Тестовый ответ", null),
+            window.SetContent(new DisplayAnswer("ИИ по снимку", "**Тестовый** ответ: $\\frac{x^2}{2}$", null),
                 new TextOutputSettings { FontSize = 17, Tint = TextTint.Amber, TextOpacity = 7 });
             Render(window, "live-answer.png");
             Assert.Equal(17, window.Transcript.FontSize);
             Assert.Equal(0.7, window.Transcript.Foreground.Opacity);
             fake.Publish(FakeRecording.Phrase with { Text = "Пока читали ответ" });
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-            Assert.Equal("Тестовый ответ", window.Transcript.Text);
+            Assert.Equal("Тестовый ответ: x²/2", window.Transcript.Text);
             window.SetContent(null, new TextOutputSettings());
             Render(window, "live-return.png");
             Assert.Equal(recording.CurrentTranscript, window.Transcript.Text);
@@ -205,7 +205,8 @@ public class WindowRenderTests
                 await panel.Loading;
                 Render(window, "history-summary.png");
                 Assert.Equal(3, panel.Versions.Items.Count);
-                Assert.Contains("Поиск в ширину", panel.Preview.Text);
+                // The history shows the file itself, with its Markdown.
+                Assert.Contains("## Поиск в ширину", panel.Preview.Text);
                 Assert.False(panel.Analyze.IsEnabled);
                 Assert.Equal(Visibility.Collapsed, panel.FormatRow.Visibility);
                 Assert.True(panel.Export.IsEnabled);

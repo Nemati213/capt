@@ -64,13 +64,13 @@ public class AnalysisQueueTests
         await session.LoadApiKeyIfNeededAsync();
         var gate = new TaskCompletionSource<string>();
         rig.Client.RespondText = _ => rig.Client.TranscriptCalls.Count == 1
-            ? gate.Task : Task.FromResult("Второй ответ");
+            ? gate.Task : Task.FromResult("**Второй** ответ");
         var first = session.SendTranscriptAsync("один");
         await session.SendTranscriptAsync("один");
         var next = session.SendTranscriptAsync("два");
         await session.SendTranscriptAsync("два");
         Assert.Equal(1, session.WaitingCount);
-        gate.SetResult("Первый ответ");
+        gate.SetResult("Первый `ответ`");
         await Task.WhenAll(first, next).WaitAsync(TimeSpan.FromSeconds(4));
         Assert.Equal(["один", "два"], rig.Client.TranscriptCalls.Select(c => c.Text));
         Assert.Contains("Первый ответ", session.ResultText);

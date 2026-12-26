@@ -38,7 +38,7 @@ internal partial class LiveTranscriptWindow : CaptWindow
         {
             Status.Text = answer.Label;
             var offset = Transcript.VerticalOffset;
-            Transcript.Text = answer.Text;
+            Transcript.Text = answer.Shown;
             if (keepScroll) Transcript.ScrollToVerticalOffset(offset);
             else Transcript.ScrollToHome();
         }

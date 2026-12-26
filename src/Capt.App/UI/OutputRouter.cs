@@ -5,9 +5,12 @@ using Capt.Core;
 namespace Capt.App.UI;
 
 /// <summary>Only the texts of recent answers are retained, never the JPEG or the request.</summary>
-internal sealed record DisplayAnswer(string Label, string Text, string? Recording)
+/// <param name="Text">The original answer, for copying.</param>
+internal sealed record DisplayAnswer(string Label, string Text, string? Recording, bool Growing = false)
 {
-    public string Caption => $"{Label} · {Text}";
+    /// <summary>The answer without Markdown and LaTeX, for reading.</summary>
+    public string Shown { get; } = PlainAnswer.From(Text, Growing);
+    public string Caption => $"{Label} · {Shown}";
     private string[] Related { get; init; } = [];
     public bool Includes(string stem) => Recording == stem || Related.Contains(stem);
 
@@ -188,7 +191,7 @@ internal sealed class OutputRouter : IDisposable
             _capture.StreamingAnswer is { } text && Profile.ShowAnswers == AnswerVisibility.Streaming &&
             !Blocked && !_suppress && (!_show || Streaming))
         {
-            _stream = new(DisplayAnswer.LabelFor(_capture.ActiveSource), text.Trim(), null);
+            _stream = new(DisplayAnswer.LabelFor(_capture.ActiveSource), text.Trim(), null, Growing: true);
             _show = true;
             Changed?.Invoke(false);
         }

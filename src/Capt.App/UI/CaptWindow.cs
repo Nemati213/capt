@@ -118,6 +118,7 @@ internal class CaptWindow : Window
     /// <param name="activate">False leaves the keyboard focus in the program the user works in.</param>
     public void Present(bool activate = true)
     {
+        using var guard = activate ? null : new ActivationGuard(this);
         // WPF throws for a maximized window without the focus, even if it is already open and nothing would change.
         var activated = ShowActivated;
         ShowActivated = activate || IsVisible;

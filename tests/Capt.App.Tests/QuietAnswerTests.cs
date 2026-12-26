@@ -154,11 +154,31 @@ public class QuietAnswerTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task GuardRefusesTheFocusOnlyToItsWindowAndOnlyWhileItLasts() => Check((window, _, _) =>
+    {
+        var program = OtherProgram();
+        try
+        {
+            using (new ActivationGuard(window))
+            {
+                SetActiveWindow(Handle(window));
+                AssertQuiet(window, program);
+            }
+            SetActiveWindow(Handle(window));
+            Assert.Equal(Handle(window), GetActiveWindow());
+            using (new ActivationGuard(window)) SetActiveWindow(Handle(program));
+            AssertQuiet(window, program);
+        }
+        finally { program.Close(); }
+        return Task.CompletedTask;
+    });
+
     private static void AssertQuiet(Window window, Window program)
     {
         Assert.True(Native.IsWindowVisible(Handle(window)));
-        Assert.False(window.IsActive);
         Assert.Equal(Handle(program), GetActiveWindow());
+        Assert.False(window.IsActive);
     }
 
     private static Task Check(Func<AnswerWindow, CaptureSession, ISettingsStore, Task> check) =>

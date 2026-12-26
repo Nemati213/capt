@@ -6,6 +6,8 @@ namespace Capt.App.Platform;
 internal static partial class Native
 {
     public const int HookKeyboardLowLevel = 13;
+    /// <summary>WH_CBT and its HCBT_ACTIVATE event: a nonzero answer keeps the window inactive.</summary>
+    public const int HookWindowEvents = 5, HookActivate = 5;
     public const uint HookKeyUp = 0x80;
     public const uint WmQuit = 0x0012;
     public const uint TokenQuery = 0x0008;

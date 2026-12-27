@@ -885,6 +885,8 @@ public class WindowRenderTests
                 Assert.True(strip.Track.HorizontalOffset > 0);
                 Click(strip.PauseButton);
                 Assert.Equal("Продолжить", strip.PauseButton.Content);
+                // The last step before the pause moves the text only with the next layout.
+                strip.UpdateLayout();
                 var paused = strip.Track.HorizontalOffset;
                 await Task.Delay(120);
                 Assert.Equal(paused, strip.Track.HorizontalOffset);
